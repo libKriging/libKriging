@@ -24,6 +24,13 @@ Kriging	fit_objective_method	internal parsing of the objective argument of fit()
 Kriging	alpha	internal Nugget parameter, alpha = sigma2 / (sigma2 + nugget)
 Kriging	is_vecchia_light	PENDING (#435): inspection of light fits, to expose or to decide
 Kriging	is_nystrom_light	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	is_iterative_light	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	iterative_nprobe	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	iterative_cg_converged	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	iterative_cg_n_unconverged	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	logLikelihoodIterativeFun	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
+Kriging	parse_iterative_method	internal parsing of the method argument ("iterative(...)")
+Kriging	iterative_method_string	internal parsing of the method argument ("iterative(...)")
 Kriging	predictVecchia	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
 Kriging	simulateVecchia	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
 Kriging	predictNystrom	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
@@ -72,6 +79,15 @@ LinearAlgebra	committed_factor	internal: state of the committed factorization (#
 LinearAlgebra	committed_residual_stats	study counters of rcond_study (#496), C++ only
 LinearAlgebra	chol_retry_counts	study counters of rcond_study (#465), C++ only
 LinearAlgebra	reset_chol_retry_counts	study counters of rcond_study (#465), C++ only
+LinearAlgebra	conjugateGradient	internal numerical kernels of the iterative method, not user API
+LinearAlgebra	conjugateGradientBatched	internal numerical kernels of the iterative method, not user API
+LinearAlgebra	stochasticLogDet	internal numerical kernels of the iterative method, not user API
+LinearAlgebra	stochasticLogDetBatched	internal numerical kernels of the iterative method, not user API
+LinearAlgebra	rademacherProbes	internal numerical kernels of the iterative method, not user API
+LinearAlgebra	cgNonConvergenceWarning	internal numerical kernels of the iterative method, not user API
+LinearAlgebra	warn_cg	internal flag, set with set_cg_warning
+LinearAlgebra	cg_auto_precond	internal flag, set with set_cg_auto_precond
+LinearAlgebra	cg_auto_precond_min_captured	internal threshold of the automatic CG preconditioner (LK_CG_AUTO_PRECOND_MIN_CAPTURED)
 Optim	parse_method	internal helpers of the optimizer
 Optim	theta_bounds	internal helpers of the optimizer
 MLPKriging	var_scale	PENDING (#435): variance calibration factor, to expose or to decide
