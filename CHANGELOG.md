@@ -14,6 +14,27 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Added
+- **Fit / predict method `"iterative"`** (matrix-free, from libKriging/libKriging#371): `method =
+  "iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)"` (trailing
+  fields optional, `"iterative"` = `"iterative(30)"`) at `fit`, `predict`, `logLikelihood` and
+  `update`, next to `"exact"`, `"vecchia(m)"` and `"nystrom(k)"`. Conjugate-gradient solves, a
+  stochastic Lanczos quadrature estimate of log|R| with m probes and a Hutchinson gradient: no
+  O(n^3) factorization, O(n^2) per matrix-vector product (dense R kept below a memory budget, else
+  matrix-free). Objective `"LL"` and noise model None only: LOO / LMP, a nugget or a
+  heterogeneous noise, `simulate` and `update_simulate` raise an explicit error. The spec is
+  stored by `save` (probes and preconditioner landmarks rebuilt at `load`).
+  `predict(..., method = "iterative(...)")` also applies to an exact fit and to `WarpKriging` /
+  `MLPKriging`. `Kriging::logLikelihoodIterativeFun`, `iterative_nprobe`, `is_iterative_light`,
+  `iterative_cg_converged`. The matrix-vector products run under the thread budget with a
+  result independent of the number of threads.
+- **MLPKriging variance calibration** (T8): `calibration_folds` defaults to 3 instead of 5. For
+  the default single-start fit, the calibrated fit takes x2.2 the CPU time of the uncalibrated
+  fit instead of x4.0 on 1 core (wall x1.8 instead of x2.4 on 4 cores), with the same 95 %
+  coverage (0.965 vs 0.957 on 135 fits) and test NLPD (+0.08, 95 % CI [-0.30, 0.45]). With a
+  multistart `"BFGSn"`, 3 folds widen the intervals more (test NLPD +0.56, CI [+0.20, +0.97], 45
+  `BFGS4` fits): set `calibration_folds = "5"` explicitly there. The factor is also no longer
+
 ### Fixed
 - Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
   macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
