@@ -28,12 +28,14 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   `MLPKriging`. `Kriging::logLikelihoodIterativeFun`, `iterative_nprobe`, `is_iterative_light`,
   `iterative_cg_converged`. The matrix-vector products run under the thread budget with a
   result independent of the number of threads.
-- **MLPKriging variance calibration** (T8): `calibration_folds` defaults to 3 instead of 5. For
-  the default single-start fit, the calibrated fit takes x2.2 the CPU time of the uncalibrated
-  fit instead of x4.0 on 1 core (wall x1.8 instead of x2.4 on 4 cores), with the same 95 %
-  coverage (0.965 vs 0.957 on 135 fits) and test NLPD (+0.08, 95 % CI [-0.30, 0.45]). With a
-  multistart `"BFGSn"`, 3 folds widen the intervals more (test NLPD +0.56, CI [+0.20, +0.97], 45
-  `BFGS4` fits): set `calibration_folds = "5"` explicitly there. The factor is also no longer
+- **GPU backends of the iterative method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
+  CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_ITERATIVE` (`ON` / `OFF` / `AUTO`, default `OFF`:
+  CPU-only default build and packages) and `ENABLE_GPU_ITERATIVE` (`AUTO` / `OFF` for the four),
+  resolved by `cmake/gpu.cmake`. `Gpu` settings on the model of `Parallel` (`libKriging/Gpu.hpp`):
+  `set_enabled`, `set_dense_max_mb`, `set_mixed_precision`, `set_verbose`, read only
+  `compiled_backends`, `available`, `active_backend`; `LinearAlgebra::set_iterative_dense_max_mb`
+  for the CPU dense fast path. `find_package(libKriging CONFIG)` finds the CUDA toolkit of a
+  static CUDA build and the HIP runtime.
 
 ### Fixed
 - Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
