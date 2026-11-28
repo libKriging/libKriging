@@ -45,22 +45,44 @@ jobs:
     # instead of using a git submodule (a registered Julia package is shipped
     # without submodules): refresh them on every push to master. Its own CI then
     # tests the result and registers the package if libKriging's version is new.
+    # Not during a pre-release (KRIGING_VERSION_PRERELEASE set, e.g. 2.0.0-rc1):
+    # JLibKriging.jl's tools/update_sources.sh reads only MAJOR.MINOR.PATCH, so it
+    # would bump its Project.toml to the final 2.0.0 and its CI would register
+    # 2.0.0 on the General registry (irreversible) with the release-candidate code.
     if: github.ref_name == 'master'
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
         with:
+          path: libKriging-version
+          sparse-checkout: cmake/version.cmake
+          sparse-checkout-cone-mode: false
+
+      - name: Skip during a pre-release
+        id: prerelease
+        run: |
+          PRE=$(sed -n 's/^set(KRIGING_VERSION_PRERELEASE "\([^"]*\)")$/\1/p' libKriging-version/cmake/version.cmake)
+          echo "label=${PRE}" >> "$GITHUB_OUTPUT"
+          if [ -n "${PRE}" ]; then
+            echo "::notice::libKriging is a pre-release (${PRE}): JLibKriging.jl is not updated, so that nothing is registered"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.prerelease.outputs.label == ''
+        with:
           repository: libKriging/JLibKriging.jl
           token: ${{ secrets.SYNC_LIBKRIGING_SUBMODULE }}
           ref: master
 
       - name: Point deps/sources.toml at this libKriging commit
+        if: steps.prerelease.outputs.label == ''
         env:
           GITHUB_TOKEN: ${{ secrets.SYNC_LIBKRIGING_SUBMODULE }}
         run: bash tools/update_sources.sh "${{ github.sha }}"
 
       - name: Commit
+        if: steps.prerelease.outputs.label == ''
         run: |
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions - update sources"

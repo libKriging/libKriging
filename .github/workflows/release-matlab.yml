@@ -213,7 +213,12 @@ jobs:
             if hub release show "$GIT_TAG" >/dev/null 2>&1; then
               echo "Release $GIT_TAG already exists, skipping creation"
             else
-              hub release create -F RELEASE_NOTE.md "$GIT_TAG"
+              # a release candidate is a GitHub pre-release: never shown as the latest release
+              if [[ "$GIT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]; then
+                hub release create --prerelease -F RELEASE_NOTE.md "$GIT_TAG"
+              else
+                hub release create -F RELEASE_NOTE.md "$GIT_TAG"
+              fi
             fi
           fi
 

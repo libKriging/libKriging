@@ -643,12 +643,25 @@ assert(isinteger(Optim.get_max_iteration()))
 ### 26. Version 2: shared library, CMake package, R package
 
 **What changed** at the version bump (#471): the shared library is `libKriging.so.2`
-(SONAME = major version), the CMake package is `SameMajorVersion`-compatible, the R package is
-`2.0-0`, the Python package `2.0.0`.
+(SONAME = major version; file `libKriging.so.2.0.0`), the CMake package is
+`SameMajorVersion`-compatible, the R package is `2.0-0`, the Python package `2.0.0`.
 
-**Consequences**: programs and bindings linked against `libKriging.so.1` must be rebuilt;
-`find_package(libKriging 1.2 CONFIG)` does not accept 2.0 (write `find_package(libKriging 2.0
-CONFIG)`, or no version); pin `pylibkriging<2` / `rlibkriging` 1.2-2 to stay on 1.x.
+**Consequences**:
+- programs and bindings linked against `libKriging.so.1` must be rebuilt: the dynamic loader
+  looks for `libKriging.so.1` and does not take `libKriging.so.2`, and the two can be installed
+  side by side (the unversioned `libKriging.so` link points at the last one installed);
+- `find_package(libKriging 1.2 CONFIG)` does not accept 2.0, and `find_package(libKriging 2.0
+  CONFIG)` does not accept a 1.x install (write `find_package(libKriging 2.0 CONFIG)`, or no
+  version);
+- pin `pylibkriging<2` / `rlibkriging` 1.2-2 to stay on 1.x.
+
+**Release candidates** (`2.0.0-rc1`): CMake has no pre-release versions, so the library
+(`libKriging.so.2.0.0`, SONAME `libKriging.so.2`) and the CMake package (`2.0.0`) of a release
+candidate are numbered as the final 2.0.0; `libKriging::version()` returns `"2.0.0-rc1"`. The
+other packages carry the label: Python `2.0.0rc1` (PEP 440: `pip install` takes it only with
+`--pre` or `==2.0.0rc1`; `pylibkriging<2` excludes it), Julia `2.0.0-rc1`, and R `1.99-1`
+(R has no pre-release syntax: a number between 1.2-2 and 2.0-0, so that 2.0-0 is only the final
+release). Rebuild against the final 2.0.0 rather than keep a binary built on a release candidate.
 
 ```cmake
 # 1.x: find_package(libKriging 1.2 CONFIG REQUIRED)

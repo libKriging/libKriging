@@ -54,7 +54,7 @@ if(NOT WIN32)
     endif()
 endif()
 
-target_compile_definitions(_pylibkriging PUBLIC KRIGING_VERSION_INFO=\"${KRIGING_VERSION}\") # renamed to avoid collision with VERSION_INFO from carma
+target_compile_definitions(_pylibkriging PUBLIC KRIGING_VERSION_INFO=\"${KRIGING_VERSION_PEP440}\") # PEP 440 form (2.0.0rc1), as the wheel; renamed to avoid collision with VERSION_INFO from carma
 target_compile_definitions(_pylibkriging PUBLIC BUILD_TYPE=\"$<CONFIG>\") # do not use CMAKE_BUILD_TYPE specially for Windows
 
 include(CTest)

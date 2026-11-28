@@ -10,6 +10,12 @@ shared across all packages and languages.
 | R | rlibkriging, DiceKriging, RobustGaSP |
 | Octave | [STK](https://github.com/stk-kriging/stk) |
 
+In CI, `pylibkriging` is the published package (PyPI; the `baseline` input of a manual run pins a
+version, e.g. `1.2.2`) and `pylibkriging-ref` the package built from the checked-out commit, so
+that a release candidate is compared with a release on the same designs. `rlibkriging` is the CRAN
+package only. Note that the `pylibkriging` adapter passes `optim = "BFGS"` explicitly, so the
+default-optimizer change of 2.0 (`"BFGS4"`) is not what this benchmark measures.
+
 ## Protocol
 
 - Test functions ([Surjanovic & Bingham](https://www.sfu.ca/~ssurjano/)):

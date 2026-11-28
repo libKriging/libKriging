@@ -9,9 +9,16 @@ This file was introduced during the 1.x cycle. For the detailed notes of each
 past release, see the corresponding entry on the
 [GitHub releases page](https://github.com/libKriging/libKriging/releases).
 
+## [Unreleased]
+
+Changes after 2.0.0-rc1. At the 2.0.0 release, the entries of this section are moved into the
+2.0.0 section below (RELEASE.md, "Pre-releases").
+
 ## [2.0.0] - unreleased
 
-First major version since 1.0. The date is set at the release. 2.0 changes defaults, fitted
+First major version since 1.0. The date is set at the release; the release candidate
+**2.0.0-rc1** (2026-11-28) is this section as of its tag, release notes in
+[docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
 there is one, the code before / after, and which results move. The other sections follow
@@ -1104,6 +1111,16 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Release candidates** (#471): `KRIGING_VERSION_PRERELEASE` in `cmake/version.cmake` (`"rc1"`
+  for 2.0.0-rc1) gives `libKriging::version()` = `2.0.0-rc1`, Python `2.0.0rc1`, Julia / CITATION
+  / plugin `2.0.0-rc1`, R `1.99-1`, while the CMake and library versions stay numeric (2.0.0,
+  `libKriging.so.2`); `check_versions.py` checks the pre-release forms and accepts only the
+  `vX.Y.Z-rcN` tag; the `release-*` workflows publish a GitHub pre-release with the `[X.Y.Z]`
+  notes and no PyPI upload; the R archives keep the label (`rlibkriging_2.0.0rc1_*`);
+  `sync-as-submodule.yml` does not update JLibKriging.jl during a pre-release (it would register
+  the final version on Julia's General registry). `bench-comparison.yml` also benchmarks
+  `pylibkriging` built from the checked-out commit (`pylibkriging-ref`), with a `baseline` input
+  pinning the PyPI version. RELEASE.md, "Pre-releases".
 - **Benchmarks and studies**: statistical benchmark base of the fit, `bench/fit-protocol`
   (T7, #447; [docs/dev/rationalization/T7-benchmark-base.md](docs/dev/rationalization/T7-benchmark-base.md)),
   on which the 2.0 defaults were measured (T3, #485, #489, #479, #498); work logs of T1-T10 in
@@ -1373,6 +1390,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-11-28 | Release candidate of 2.0.0 (pre-release; Python `2.0.0rc1`, R `1.99-1`): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
 | [1.2.1](https://github.com/libKriging/libKriging/releases/tag/v1.2.1) | 2026-09-19 | Julia registration fix (version metadata); otherwise identical to 1.2.0. |
 | [1.2.0](https://github.com/libKriging/libKriging/releases/tag/v1.2.0) | 2026-09-19 | `LLNystrom` objective; scikit-learn estimators; `subsetOfData`; NumPy 2; WarpKriging binding parity and gradient/input-range fixes; `predict` derivative fix under `normalize`; Windows/Python heap-corruption fix; lazy `R^-1` (faster `update`). |
@@ -1400,7 +1418,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc1]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0-rc1
 [1.2.2]: https://github.com/libKriging/libKriging/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/libKriging/libKriging/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/libKriging/libKriging/compare/v1.1.0...v1.2.0

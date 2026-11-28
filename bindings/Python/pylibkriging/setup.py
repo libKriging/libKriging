@@ -38,7 +38,11 @@ def main():
     version_major = re.search(r"^set\(KRIGING_VERSION_MAJOR (\d+)\)$", data, re.M)
     version_minor = re.search(r"^set\(KRIGING_VERSION_MINOR (\d+)\)$", data, re.M)
     version_patch = re.search(r"^set\(KRIGING_VERSION_PATCH (\d+)\)$", data, re.M)
+    # pre-release label ("rc1" for 2.0.0-rc1), empty for a release: PEP 440 writes it 2.0.0rc1
+    version_prerelease = re.search(r'^set\(KRIGING_VERSION_PRERELEASE "([a-z0-9]*)"\)$', data, re.M)
     kriging_version = f"{version_major.group(1)}.{version_minor.group(1)}.{version_patch.group(1)}"
+    if version_prerelease:
+        kriging_version += version_prerelease.group(1)
 
     # Packages should be installed in global environment (seen by CMake/C++)
     if not has_requirements("requirements.txt"):

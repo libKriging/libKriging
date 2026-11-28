@@ -17,7 +17,7 @@ target_include_directories(libkriging_c PRIVATE
         ${LIBKRIGING_SOURCE_DIR}/src/lib/include)
 
 target_compile_definitions(libkriging_c PRIVATE
-        KRIGING_VERSION_INFO="${KRIGING_VERSION}")
+        KRIGING_VERSION_INFO="${KRIGING_VERSION_FULL}")
 
 set_target_properties(libkriging_c PROPERTIES
         OUTPUT_NAME "libkriging_c"
