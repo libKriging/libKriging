@@ -58,8 +58,8 @@ wk <- WarpKriging(y, X, warping = c("kumaraswamy", "categorical(5,2)", "none"),
                   regmodel = "constant",
                   normalize = FALSE,
                   optim = "BFGS",       # default: joint L-BFGS-B on warp params + theta
-                                        # (with mlp_joint use MLPKriging: a single spec is
-                                        # recycled per column here, and the default differs)
+                                        # (with "mlp_joint(...)" pass optim = "BFGS4", the
+                                        # MLPKriging default, or use MLPKriging; §27)
                   objective = "LL",     # only "LL": any other value is ignored
                   parameters = NULL,
                   noise = NULL,        # NULL | numeric variance vector (no "nugget" mode)
@@ -164,8 +164,10 @@ other classes.
   L-BFGS-B) for `WarpKriging` and `"BFGS4"` (4 joint L-BFGS-B starts, since
   2.0) for `MLPKriging`; `"BFGS+Adam"` must be asked for explicitly. Known
   inconsistency: `WarpKriging` with `mlp_joint` keeps `"BFGS"` while
-  `MLPKriging` (the same model) uses `"BFGS4"`; in R use `MLPKriging` for that
-  model (docs/Migration-2.0.md §27).
+  `MLPKriging` (the same model) uses `"BFGS4"`: pass `optim = "BFGS4"`, e.g.
+  `WarpKriging(y, X, "mlp_joint(16:8,2,selu)", "gauss", optim = "BFGS4")`, or
+  use `MLPKriging` (docs/Migration-2.0.md §27). A single `mlp_joint` spec is
+  kept as is for any `ncol(X)`; a single per-variable spec is recycled.
 - Forgetting `y <- as.numeric(y)` when `y` comes from a single-column
   `data.frame`/`matrix` (e.g. from a DOE package) — the bindings expect a
   plain numeric vector, not an `n × 1` object.

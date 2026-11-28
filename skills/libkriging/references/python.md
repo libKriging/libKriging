@@ -70,9 +70,8 @@ model = lk.WarpKriging(
     normalize=False,
     optim="BFGS",         # default: joint L-BFGS-B on warp params + θ;
                           # "BFGSk" k starts, "BFGS+Adam" bi-level (the 1.2.2 default).
-                          # With mlp_joint use MLPKriging ("BFGS4" by default): a single
-                          # spec is recycled per column here (known inconsistency, §27
-                          # of docs/Migration-2.0.md)
+                          # With ["mlp_joint(...)"] pass optim="BFGS4" (the MLPKriging
+                          # default; known inconsistency, §27 of docs/Migration-2.0.md)
     objective="LL",       # only "LL": any other value is ignored
     parameters={},
     noise=None,   # None | per-observation variance vector (no "nugget" mode, unlike Kriging)

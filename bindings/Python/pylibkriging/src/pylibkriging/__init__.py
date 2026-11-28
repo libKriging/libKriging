@@ -146,6 +146,13 @@ def _encode_string_columns(X, warping):
             label_map = {lab: i for i, lab in enumerate(labels)}
             X_num[:, j] = _np.array([label_map[v] for v in str_vals], dtype=_np.float64)
 
+            if j >= len(warping_out):
+                # e.g. a single joint spec (mlp_joint): it takes numeric
+                # columns only, there is no per-column spec to rewrite.
+                raise ValueError(
+                    f"Column {j} contains strings but there is no per-column "
+                    f"warping spec for it (warping={warping_out!r}); "
+                    f"mlp_joint takes numeric columns only")
             # Rewrite warping spec to include level names
             spec = warping_out[j]
             spec_lower = spec.strip().lower()
@@ -228,16 +235,32 @@ class WarpKriging:
     with string dtype), the corresponding columns are automatically encoded
     as integers and the warping spec is rewritten to include level names.
 
+    A single per-variable warping spec (str or 1-element list) is recycled
+    to one per column of X; a single joint spec ("mlp_joint(...)") takes all
+    the columns at once and is passed unchanged, for any number of columns.
+
     All other arguments and methods are forwarded to the C++ binding.
     """
 
     @staticmethod
+    def _is_joint_spec(spec):
+        """True for a spec that warps all the columns at once and must be the
+        only spec (C++ WarpKriging::build_warps): mlp_joint(...)."""
+        s = str(spec).strip().lower()
+        return s == "mlp_joint" or (s.startswith("mlp_joint") and s[len("mlp_joint"):].lstrip().startswith("("))
+
+    @staticmethod
     def _normalize_warping(warping, X):
-        """Accept a single spec (str) and recycle it to one per input column."""
+        """Accept a single spec (str) and recycle it to one per input column.
+
+        A single joint spec (mlp_joint(...)) is kept as is: it takes every
+        column at once, and the C++ side requires it to be the only spec."""
         if isinstance(warping, str):
             warping = [warping]
         else:
             warping = list(warping)
+        if len(warping) == 1 and WarpKriging._is_joint_spec(warping[0]):
+            return warping
         try:
             ncol = _np.asarray(X).shape[1]
         except (IndexError, ValueError):

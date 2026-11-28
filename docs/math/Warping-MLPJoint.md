@@ -84,9 +84,10 @@ uses `"BFGS4"`: the same model gets a different default depending on the class
 it is built with (maintainer decision 2026-11-27, #464: documented in 2.0, not
 changed; the other warpings were not measured with `"BFGS4"`). Pass
 `optim = "BFGS4"` explicitly with an `mlp_joint` warping, or use `MLPKriging`.
-In Python and R use `MLPKriging`: their `WarpKriging` wrappers recycle a single
-warping spec to one per input column, so `["mlp_joint(...)"]` fails there when
-`X` has more than one column. See [Migration-2.0.md](../Migration-2.0.md) §27.
+This holds in every binding: a single `mlp_joint` spec is passed unchanged for
+any number of input columns (in Python and R since 2.0, #503; their 1.x
+wrappers recycled it to one per column and failed when `X` had more than one
+column). See [Migration-2.0.md](../Migration-2.0.md) §27.
 
 ### Calibration of the predictive variance
 

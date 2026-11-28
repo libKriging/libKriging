@@ -436,3 +436,83 @@ def test_loglikelihood_is_the_objective_after_update():
             m.update(yu, Xu, refit=refit)
             ll_fun, _ = m.logLikelihoodFun(m.theta(), return_grad=False)
             assert np.isclose(m.logLikelihood(), ll_fun, rtol=1e-6, atol=1e-8), (warp, kernel, refit)
+
+
+# -- #503: a single joint spec (mlp_joint) is passed unchanged, any d -------
+
+_JOINT = "mlp_joint(8:4,2,selu)"
+_JOINT_PARAMS = {"max_iter_bfgs": "40", "calibration_folds": "0"}
+
+
+def _joint_data(d, n=12, seed=7):
+    rng = np.random.default_rng(seed)
+    X = rng.random((n, d))
+    y = np.sin(3 * X[:, 0]) + (X ** 2).sum(axis=1)
+    return y, X
+
+
+@pytest.mark.parametrize("d", [1, 2, 5])
+@pytest.mark.parametrize("as_str", [False, True])
+def test_single_mlp_joint_spec_is_not_recycled(d, as_str):
+    y, X = _joint_data(d)
+    warping = _JOINT if as_str else [_JOINT]
+    k = lk.WarpKriging(y, X, warping, "gauss", optim="BFGS4",
+                       parameters=_JOINT_PARAMS)
+    assert list(k.warping()) == [_JOINT]
+    assert k.optim() == "BFGS4"
+    assert k.feature_dim() == 2
+    assert np.asarray(k.theta()).size == 2
+    mean, stdev, _, _, _ = k.predict(X[:4], True, False, False)
+    assert np.asarray(mean).size == 4
+    assert np.all(np.isfinite(mean)) and np.all(np.isfinite(stdev))
+    assert np.isfinite(k.logLikelihood())
+
+
+@pytest.mark.parametrize("d", [1, 2, 5])
+def test_single_mlp_joint_matches_raw_module_and_mlpkriging(d):
+    # Same fit as the raw _pylibkriging module (which passes the list as is):
+    # same log-likelihood and theta for the same data and settings.
+    y, X = _joint_data(d)
+    k = lk.WarpKriging(y, X, [_JOINT], "gauss", optim="BFGS4",
+                       parameters=_JOINT_PARAMS)
+    raw = lk.WrappedPyWarpKriging(y, X, [_JOINT], "gauss", "constant", False,
+                                  "BFGS4", "LL", _JOINT_PARAMS)
+    assert k.logLikelihood() == pytest.approx(raw.logLikelihood(), rel=1e-10, abs=1e-12)
+    np.testing.assert_allclose(k.theta(), raw.theta(), rtol=1e-10)
+    np.testing.assert_allclose(k.warp_params(), raw.warp_params(), rtol=1e-10, atol=1e-12)
+    # and as MLPKriging, the same model through another class (same C++ path)
+    m = lk.MLPKriging(y, X, hidden_dims=[8, 4], d_out=2, activation="selu",
+                      kernel="gauss", optim="BFGS4", parameters=_JOINT_PARAMS)
+    assert k.logLikelihood() == pytest.approx(m.logLikelihood(), rel=1e-10, abs=1e-12)
+    np.testing.assert_allclose(k.theta(), m.theta(), rtol=1e-10)
+
+
+def test_single_mlp_joint_unfitted_then_fit():
+    y, X = _joint_data(3)
+    k = lk.WarpKriging(warping=_JOINT, kernel="gauss")
+    k.fit(y, X, optim="BFGS4", parameters=_JOINT_PARAMS)
+    assert list(k.warping()) == [_JOINT]
+    assert np.isfinite(k.logLikelihood())
+
+
+def test_joint_spec_detection():
+    assert lk.WarpKriging._is_joint_spec("mlp_joint")
+    assert lk.WarpKriging._is_joint_spec(" MLP_Joint (16:8,2,selu) ")
+    assert not lk.WarpKriging._is_joint_spec("mlp(16:8,2,selu)")
+    assert not lk.WarpKriging._is_joint_spec("mlp_jointx(4)")
+
+
+def test_single_per_variable_spec_still_recycled_with_mlp():
+    rng = np.random.default_rng(2)
+    X = rng.random((10, 2))
+    y = (X ** 2).sum(axis=1)
+    k = lk.WarpKriging(y, X, "mlp(4,1,tanh)", "gauss",
+                       parameters={"max_iter_bfgs": "20"})
+    assert list(k.warping()) == ["mlp(4,1,tanh)", "mlp(4,1,tanh)"]
+
+
+def test_mlp_joint_with_string_column_raises_clear_error():
+    X = np.array([[0.1, "a"], [0.5, "b"], [0.9, "a"], [0.3, "b"]], dtype=object)
+    y = np.array([1.0, 2.0, 3.0, 4.0])
+    with pytest.raises(ValueError, match="mlp_joint"):
+        lk.WarpKriging(y, X, [_JOINT], "gauss")
