@@ -15,6 +15,7 @@ Random	randu_vec	internal random engine; seeds are arguments of simulate()
 Random	randu_mat	internal random engine; seeds are arguments of simulate()
 Random	randn_mat	internal random engine; seeds are arguments of simulate()
 Random	reset_seed	internal random engine; seeds are arguments of simulate()
+Random	seed_engine	internal: reseeds the draws of simulate() only, not the seed of the fits (#471)
 Kriging	make_Model	internal construction of the factorized model
 Kriging	make_committed_Model	internal construction of the factorized model
 Kriging	populate_Model	internal construction of the factorized model
