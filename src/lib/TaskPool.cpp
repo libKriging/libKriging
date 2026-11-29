@@ -19,11 +19,12 @@ namespace detail {
 void run_task_pool(int n_tasks, const std::function<void(int)>& task, const char* label, bool stagger) {
   // A pool started from a worker runs inline instead of multiplying the
   // threads (e.g. a fit with multistart inside a parallel task). So does a
-  // pool with a budget of 1 (one worker: the same sequential run, without a
-  // thread start and exit), in particular in a fork() child, where the budget
-  // is 1: the thread-exit callback of MKL's fast memory manager deadlocked
-  // there when the fork() was made while another thread was inside MKL (#508).
-  if (n_tasks <= 1 || in_pool_worker() || budget_total() <= 1) {
+  // pool in a fork() child (budget capped at 1): the thread-exit callback of
+  // MKL's fast memory manager deadlocked there when the fork() was made while
+  // another thread was inside MKL (#508). Only there: elsewhere a budget of 1
+  // (concurrent calls, one core) keeps its worker, whose fixed share and
+  // in_pool_worker() bound the nested pools for the whole fit.
+  if (n_tasks <= 1 || in_pool_worker() || in_forked_child()) {
     for (int i = 0; i < n_tasks; i++)
       task(i);
     return;

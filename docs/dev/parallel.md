@@ -318,8 +318,8 @@ calls can leave MKL's fast memory manager locked in the child (deadlock in
 locks too, e.g. `mkl_serv_lock` while it loads a CPU-specific kernel library at the first call of
 a routine (`mkl_serv_load_dll`, seen once in 20 runs of the fork case with the INTEL layer, #508),
 so a `fork()` concurrent with MKL work is not fork-safe in general (POSIX only guarantees
-async-signal-safe calls in the child of a multithreaded process). Since #508 a pool with a
-budget of 1 (a fork child) runs its tasks on the calling thread, which removes the deadlock at
+async-signal-safe calls in the child of a multithreaded process). Since #508 a pool in a
+fork child (budget capped at 1) runs its tasks on the calling thread, which removes the deadlock at
 the exit of the pool worker (`mm_cleanup_thread_cbk`, the most frequent one: 2 of 10 runs of the
 fork case without the workaround, GNU layer, MKL 2020.4; 0 of 20 after), not the others. The CI
 runs the fork case with `MKL_DISABLE_FAST_MM=1` wherever the tests load MKL (`blas-backends.yml`,

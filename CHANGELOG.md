@@ -869,7 +869,7 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Fixed
 - **MKL: a `fork()` child could hang in its first fit when the fork was made while other
-  threads ran MKL calls** (#508): a pool with a budget of 1 (a fork child) now runs its starts on
+  threads ran MKL calls** (#508): a pool in a fork child (budget capped at 1) now runs its starts on
   the calling thread instead of one worker thread, whose exit deadlocked in MKL's fast memory
   manager (`mm_cleanup_thread_cbk`). Other MKL locks remain out of reach: with MKL, a `fork()`
   concurrent with MKL work still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed
