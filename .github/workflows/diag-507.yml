@@ -25,9 +25,12 @@ jobs:
           sysctl hw.perflevel0.name hw.perflevel0.logicalcpu hw.perflevel1.name hw.perflevel1.logicalcpu 2>/dev/null || true
           if sysctl -n machdep.cpu.brand_string | grep -q M2; then echo "m2=1" >> $GITHUB_OUTPUT; fi
       - uses: actions/checkout@v4
-        if: steps.hw.outputs.m2
         with:
-          submodules: recursive
+          submodules: ${{ steps.hw.outputs.m2 && 'recursive' || 'false' }}
+      - name: Accelerate alignment sensitivity (every runner)
+        run: |
+          c++ -O2 -std=c++17 .github/diag507/accel_align.cpp -framework Accelerate -o accel_align
+          ./accel_align
       - uses: actions/setup-python@v5
         if: steps.hw.outputs.m2
         with:
@@ -50,7 +53,6 @@ jobs:
       - name: Accelerate kernels by core type
         if: steps.hw.outputs.m2
         run: |
-          echo "--- alignment"; ./accel_align
           ./accel_det 100
           echo "--- default QoS"; ./accel_hash 100
           echo "--- background QoS (E cores)"; taskpolicy -c background ./accel_hash 100
