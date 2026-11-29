@@ -673,19 +673,21 @@ libKriging::WarpKriging w(y, X, {"mlp_joint(16:8,2,selu)"}, "gauss", Trend::Regr
 Julia `WarpKriging(y, X, ["mlp_joint(16:8,2,selu)"], "gauss"; optim="BFGS4")`; Octave / MATLAB
 `WarpKriging(y, X, {"mlp_joint(16:8,2,selu)"}, "gauss", "constant", false, "BFGS4")`.
 
-In Python and R, `WarpKriging` with a single `mlp_joint` spec currently fails when `X` has more
-than one column ("mlp_joint must be the only warp spec"): their wrappers recycle a single warping
-spec to one per column (`_normalize_warping` in `pylibkriging/__init__.py`, `rep(warping, d)` in
-`WarpKrigingClass.R`), already in 1.2.2. Use `MLPKriging` there, which takes the same model and
-defaults to `"BFGS4"`:
+The same call in Python and R:
 
 ```python
-m = lk.MLPKriging(y, X, hidden_dims=[16, 8], d_out=2, activation="selu", kernel="gauss")   # "BFGS4"
-# = WarpKriging(y, X, ["mlp_joint(16:8,2,selu)"], "gauss", optim="BFGS4") in C++ / Julia / Octave
+m = lk.WarpKriging(y, X, ["mlp_joint(16:8,2,selu)"], "gauss", optim="BFGS4")
 ```
 ```r
-m <- MLPKriging(y, X, hidden_dims = c(16, 8), d_out = 2, activation = "selu", kernel = "gauss")
+m <- WarpKriging(y, X, "mlp_joint(16:8,2,selu)", "gauss", optim = "BFGS4")
 ```
+
+In 1.x (at least since 1.2.2), the Python and R wrappers recycled a single warping spec to one
+per column of `X`, `mlp_joint` included, so this call failed for more than one column ("mlp_joint
+must be the only warp spec"). Since 2.0 (#503) they pass a single `mlp_joint` spec unchanged, as
+C++, Julia and Octave / MATLAB do; a single per-variable spec is still recycled to every column.
+`MLPKriging(y, X, hidden_dims = c(16, 8), d_out = 2, activation = "selu", kernel = "gauss")` is the
+same model, with `"BFGS4"` by default.
 
 ---
 

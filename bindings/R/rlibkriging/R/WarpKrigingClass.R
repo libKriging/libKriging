@@ -147,6 +147,14 @@ warp_knots <- function(n_knots = 3, knot_positions = NULL) {
 #  String / factor column encoding helper
 # -----------------------------------------------------------------------
 
+# TRUE for a single spec that warps all the columns at once and must be the
+# only spec (C++ WarpKriging::build_warps): mlp_joint(...). It is passed
+# unchanged, never recycled to one per column (#503).
+.is_joint_warping <- function(warping) {
+  length(warping) == 1L &&
+    grepl("^\\s*mlp_joint\\s*(\\(.*)?$", tolower(warping[1]))
+}
+
 # Detect character or factor columns in X (data.frame, matrix, or vector),
 # encode them as integers 0..L-1, and rewrite the warping spec to include
 # level names.  Returns list(X = numeric_matrix, warping = updated_specs).
@@ -158,7 +166,8 @@ warp_knots <- function(n_knots = 3, knot_positions = NULL) {
     d <- ncol(X)
   }
   warping <- as.character(warping)
-  if (length(warping) == 1 && d > 1)
+  joint <- .is_joint_warping(warping)
+  if (length(warping) == 1 && d > 1 && !joint)
     warping <- rep(warping, d)
 
   X_num <- matrix(NA_real_, nrow = nrow(X), ncol = d)
@@ -167,6 +176,10 @@ warp_knots <- function(n_knots = 3, knot_positions = NULL) {
   for (j in seq_len(d)) {
     col <- if (is.data.frame(X)) X[[j]] else X[, j]
     if (is.factor(col) || is.character(col)) {
+      if (joint)
+        stop(sprintf(
+          "Column %d contains strings/factors but warping '%s' is a joint spec: mlp_joint takes numeric columns only",
+          j, warping[1]))
       col <- as.character(col)
       labels <- sort(unique(col))
       label_map <- setNames(seq_along(labels) - 1L, labels)
@@ -238,7 +251,11 @@ warp_knots <- function(n_knots = 3, knot_positions = NULL) {
 #'   \code{"none"}, \code{"affine"}, \code{"boxcox"}, \code{"kumaraswamy"},
 #'   \code{"neural_mono(8)"}, \code{"mlp(16:8,2,selu)"},
 #'   \code{"knots(3)"}, \code{"knots(0.25:0.5:0.75)"},
-#'   \code{"categorical(5,2)"}, \code{"ordinal(4)"}.
+#'   \code{"categorical(5,2)"}, \code{"ordinal(4)"}. A single per-variable
+#'   spec is recycled to every column. A single joint spec
+#'   \code{"mlp_joint(h1:h2,d_out,act)"} (e.g. \code{"mlp_joint(16:8,2,selu)"})
+#'   takes all the columns at once and is passed as is, for any number of
+#'   columns; it must be the only spec.
 #' @param kernel covariance kernel: "gauss", "matern3_2", "matern5_2", "exp"
 #' @param regmodel trend: "constant", "linear", "quadratic"
 #' @param normalize logical; normalise continuous inputs?
@@ -250,8 +267,10 @@ warp_knots <- function(n_knots = 3, knot_positions = NULL) {
 #'   frozen hyper-parameters). The default is \code{"BFGS"} for every warping
 #'   (1.2.2: \code{"BFGS+Adam"}), while \code{MLPKriging}, the \code{mlp_joint}
 #'   model, defaults to \code{"BFGS4"}: a known inconsistency of 2.0 (see
-#'   \code{docs/Migration-2.0.md}, section 27); use \code{MLPKriging} for that
-#'   model (a single warping spec is recycled to one per column here).
+#'   \code{docs/Migration-2.0.md}, section 27). With \code{mlp_joint}, pass
+#'   \code{optim = "BFGS4"}, e.g.
+#'   \code{WarpKriging(y, X, "mlp_joint(16:8,2,selu)", "gauss", optim = "BFGS4")},
+#'   or use \code{MLPKriging}.
 #' @param objective "LL" (log-likelihood)
 #' @param parameters optional named list of initial hyper-parameter values
 #'   and/or optimiser knobs. Recognised entries:
@@ -315,8 +334,9 @@ WarpKriging <- function(y, X, warping,
     X <- as.matrix(X)
   }
 
-  # Recycle a single warp spec to one per input dimension.
-  if (length(warping) == 1L && ncol(X) > 1L)
+  # Recycle a single per-variable warp spec to one per input dimension; a
+  # single joint spec (mlp_joint) takes every column and stays alone.
+  if (length(warping) == 1L && ncol(X) > 1L && !.is_joint_warping(warping))
     warping <- rep(warping, ncol(X))
 
   ptr <- warpKriging_new(y, X, warping, kernel,

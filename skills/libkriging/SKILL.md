@@ -207,10 +207,11 @@ time; pass `"3"` only when fit time matters more.
 `mlp_joint` included, although `WarpKriging(y, X, ["mlp_joint(...)"], kernel)`
 and `MLPKriging` are the same model on the same code path and `MLPKriging`
 defaults to `"BFGS4"`. With `mlp_joint`, always pass `optim = "BFGS4"` (or
-more) explicitly, or use `MLPKriging`. In Python and R, prefer `MLPKriging`:
-their `WarpKriging` wrappers recycle a single warping spec to one per column
-of `X`, so a single `mlp_joint` spec fails when `X` has more than one column
-("mlp_joint must be the only warp spec"). See `docs/Migration-2.0.md` §27.
+more) explicitly, or use `MLPKriging`; this holds in every binding. A single
+`mlp_joint` spec is passed unchanged for any number of columns of `X` (in
+Python and R since 2.0, #503: 1.x recycled it per column and failed for d > 1),
+while a single per-variable spec is recycled to every column. See
+`docs/Migration-2.0.md` §27.
 
 Even well fitted, `MLPKriging` is not a general replacement for `Kriging`:
 on that benchmark (n 15–120, d 1–10) plain `Kriging` is better (test Q²
