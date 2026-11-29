@@ -107,7 +107,28 @@ else
       CTEST_EXCLUDE_FLAGS=(-E "${CTEST_EXCLUDE}")
     fi
 
-    ctest -C "${MODE}" ${CTEST_FLAGS} "${CTEST_EXCLUDE_FLAGS[@]}"
+    # Known MKL limitation (docs/dev/parallel.md 7, T9, #508): a fork() made while other threads
+    # run MKL calls can leave an MKL lock (its fast memory manager) held in the child, which then
+    # deadlocks. With MKL, the fork case (also run by the OPENBLAS_NUM_THREADS=1 variant of
+    # ConcurrentCallsTest) runs with MKL's documented workaround, MKL_DISABLE_FAST_MM=1, every other
+    # test with MKL's defaults, as in blas-backends.yml. The test itself and its checks are unchanged.
+    MKL_FORK_TESTS=""
+    if [[ "$(uname -s)" == "Linux" ]] && ldd tests/ConcurrentCallsTest 2>/dev/null | grep -q libmkl; then
+      MKL_FORK_TESTS="fork\(\) during concurrent fits|ConcurrentCallsTest/OPENBLAS_NUM_THREADS=1"
+      echo "MKL loaded: the fork tests run with MKL_DISABLE_FAST_MM=1"
+    fi
+    run_ctest() {
+      if [[ -z "${MKL_FORK_TESTS}" ]]; then
+        ctest -C "${MODE}" ${CTEST_FLAGS} "${CTEST_EXCLUDE_FLAGS[@]}"
+        return
+      fi
+      local rc=0 exclude="${MKL_FORK_TESTS}${CTEST_EXCLUDE:+|${CTEST_EXCLUDE}}"
+      ctest -C "${MODE}" ${CTEST_FLAGS} -E "${exclude}" || rc=1
+      MKL_DISABLE_FAST_MM=1 ctest -C "${MODE}" ${CTEST_FLAGS} -R "${MKL_FORK_TESTS}" "${CTEST_EXCLUDE_FLAGS[@]}" || rc=1
+      return $rc
+    }
+
+    run_ctest
 
     # Cleanup compiled libs to check right path finding
     rm -fr src/lib
@@ -123,5 +144,5 @@ else
        ;;
     esac
 
-    ctest -C "${MODE}" ${CTEST_FLAGS} "${CTEST_EXCLUDE_FLAGS[@]}"
+    run_ctest
 fi

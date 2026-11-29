@@ -323,6 +323,10 @@ void clear_forked_child() {
   forked_child = 0;
 }
 
+bool in_forked_child() {
+  return forked_child != 0;
+}
+
 int budget_full() {
   if (forked_child)
     return 1;
