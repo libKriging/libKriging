@@ -363,7 +363,7 @@ void NestedKriging::precompute_nk() {
     R.diag() += group_jitter;
     m_L[g] = LinearAlgebra::safe_chol_lower(R);
     const arma::vec r = m_y(idx) - m_beta0;
-    m_alpha[g] = arma::solve(arma::trimatu(m_L[g].t()), arma::solve(arma::trimatl(m_L[g]), r));
+    m_alpha[g] = LinearAlgebra::solve_upper(m_L[g].t(), LinearAlgebra::solve_lower(m_L[g], r));
   }
 }
 
@@ -467,8 +467,8 @@ std::tuple<arma::vec, arma::vec> NestedKriging::predict_nk(const arma::mat& X_n,
     arma::mat Kdiag(p, qc);  // k_g(x)
     for (arma::uword g = 0; g < p; ++g) {
       C[g] = corrMat(m_X.rows(m_groups[g]), Xc);  // n_g x qc
-      const arma::mat U = arma::solve(arma::trimatl(m_L[g]), C[g]);
-      W[g] = arma::solve(arma::trimatu(m_L[g].t()), U);
+      const arma::mat U = LinearAlgebra::solve_lower(m_L[g], C[g]);
+      W[g] = LinearAlgebra::solve_upper(m_L[g].t(), U);
       M.row(g) = m_beta0 + (C[g].t() * m_alpha[g]).t();
       Kdiag.row(g) = arma::sum(U % U, 0);
     }

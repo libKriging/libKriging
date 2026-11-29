@@ -5,6 +5,7 @@
 // clang-format on
 
 #include <chrono>
+#include <cstring>
 #include <iostream>
 #include <thread>
 #include <vector>
@@ -837,4 +838,55 @@ TEST_CASE("LinearAlgebra::check passes, reports the backend and keeps the RNG st
 
   // the checks use their own generator
   CHECK(arma::randu() == expected);
+}
+
+// #507: the triangular solves are bit-identical from one call to the next. On
+// Apple M2 Pro runners Accelerate's dtrsm with 1, 3 or 5 right-hand sides
+// changed kernel (and rounding) between calls; up to 8 columns they now use
+// dtrsv on macOS. The 1-norm condition decision of arma::solve is kept: same
+// solution (to rounding) as arma::solve, a singular system still goes to its
+// approximate solution.
+TEST_CASE("LinearAlgebra::solve_lower / solve_upper - repeated calls are bit-identical (#507)", "[LinearAlgebra]") {
+  const arma::uword n = 80;
+  arma::arma_rng::set_seed(507);
+  arma::mat X = 100.0 + arma::randn<arma::mat>(n, 2);
+  arma::mat R(n, n);
+  for (arma::uword i = 0; i < n; ++i)
+    for (arma::uword j = 0; j < n; ++j)
+      R(i, j) = std::exp(-0.5 * arma::accu(arma::square((X.row(i) - X.row(j)) / 0.5)));
+  R.diag() += 1e-8;
+  const arma::mat L = arma::chol(R, "lower");
+  const arma::mat U = L.t();
+  for (arma::uword k : {1, 2, 3, 5, 8, 9, 20}) {
+    const arma::mat B = arma::randn<arma::mat>(n, k);
+    const arma::mat x0 = LinearAlgebra::solve_lower(L, B);
+    const arma::mat y0 = LinearAlgebra::solve_upper(U, B);
+    const arma::mat r0 = LinearAlgebra::rsolve_upper(U, B.t());
+    CHECK(arma::approx_equal(x0, arma::mat(arma::solve(arma::trimatl(L), B)), "reldiff", 1e-10));
+    CHECK(arma::approx_equal(y0, arma::mat(arma::solve(arma::trimatu(U), B)), "reldiff", 1e-10));
+    int differ = 0;
+    for (int rep = 0; rep < 100; ++rep) {
+      const arma::mat x = LinearAlgebra::solve_lower(L, B);
+      const arma::mat y = LinearAlgebra::solve_upper(U, B);
+      const arma::mat r = LinearAlgebra::rsolve_upper(U, B.t());
+      if (std::memcmp(x.memptr(), x0.memptr(), x0.n_elem * sizeof(double)) != 0
+          || std::memcmp(y.memptr(), y0.memptr(), y0.n_elem * sizeof(double)) != 0
+          || std::memcmp(r.memptr(), r0.memptr(), r0.n_elem * sizeof(double)) != 0)
+        ++differ;
+    }
+    INFO("columns " << k);
+    CHECK(differ == 0);
+  }
+}
+
+TEST_CASE("LinearAlgebra::solve_lower - singular system: approximate solution as arma::solve (#507)",
+          "[LinearAlgebra]") {
+  arma::mat L = arma::trimatl(arma::randu<arma::mat>(10, 10) + arma::eye(10, 10));
+  L(4, 4) = 0.0;  // singular: arma::solve's rcond test sends it to its approximate solution
+  const arma::vec b = arma::ones<arma::vec>(10);
+  arma::mat expected;
+  const bool ok = arma::solve(expected, arma::trimatl(L), b);
+  const arma::mat x = LinearAlgebra::solve_lower(L, b);
+  REQUIRE(ok);
+  CHECK(arma::approx_equal(x, expected, "absdiff", 1e-12));
 }
