@@ -401,12 +401,47 @@ void accelerate_single_thread_here(bool pool_with_several_workers) {
   (void)pool_with_several_workers;
 #endif
 }
+
+int accelerate_caller_single_enter() {
+#if defined(LK_ACCELERATE_THREADING_API)
+  // DIAG #507: on only with LK_DIAG_CALLER_SINGLE=1, to compare both on one runner
+  static const bool on = [] {
+    const char* e = getenv("LK_DIAG_CALLER_SINGLE");
+    return e && e[0] == '1';
+  }();
+  if (!on || !accelerate_set_threading)
+    return 0;
+  if (__builtin_available(macOS 15.0, *)) {
+    const BLAS_THREADING before = BLASGetThreading();
+    if (before == BLAS_THREADING_SINGLE_THREADED)
+      return 0;
+    accelerate_set_threading(static_cast<int>(BLAS_THREADING_SINGLE_THREADED));
+    return 1 + static_cast<int>(before);
+  }
+#endif
+  return 0;
+}
+
+void accelerate_caller_restore(int token) {
+#if defined(LK_ACCELERATE_THREADING_API)
+  if (token > 0 && accelerate_set_threading) {
+    if (__builtin_available(macOS 15.0, *))
+      accelerate_set_threading(token - 1);
+  }
+#else
+  (void)token;
+#endif
+}
 }  // namespace detail
 }  // namespace libKriging
 #else   // no pthread_atfork: no fork child
 namespace libKriging {
 namespace detail {
 void accelerate_single_thread_here(bool) {}
+int accelerate_caller_single_enter() {
+  return 0;
+}
+void accelerate_caller_restore(int) {}
 }  // namespace detail
 }  // namespace libKriging
 #endif  // !_WIN32 && _POSIX_VERSION

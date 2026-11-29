@@ -10,14 +10,13 @@ on:
 
 jobs:
   refit:
-    name: refit (${{ matrix.mode }}, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: refit (rep ${{ matrix.rep }})
+    runs-on: macos-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
-        mode: [default, veclib1, pool1]
+        rep: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,36 +40,38 @@ jobs:
           c++ -O2 -std=c++17 .github/diag507/accel_det.cpp -framework Accelerate -o accel_det
       - name: Accelerate bitwise reproducibility
         run: ./accel_det 200
-      - name: Refits
+      - name: Refits, all modes on this runner
         run: |
-          case "${{ matrix.mode }}" in
-            veclib1) export VECLIB_MAXIMUM_THREADS=1 ;;
-            pool1)   export LK_THREAD_POOL_SIZE=1 ;;
-          esac
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          for run in 1 2 3; do
-            echo "::group::process $run"
-            python .github/diag507/refit.py 15 | tee refit_$run.log
-            echo "::endgroup::"
+          for mode in default caller1 veclib1; do
+            for run in 1 2; do
+              echo "::group::$mode process $run"
+              case $mode in
+                caller1) LK_DIAG_CALLER_SINGLE=1 python .github/diag507/refit.py 10 ;;
+                veclib1) VECLIB_MAXIMUM_THREADS=1 python .github/diag507/refit.py 10 ;;
+                *) python .github/diag507/refit.py 10 ;;
+              esac | tee refit_${mode}_$run.log
+              echo "::endgroup::"
+            done
           done
-          grep -h RESULT refit_*.log
-          echo "fit 0 of each process:"; grep -h "^fit  0" refit_*.log
-      - name: sklearn check_estimator (x3)
+          for f in refit_*.log; do echo "$f: $(grep RESULT $f | cut -c1-60) | fit 0: $(grep '^fit  0' $f | cut -d' ' -f4-6)"; done
+      - name: sklearn check_estimator, all modes
         if: always()
         run: |
-          case "${{ matrix.mode }}" in
-            veclib1) export VECLIB_MAXIMUM_THREADS=1 ;;
-            pool1)   export LK_THREAD_POOL_SIZE=1 ;;
-          esac
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          fails=0
-          for run in 1 2 3; do
-            python -m pytest -q -p no:cacheprovider bindings/Python/pylibkriging/tests/sklearn_multimodel_test.py \
-              -k test_mlp_check_estimator || fails=$((fails+1))
+          T=bindings/Python/pylibkriging/tests/sklearn_multimodel_test.py
+          for mode in default caller1 veclib1; do
+            case $mode in
+              caller1) export LK_DIAG_CALLER_SINGLE=1 ;;
+              veclib1) unset LK_DIAG_CALLER_SINGLE; export VECLIB_MAXIMUM_THREADS=1 ;;
+            esac
+            if python -m pytest -q -p no:cacheprovider $T -k test_mlp_check_estimator > ce_$mode.log 2>&1
+            then echo "RESULT $mode: check_estimator passed"; else echo "RESULT $mode: check_estimator FAILED"; fi
           done
-          echo "RESULT: $fails/3 check_estimator runs failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: refit-${{ matrix.mode }}-${{ matrix.os }}
-          path: refit_*.log
+          name: refit-rep${{ matrix.rep }}
+          path: |
+            refit_*.log
+            ce_*.log

@@ -508,6 +508,13 @@ int scope_blas_threads(unsigned long long n) {
 // The small-problem rule applies to OpenBLAS only (#436 measured OpenBLAS): the
 // calling thread's MKL count stays at the budget (MKL lowers its own count for
 // small problems, MKL_DYNAMIC).
+BudgetScope::AccelerateCallerSingle::AccelerateCallerSingle()
+    : token((!tl_in_pool && tl_call_depth == 1) ? accelerate_caller_single_enter() : 0) {}
+
+BudgetScope::AccelerateCallerSingle::~AccelerateCallerSingle() {
+  accelerate_caller_restore(token);
+}
+
 BudgetScope::BudgetScope(unsigned long long n)
     : blas(scope_blas_threads(n)), mkl(in_pool_worker() ? 0 : mkl_threads_for(budget_total())) {}
 

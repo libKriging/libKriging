@@ -67,6 +67,14 @@ void touch_mkl_entry_points();
 /// Kriging.cpp.
 void accelerate_single_thread_here(bool pool_with_several_workers = false);
 
+/// Accelerate's mode of the calling thread for the duration of a top-level public call (#507):
+/// accelerate_caller_single_enter() switches the calling thread to BLASSetThreading(single) and
+/// returns a token, accelerate_caller_restore(token) puts back the mode it had. Token 0: nothing
+/// was changed (no Accelerate threading API, or the thread was already single-threaded). Defined
+/// in Kriging.cpp.
+int accelerate_caller_single_enter();
+void accelerate_caller_restore(int token);
+
 /// Serializes arma::rcond (LinearAlgebra::rcond_chol). Also held by the fork
 /// handlers, so that the child of a fork() made while another thread is in
 /// rcond_chol does not inherit it locked. Defined in LinearAlgebra.cpp.

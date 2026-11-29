@@ -143,6 +143,13 @@ struct BudgetScope {
 
  private:
   CallCount call;  // first: budget_total() of `blas` counts this call
+  struct AccelerateCallerSingle {
+    AccelerateCallerSingle();
+    ~AccelerateCallerSingle();
+    AccelerateCallerSingle(const AccelerateCallerSingle&) = delete;
+    AccelerateCallerSingle& operator=(const AccelerateCallerSingle&) = delete;
+    int token = 0;
+  } accelerate;  // the calling thread's Accelerate mode, outermost call only (#507)
   ScopedBlasThreads blas;
   ScopedMklThreads mkl;
 };
