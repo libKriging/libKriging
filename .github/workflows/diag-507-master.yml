@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - name: Machine (the rest runs on M2 Pro runners only)
         id: hw
@@ -36,7 +36,7 @@ jobs:
         if: steps.hw.outputs.m2
         run: |
           brew install libomp
-          python -m pip install -r bindings/Python/pylibkriging/requirements.txt -r bindings/Python/pylibkriging/dev-requirements.txt -r bindings/Python/pylibkriging/optional-test-requirements.txt setuptools wheel
+          python -m pip install -r bindings/Python/pylibkriging/requirements.txt -r bindings/Python/pylibkriging/dev-requirements.txt scikit-learn setuptools wheel
       - name: Source trees (master = this branch without the fix commit)
         if: steps.hw.outputs.m2
         run: |
