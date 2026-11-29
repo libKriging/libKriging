@@ -1,0 +1,71 @@
+# #507 validation (temporary, not for master): on GitHub's Apple M2 Pro runners,
+# current master without and with the fix of #510, same build as the "macOS Debug"
+# job of main.yml (Debug, Homebrew libomp, Python 3.12).
+name: diag-507-master
+
+on:
+  push:
+    branches: [diag/507-on-master]
+  workflow_dispatch:
+
+jobs:
+  refit:
+    name: refit (rep ${{ matrix.rep }})
+    runs-on: macos-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - name: Machine (the rest runs on M2 Pro runners only)
+        id: hw
+        run: |
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.ncpu
+          if sysctl -n machdep.cpu.brand_string | grep -q M2; then echo "m2=1" >> $GITHUB_OUTPUT; fi
+      - uses: actions/checkout@v4
+        if: steps.hw.outputs.m2
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        if: steps.hw.outputs.m2
+        with:
+          python-version: "3.12"
+      - name: Dependencies
+        if: steps.hw.outputs.m2
+        run: |
+          brew install libomp
+          python -m pip install -r bindings/Python/pylibkriging/requirements.txt -r bindings/Python/pylibkriging/dev-requirements.txt -r bindings/Python/pylibkriging/optional-test-requirements.txt setuptools wheel
+      - name: Source trees (master = this branch without the fix commit)
+        if: steps.hw.outputs.m2
+        run: |
+          git log --oneline -3
+          mkdir -p ../master && cp -R . ../master/src
+          cd ../master/src && git diff origin/master origin/fix/507-accelerate-trsm -- src tests | git apply -R && git status --short
+      - name: Build master and master + fix
+        if: steps.hw.outputs.m2
+        run: |
+          for t in "$PWD/../master/src:$PWD/../master/build" "$PWD:$PWD/build"; do
+            s=${t%%:*}; b=${t##*:}
+            cmake -S "$s" -B "$b" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
+              -DENABLE_PYTHON_BINDING=on -DENABLE_OCTAVE_BINDING=off -DENABLE_MATLAB_BINDING=off \
+              -DOpenMP_ROOT="$(brew --prefix libomp)" -DPython3_EXECUTABLE="$(which python)"
+            cmake --build "$b" --target _pylibkriging -j 5
+          done
+      - name: Refits and sklearn tests, master then master + fix
+        if: steps.hw.outputs.m2
+        run: |
+          for v in master fix; do
+            if [ $v = master ]; then s=$PWD/../master/src; b=$PWD/../master/build; else s=$PWD; b=$PWD/build; fi
+            export PYTHONPATH=$b/bindings/Python/pylibkriging:$s/bindings/Python/pylibkriging/src
+            for run in 1 2; do python .github/diag507/refit.py 10 > refit_${v}_$run.log; echo "$v refit $run: $(grep RESULT refit_${v}_$run.log)"; done
+            for run in 1 2 3; do
+              echo "$v sklearn $run: $(cd $s && python -m pytest -q -p no:cacheprovider bindings/Python/pylibkriging/tests/sklearn_multimodel_test.py 2>&1 | tail -1)"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: steps.hw.outputs.m2
+        with:
+          name: refit-rep${{ matrix.rep }}
+          path: refit_*.log
