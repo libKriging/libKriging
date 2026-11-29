@@ -50,6 +50,15 @@ jobs:
           c++ -O2 -std=c++17 .github/diag507/accel_det.cpp -framework Accelerate -o accel_det
           c++ -O2 -std=c++17 .github/diag507/accel_hash.cpp -framework Accelerate -o accel_hash
           c++ -O2 -std=c++17 .github/diag507/accel_align.cpp -framework Accelerate -o accel_align
+          c++ -O2 -std=c++17 -Idependencies/armadillo-code/include .github/diag507/trisolve.cpp -framework Accelerate -o trisolve
+      - name: Triangular solves (synthetic, then the fit's own L)
+        if: steps.hw.outputs.m2
+        run: |
+          ./trisolve 100
+          mkdir -p dump
+          export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
+          LK_THREAD_POOL_SIZE=1 LK_DIAG_TRACE=1 LK_DIAG_DUMP=$PWD/dump python .github/diag507/refit.py 1 2>/dev/null | tail -1
+          ./trisolve 100 dump
       - name: Accelerate kernels by core type
         if: steps.hw.outputs.m2
         run: |

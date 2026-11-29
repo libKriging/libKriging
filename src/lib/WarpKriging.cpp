@@ -2779,6 +2779,15 @@ void WarpKriging::optimise_joint(const std::string& method) {
       if (diag_trace_on()) {
         static std::mutex diag_m;
         std::lock_guard<std::mutex> lk(diag_m);
+        static bool dumped = false;
+        if (!dumped && std::getenv("LK_DIAG_DUMP")) {
+          dumped = true;
+          const std::string d = std::getenv("LK_DIAG_DUMP");
+          wk.m_T.save(d + "/L.bin", arma::arma_binary);
+          wk.m_F.save(d + "/F.bin", arma::arma_binary);
+          wk.m_y.save(d + "/y.bin", arma::arma_binary);
+          wk.m_R.save(d + "/R.bin", arma::arma_binary);
+        }
         fprintf(stderr,
                 "TRACE e=%d x=%016llx Phi=%016llx dX=%016llx R=%016llx T=%016llx z=%016llx M=%016llx s2=%016llx "
                 "f=%016llx g=%016llx\n",
