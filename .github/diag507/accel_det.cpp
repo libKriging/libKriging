@@ -72,4 +72,30 @@ int main(int argc, char** argv) {
       printf("n=%4d %-6s: %d/%d calls differ bitwise from the first\n", n, mode ? "multi" : "single", diff, reps - 1);
     }
   }
+  // As a multistart pool: 4 threads at once, each single-threaded (as the workers) or multi,
+  // every result compared with one computed alone, single-threaded, beforehand.
+  for (int n : {80, 200}) {
+    auto R = corr(n, 2, 3.0, 1);
+    for (int mode : {0 /*single*/, 1 /*multi*/}) {
+      std::vector<double> ref;
+      std::thread t0([&] {
+        if (set) set(1);
+        ref = step(R, n);
+      });
+      t0.join();
+      std::vector<int> diff(4, 0);
+      std::vector<std::thread> pool;
+      for (int w = 0; w < 4; w++)
+        pool.emplace_back([&, w] {
+          if (set) set(mode == 1 ? 0 : 1);
+          for (int r = 0; r < reps; r++) {
+            auto o = step(R, n);
+            if (std::memcmp(o.data(), ref.data(), o.size() * sizeof(double))) diff[w]++;
+          }
+        });
+      for (auto& t : pool) t.join();
+      printf("n=%4d pool of 4, %-6s: calls differing from the single-threaded reference: %d %d %d %d (of %d each)\n",
+             n, mode ? "multi" : "single", diff[0], diff[1], diff[2], diff[3], reps);
+    }
+  }
 }
