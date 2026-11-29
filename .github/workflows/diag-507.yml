@@ -61,13 +61,13 @@ jobs:
         if: steps.hw.outputs.m2
         run: |
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          for mode in default seq ecores seq_ecores; do
+          for mode in default scribble seq seq_scribble; do
             for run in 1 2; do
               echo "::group::$mode process $run"
               case $mode in
                 seq) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 python .github/diag507/refit.py 8 ;;
-                ecores) taskpolicy -c background python .github/diag507/refit.py 8 ;;
-                seq_ecores) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 taskpolicy -c background python .github/diag507/refit.py 8 ;;
+                scribble) MallocPreScribble=1 MallocScribble=1 python .github/diag507/refit.py 8 ;;
+                seq_scribble) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 MallocPreScribble=1 MallocScribble=1 python .github/diag507/refit.py 8 ;;
                 *) python .github/diag507/refit.py 8 ;;
               esac | tee refit_${mode}_$run.log
               echo "::endgroup::"
