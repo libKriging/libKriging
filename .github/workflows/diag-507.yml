@@ -23,9 +23,10 @@ jobs:
         run: sw_vers -productVersion; sysctl -n machdep.cpu.brand_string hw.ncpu
       - name: Build
         run: |
-          c++ -O2 -std=c++17 .github/diag507/accel_timeline.cpp -framework Accelerate -o accel_timeline
+          c++ -O2 -std=c++17 .github/diag507/accel_scan.cpp -framework Accelerate -o accel_scan
       - name: Run
-        run: ./accel_timeline 400
+        run: |
+          if sysctl -n machdep.cpu.brand_string | grep -q M2; then for k in 1 2 3; do ./accel_scan 150; done; else ./accel_scan 30 | tail -1; fi
 
   refit:
     name: refit (rep ${{ matrix.rep }})
