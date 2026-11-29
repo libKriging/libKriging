@@ -868,6 +868,18 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- **A `simulate(seed)` changed the fits run after it in the same thread** (#471): `simulate`,
+  `update_simulate` (and the Vecchia / Nystrom simulations) reseeded the generator with
+  `Random::reset_seed(seed)`, which also set the seed of the multistart starting points of the
+  later fits (`Kriging`, `WarpKriging`, `MLPKriging`, `"BFGSk"`). A fit thus depended on the
+  simulations run before it, contrary to "fixed seed (123 by default), same starting points"
+  (`docs/dev/FAQ.md`). Simulations now reseed only the engine (`Random::seed_engine`): their draws
+  are unchanged, the seed of the fits is changed only by `Random::reset_seed`. Seen as an
+  order-dependent failure of the sklearn `check_estimator` of `MLPKrigingRegressor`
+  (`check_methods_subset_invariance`, 2.8e-7 > 1e-7) after `KrigingRegressor.sample_y(
+  random_state=42)`: with the starts of seed 42 the fit reached a long-range model
+  (`theta` ~ [42, 16], `|R^-1 (y - F beta)|_1` ~ 1e10), on which the 1-ulp difference of OpenBLAS
+  between `gemv` (1 row) and `gemm` (20 rows) grows to 2.8e-7; with the default seed it is 2e-10.
 - **Python / R: `WarpKriging` with a single `mlp_joint(...)` spec failed for more than one input
   column** (#503, at least since 1.2.2): the wrappers recycled any single warping spec to one per
   column of `X`, and the C++ side rejects `mlp_joint` among other specs ("mlp_joint must be the
@@ -1124,7 +1136,10 @@ Not visible to users of the library; summarized, see the pull requests for detai
   "without OpenMP" jobs really built without OpenMP (`omp_*` symbol check); MATLAB build and tests
   back (#180, #497, through `matlab-actions`, `tools/matlab/run_mex_tests.m`); runs on pull
   requests only, job timeouts, robust apt installs (#453, #454); Python 3.10-3.14 matrix
-  (#386); runner diagnostics; Windows Python without `OMP_NUM_THREADS=1` (#477).
+  (#386); runner diagnostics; Windows Python without `OMP_NUM_THREADS=1` (#477); scikit-learn
+  and pandas (`bindings/Python/pylibkriging/optional-test-requirements.txt`) installed in the
+  Python 3.10 / 3.14 Linux, macOS and Python 3.14 Windows jobs, so that the
+  `pylibkriging.sklearn` tests run (they were always skipped, #471).
 - **Tests**: Python tests and the Octave `test_new_features.m` registered in CTest (they never
   ran); the Nystrom LOO comparison of `KrigingApproxObjectivesTest` relative instead of bitwise
   (T10, #451); noise-aware finite-difference tolerance (#393); R fork regression test (#325);

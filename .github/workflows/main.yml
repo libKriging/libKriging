@@ -82,6 +82,11 @@ jobs:
         include:
           # Python: every supported CPython (3.10 to 3.14) is tested at least
           # once, the oldest and the newest on two OSes
+          # The optional test dependencies (scikit-learn, pandas:
+          # bindings/Python/pylibkriging/optional-test-requirements.txt) are
+          # installed in the jobs with python_optional: on (the oldest and the
+          # newest CPython on Linux, macOS, the newest on Windows); elsewhere the
+          # pylibkriging.sklearn tests are skipped.
           - name: "Linux Debug"
             os: ubuntu-22.04
             mode: Debug
@@ -98,17 +103,20 @@ jobs:
             mode: Release
             enable_python: on
             python-version: "3.10"
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
           - name: "Python (3.14) Linux"
             os: ubuntu-22.04
             mode: Release
             enable_python: on
             python-version: "3.14"
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
           - name: "macOS Debug"
             os: macOS-latest
             mode: Debug
             enable_python: on
             python-version: "3.12"
             macos_libomp: on # the only macOS job with libomp: the others stay sequential, so both paths are covered
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
           - name: "Python (3.10) Windows Debug"
             os: windows-latest
             mode: Debug
@@ -119,6 +127,7 @@ jobs:
             mode: Debug
             enable_python: on
             python-version: "3.14"
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
           - name: "Octave Linux"
             os: ubuntu-22.04 # required to ease the support of octave ≥ 6
             mode: Release
@@ -215,6 +224,7 @@ jobs:
           echo "ENABLE_COVERAGE=${{matrix.enable_coverage}}"     >> $GITHUB_ENV
           echo "ENABLE_MEMCHECK=${{matrix.enable_memcheck}}"     >> $GITHUB_ENV
           echo "DISABLE_OPENMP=${{matrix.disable_openmp}}"       >> $GITHUB_ENV
+          echo "INSTALL_PYTHON_OPTIONAL=${{matrix.python_optional}}" >> $GITHUB_ENV
           if [ "${{matrix.enable_matlab}}" == "on" ]; then
             echo "CTEST_EXCLUDE=^Matlab/" >> $GITHUB_ENV # run by the "test Matlab" step
           fi

@@ -23,6 +23,10 @@ void Random::init() {
   engine.seed(Random::seed);
 };
 
+void Random::seed_engine(unsigned int engine_seed) {
+  engine.seed(engine_seed);
+};
+
 LIBKRIGING_EXPORT std::function<double()> Random::randu = []() {
   std::uniform_real_distribution<double> dist{};
   return dist(engine);

@@ -1881,7 +1881,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateVecchia(int nsim,
   //    Candidate index c < n is observation c, c >= n is simulation point c-n.
   const arma::vec resid_o = m_y - m_F * m_beta;  // observed residuals (shared by all trajectories)
   arma::mat Z(q, nsim, arma::fill::zeros);       // simulated residuals (normalized scale)
-  Random::reset_seed(seed);
+  Random::seed_engine(seed);
   const arma::mat eps = Random::randn_mat(q, nsim);
   const double sigma = std::sqrt(m_sigma2 / f);
 
@@ -2531,7 +2531,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim, int seed, const a
 
   arma::mat y_n = arma::mat(n_n, nsim, arma::fill::none);
   y_n.each_col() = yhat_n;
-  Random::reset_seed(seed);
+  Random::seed_engine(seed);
   y_n += L_sigma * Random::randn_mat(n_n, nsim) * std::sqrt(var_scale);
 
   y_n = m_centerY + m_scaleY * y_n;

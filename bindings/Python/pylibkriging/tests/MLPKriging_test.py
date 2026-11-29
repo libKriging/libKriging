@@ -185,3 +185,25 @@ def test_loglikelihood_is_the_objective_after_update():
     k.update(yu, Xu, refit=False)
     ll_fun, _ = k.logLikelihoodFun(k.theta(), return_grad=False)
     assert np.isclose(k.logLikelihood(), ll_fun, rtol=1e-6, atol=1e-8)
+
+
+def test_fit_does_not_depend_on_an_earlier_simulate_seed():
+    """The multistart starting points come from the seed of the fits (123 by
+    default), not from the seed of the last simulate(): up to 2.0.0-rc1 a
+    simulate(seed) run before changed the next fits (#471)."""
+    rng = np.random.RandomState(0)
+    X = 3 * rng.uniform(size=(20, 3))
+    y = X[:, 0].astype(int).astype(float)
+
+    def fit():
+        k = lk.MLPKriging(y, X, hidden_dims=[8], d_out=2, activation="selu",
+                          kernel="gauss", optim="BFGS4")
+        return np.ravel(k.theta()), np.ravel(k.predict(X, False, False, False)[0])
+
+    theta0, pred0 = fit()
+    other = lk.Kriging(y, X, "gauss")
+    for seed in (42, 0, 7):
+        other.simulate(5, seed, X[:3])
+        theta, pred = fit()
+        np.testing.assert_array_equal(theta, theta0)
+        np.testing.assert_array_equal(pred, pred0)
