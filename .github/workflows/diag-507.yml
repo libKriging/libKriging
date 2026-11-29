@@ -28,7 +28,6 @@ jobs:
         run: ./accel_timeline 400
 
   refit:
-    if: false
     name: refit (rep ${{ matrix.rep }})
     runs-on: macos-latest
     timeout-minutes: 120
@@ -70,28 +69,18 @@ jobs:
           c++ -O2 -std=c++17 .github/diag507/accel_hash.cpp -framework Accelerate -o accel_hash
           c++ -O2 -std=c++17 .github/diag507/accel_align.cpp -framework Accelerate -o accel_align
           c++ -O2 -std=c++17 -Idependencies/armadillo-code/include .github/diag507/trisolve.cpp -framework Accelerate -o trisolve
-      - name: Triangular solves (synthetic, then the fit's own L)
+      - name: Refits with the dtrsv fix (default mode)
         if: steps.hw.outputs.m2
         run: |
-          ./trisolve 100
-          mkdir -p dump
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          LK_THREAD_POOL_SIZE=1 LK_DIAG_TRACE=1 LK_DIAG_DUMP=$PWD/dump python .github/diag507/refit.py 1 2>/dev/null | tail -1
-          ./trisolve 100 dump
-      - name: Accelerate kernels by core type
-        if: steps.hw.outputs.m2
-        run: |
-          ./accel_det 100
-          echo "--- default QoS"; ./accel_hash 100
-          echo "--- background QoS (E cores)"; taskpolicy -c background ./accel_hash 100
-          echo "--- default QoS, 4 at once"; for k in 1 2 3 4; do ./accel_hash 100 > ah_$k.log & done; wait; sort ah_*.log | uniq -c
-      - name: Traced sequential refits (first divergence)
+          for run in 1 2 3; do python .github/diag507/refit.py 8 | tee refit_fix_$run.log; done
+          for f in refit_fix_*.log; do echo "$f: $(grep RESULT $f) | fit 0: $(grep '^fit  0' $f | cut -d' ' -f4-6)"; done
+      - name: sklearn multimodel tests with the fix (x3)
         if: steps.hw.outputs.m2
         run: |
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
           for run in 1 2 3; do
-            LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 LK_DIAG_TRACE=1 python .github/diag507/refit.py 3 2> trace_$run.txt | tee refit_seq_$run.log
-            python .github/diag507/first_diff.py trace_$run.txt
+            python -m pytest -q -p no:cacheprovider bindings/Python/pylibkriging/tests/sklearn_multimodel_test.py 2>&1 | tail -3
           done
       - uses: actions/upload-artifact@v4
         if: steps.hw.outputs.m2

@@ -61,6 +61,9 @@ int main(int argc, char** argv) {
   for (int i = 0; i < n; i++)
     for (int j = i + 1; j < n; j++) L[i + j * n] = 0.0;
 
+  std::vector<double> U(n * n, 0.0);  // L^T
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < n; j++) U[j + i * n] = L[i + j * n];
   auto set = reinterpret_cast<int (*)(int)>(dlsym(RTLD_DEFAULT, "BLASSetThreading"));
   for (int mode : {1 /*single*/, 0 /*multi*/}) {
     std::map<std::string, std::vector<unsigned long long>> res;
@@ -74,6 +77,12 @@ int main(int argc, char** argv) {
         { std::vector<double> z(B8); dtrsm_("L", "L", "N", "N", &n, &eight, &done, L.data(), &n, z.data(), &n); res["dtrsm nrhs=8"].push_back(h(z)); }
         { std::vector<double> z(R); dtrsm_("L", "L", "N", "N", &n, &n, &done, L.data(), &n, z.data(), &n); res["dtrsm nrhs=80"].push_back(h(z)); }
         { std::vector<double> z(y); int inf = 0; dtrtrs_("L", "N", "N", &n, &one, L.data(), &n, z.data(), &n, &inf); res["dtrtrs nrhs=1"].push_back(h(z)); }
+        for (int k : {2, 3, 4, 5, 7}) { std::vector<double> z(B8.begin(), B8.begin() + n * k); dtrsm_("L", "L", "N", "N", &n, &k, &done, L.data(), &n, z.data(), &n); res["dtrsm nrhs=" + std::to_string(k)].push_back(h(z)); }
+        { std::vector<double> z(y); dtrsm_("L", "U", "N", "N", &n, &one, &done, U.data(), &n, z.data(), &n); res["dtrsm U nrhs=1"].push_back(h(z)); }
+        { std::vector<double> z(y); dtrsm_("L", "L", "T", "N", &n, &one, &done, L.data(), &n, z.data(), &n); res["dtrsm LT nrhs=1"].push_back(h(z)); }
+        { std::vector<double> z(y); dtrsv_("U", "N", "N", &n, U.data(), &n, z.data(), &one); res["dtrsv U"].push_back(h(z)); }
+        { std::vector<double> z(y); dtrsv_("L", "T", "N", &n, L.data(), &n, z.data(), &one); res["dtrsv LT"].push_back(h(z)); }
+        { std::vector<double> z(n, 0.0); dgemv_("T", &n, &n, &done, R.data(), &n, y.data(), &one, &dzero, z.data(), &one); res["dgemv T"].push_back(h(z)); }
         { std::vector<double> z(R); int inf = 0; dpotrf_("L", &n, z.data(), &n, &inf); res["dpotrf"].push_back(h(z)); }
         { std::vector<double> z(n, 0.0); dgemv_("N", &n, &n, &done, R.data(), &n, y.data(), &one, &dzero, z.data(), &one); res["dgemv"].push_back(h(z)); }
         { std::vector<double> z(n * n, 0.0); dgemm_("N", "N", &n, &n, &n, &done, L.data(), &n, R.data(), &n, &dzero, z.data(), &n); res["dgemm 80^3"].push_back(h(z)); }
