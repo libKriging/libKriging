@@ -144,7 +144,7 @@ TEST_CASE("Multistart fits do not depend on an earlier simulate(seed)", "[multis
 // difference (under valgrind the log-likelihood moves by 4e-2), so this checks
 // that nothing in a fit depends on the run (thread timing, BLAS work split).
 // MLPKrigingRegressor failed check_fit_idempotent on the macOS arm64 job
-// (Accelerate) of #506 and nowhere else; registered a second time with
+// (Accelerate) of #506 and nowhere else; registered a second time on macOS with
 // VECLIB_MAXIMUM_THREADS=1 (Accelerate single-threaded in the whole process).
 TEST_CASE("MLPKriging: two fits of the same noisy data are bit-identical", "[multistart][idempotent]") {
   arma::arma_rng::set_seed(0);
@@ -156,10 +156,10 @@ TEST_CASE("MLPKriging: two fits of the same noisy data are bit-identical", "[mul
     m.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS4", "LL");
     return Fit{m.logLikelihood(), m.theta(), std::get<0>(m.predict(Xn, false, false, false))};
   };
+  // One refit, as check_fit_idempotent: each fit costs ~5 min under valgrind
+  // (Memcheck job, 180 min limit).
   const Fit ref = fit();
-  for (int i = 1; i <= 3; ++i) {
-    const Fit f = fit();
-    INFO("fit " << i << ": LL " << f.ll << " vs " << ref.ll << ", theta " << f.theta.t() << " vs " << ref.theta.t());
-    check_same(f, ref);
-  }
+  const Fit f = fit();
+  INFO("refit: LL " << f.ll << " vs " << ref.ll << ", theta " << f.theta.t() << " vs " << ref.theta.t());
+  check_same(f, ref);
 }
