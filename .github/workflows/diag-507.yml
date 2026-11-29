@@ -9,7 +9,27 @@ on:
   workflow_dispatch:
 
 jobs:
+  trisolve:
+    name: trisolve (rep ${{ matrix.rep }})
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine
+        run: sw_vers -productVersion; sysctl -n machdep.cpu.brand_string hw.ncpu
+      - name: Build
+        run: |
+          git submodule update --init --depth 1 dependencies/armadillo-code
+          c++ -O2 -std=c++17 -Idependencies/armadillo-code/include .github/diag507/trisolve.cpp -framework Accelerate -o trisolve
+      - name: Run
+        run: ./trisolve 200
+
   refit:
+    if: false
     name: refit (rep ${{ matrix.rep }})
     runs-on: macos-latest
     timeout-minutes: 120

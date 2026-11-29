@@ -50,39 +50,55 @@ int main(int argc, char** argv) {
         arma::chol(L, R, "lower");
       }
     }
-    std::map<std::string, std::map<unsigned long long, int>> seen;
+    std::map<std::string, std::map<unsigned long long, std::vector<int>>> seen;
     std::vector<arma::mat> keep;  // vary the heap state between repetitions
     for (int r = 0; r < reps; r++) {
       keep.emplace_back(1 + (r * 37) % 300, 1);
       arma::mat Lc = L;
       arma::vec yc = y;
+      {
+        arma::vec c0 = yc;
+        char lo0 = 'L', nt0 = 'N';
+        arma::blas_int nn0 = n, ione0 = 1, binfo0 = 0;
+        arma::lapack::trtrs(&lo0, &nt0, &nt0, &nn0, &ione0, Lc.memptr(), &nn0, c0.memptr(), &nn0, &binfo0);
+        seen["dtrtrs before"][h(c0.memptr(), n)].push_back(r);
+      }
       arma::vec a = arma::solve(arma::trimatl(Lc), yc);
-      seen["arma::solve"][h(a.memptr(), n)]++;
+      seen["arma::solve"][h(a.memptr(), n)].push_back(r);
       arma::vec b = arma::solve(arma::trimatl(Lc), yc, arma::solve_opts::fast);
-      seen["arma::solve fast"][h(b.memptr(), n)]++;
+      seen["arma::solve fast"][h(b.memptr(), n)].push_back(r);
       arma::vec c = yc;
       int one = 1, info = 0;
       char lo = 'L', nt = 'N', o1 = '1';
       arma::blas_int nn = n, ione = 1, binfo = 0;
       arma::lapack::trtrs(&lo, &nt, &nt, &nn, &ione, Lc.memptr(), &nn, c.memptr(), &nn, &binfo);
-      seen["dtrtrs"][h(c.memptr(), n)]++;
+      seen["dtrtrs"][h(c.memptr(), n)].push_back(r);
       double rc = 0;
       arma::vec work(3 * n);
       arma::Col<arma::blas_int> iwork(n);
       arma::lapack::trcon(&o1, &lo, &nt, &nn, Lc.memptr(), &nn, &rc, work.memptr(), iwork.memptr(), &binfo);
       (void)info;
-      seen["dtrcon"][h(&rc, 1)]++;
+      seen["dtrcon"][h(&rc, 1)].push_back(r);
       arma::vec d = yc;
       dtrsv_("L", "N", "N", &n, Lc.memptr(), &n, d.memptr(), &one);
-      seen["dtrsv"][h(d.memptr(), n)]++;
+      seen["dtrsv"][h(d.memptr(), n)].push_back(r);
       if (theta < 0) {
         arma::mat Fs = arma::solve(arma::trimatl(Lc), Fd);
-        seen["arma::solve F"][h(Fs.memptr(), Fs.n_elem)]++;
+        seen["arma::solve F"][h(Fs.memptr(), Fs.n_elem)].push_back(r);
       }
     }
     double rc = arma::rcond(arma::trimatl(L));
     printf(theta < 0 ? "fit's L     (rcond(L) %.2e):" : "theta %5.2f (rcond(L) %.2e):", theta < 0 ? rc : theta, rc);
     for (auto& [k, m] : seen) printf("  %s %zu", k.c_str(), m.size());
     printf("   (distinct results over %d)\n", reps);
+    for (auto& [k, m] : seen) {
+      if (m.size() < 2) continue;
+      for (auto& [hh, its] : m) {
+        if (its.size() > reps / 2) continue;
+        printf("      %s: minority result at iterations", k.c_str());
+        for (size_t q = 0; q < its.size() && q < 20; q++) printf(" %d", its[q]);
+        printf(" (%zu)\n", its.size());
+      }
+    }
   }
 }
