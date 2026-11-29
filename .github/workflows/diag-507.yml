@@ -57,25 +57,18 @@ jobs:
           echo "--- default QoS"; ./accel_hash 100
           echo "--- background QoS (E cores)"; taskpolicy -c background ./accel_hash 100
           echo "--- default QoS, 4 at once"; for k in 1 2 3 4; do ./accel_hash 100 > ah_$k.log & done; wait; sort ah_*.log | uniq -c
-      - name: Refits by mode
+      - name: Traced sequential refits (first divergence)
         if: steps.hw.outputs.m2
         run: |
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          for mode in default scribble seq seq_scribble; do
-            for run in 1 2; do
-              echo "::group::$mode process $run"
-              case $mode in
-                seq) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 python .github/diag507/refit.py 8 ;;
-                scribble) MallocPreScribble=1 MallocScribble=1 python .github/diag507/refit.py 8 ;;
-                seq_scribble) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 MallocPreScribble=1 MallocScribble=1 python .github/diag507/refit.py 8 ;;
-                *) python .github/diag507/refit.py 8 ;;
-              esac | tee refit_${mode}_$run.log
-              echo "::endgroup::"
-            done
+          for run in 1 2 3; do
+            LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 LK_DIAG_TRACE=1 python .github/diag507/refit.py 3 2> trace_$run.txt | tee refit_seq_$run.log
+            python .github/diag507/first_diff.py trace_$run.txt
           done
-          for f in refit_*.log; do echo "$f: $(grep RESULT $f | cut -c1-70) | fit 0: $(grep '^fit  0' $f | cut -d' ' -f4-6)"; done
       - uses: actions/upload-artifact@v4
         if: steps.hw.outputs.m2
         with:
           name: refit-rep${{ matrix.rep }}
-          path: refit_*.log
+          path: |
+            refit_*.log
+            trace_*.txt

@@ -26,6 +26,8 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -76,6 +78,31 @@ constexpr double kCollapseMinRatio = 0.1;
 constexpr double kCollapseWeight = 100.0;
 
 using detail::run_task_pool;
+
+// DIAG #507: LK_DIAG_TRACE=1 prints hashes of the objective's intermediates (stderr)
+namespace {
+bool diag_trace_on() {
+  static const bool on = [] {
+    const char* e = std::getenv("LK_DIAG_TRACE");
+    return e && e[0] == '1';
+  }();
+  return on;
+}
+unsigned long long diag_h(const void* p, size_t nbytes) {
+  unsigned long long h = 1469598103934665603ull;
+  const unsigned char* c = static_cast<const unsigned char*>(p);
+  for (size_t i = 0; i < nbytes; i++)
+    h = (h ^ c[i]) * 1099511628211ull;
+  return h;
+}
+template <class M>
+unsigned long long diag_h(const M& m) {
+  return m.n_elem ? diag_h(m.memptr(), m.n_elem * sizeof(double)) : 0ull;
+}
+unsigned long long diag_h(double d) {
+  return diag_h(&d, sizeof d);
+}
+}  // namespace
 }  // namespace
 
 // *************************************************************************
@@ -2718,6 +2745,7 @@ void WarpKriging::optimise_joint(const std::string& method) {
     // throws); fall back to this point instead of failing the whole fit.
     double eval_best_f = std::numeric_limits<double>::infinity();
     arma::vec eval_best_x;
+    int diag_eval = 0;
 
     auto obj_fn = [&](const arma::vec& x, arma::vec& grad) -> double {
       if (nw > 0)
@@ -2747,6 +2775,15 @@ void WarpKriging::optimise_joint(const std::string& method) {
       if (std::isfinite(ll) && -ll < eval_best_f) {
         eval_best_f = -ll;
         eval_best_x = x;
+      }
+      if (diag_trace_on()) {
+        static std::mutex diag_m;
+        std::lock_guard<std::mutex> lk(diag_m);
+        fprintf(stderr,
+                "TRACE e=%d x=%016llx Phi=%016llx dX=%016llx R=%016llx T=%016llx z=%016llx M=%016llx s2=%016llx "
+                "f=%016llx g=%016llx\n",
+                diag_eval++, diag_h(x), diag_h(wk.m_X), diag_h(wk.m_dX), diag_h(wk.m_R), diag_h(wk.m_T), diag_h(wk.m_z),
+                diag_h(wk.m_M), diag_h(wk.m_sigma2), diag_h(-ll), diag_h(grad));
       }
       return -ll;
     };
@@ -3044,6 +3081,14 @@ void WarpKriging::optimise_joint(const std::string& method) {
       release_gp_state(wk);
     };
 
+    if (diag_trace_on()) {
+      fprintf(stderr, "TRACE start: y=%016llx Xraw=%016llx Phi=%016llx dX=%016llx th0=%016llx lo=%016llx up=%016llx",
+              diag_h(m_y), diag_h(m_X_raw), diag_h(m_X), diag_h(m_dX), diag_h(theta0_rand), diag_h(theta_lower),
+              diag_h(theta_upper));
+      for (const auto& w : wp_starts)
+        fprintf(stderr, " wp=%016llx", diag_h(w));
+      fprintf(stderr, "\n");
+    }
     // Starts run concurrently in a thread pool (see run_task_pool).
     run_task_pool(multistart, worker, "multistart");
 
