@@ -31,7 +31,7 @@ jobs:
       - name: Dependencies
         run: |
           brew install libomp
-          python -m pip install numpy scipy scikit-learn pytest
+          python -m pip install -r bindings/Python/pylibkriging/requirements.txt -r bindings/Python/pylibkriging/dev-requirements.txt -r bindings/Python/pylibkriging/optional-test-requirements.txt setuptools wheel
       - name: Build
         run: |
           cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
