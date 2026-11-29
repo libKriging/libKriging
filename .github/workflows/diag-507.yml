@@ -16,62 +16,62 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rep: [1, 2, 3, 4, 5, 6, 7, 8]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
+      - name: Machine (the rest runs on M2 Pro runners only)
+        id: hw
+        run: |
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.ncpu hw.physicalcpu
+          sysctl hw.perflevel0.name hw.perflevel0.logicalcpu hw.perflevel1.name hw.perflevel1.logicalcpu 2>/dev/null || true
+          if sysctl -n machdep.cpu.brand_string | grep -q M2; then echo "m2=1" >> $GITHUB_OUTPUT; fi
       - uses: actions/checkout@v4
+        if: steps.hw.outputs.m2
         with:
           submodules: recursive
       - uses: actions/setup-python@v5
+        if: steps.hw.outputs.m2
         with:
           python-version: "3.12"
-      - name: Machine
-        run: |
-          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.ncpu hw.physicalcpu
       - name: Dependencies
+        if: steps.hw.outputs.m2
         run: |
           brew install libomp
           python -m pip install -r bindings/Python/pylibkriging/requirements.txt -r bindings/Python/pylibkriging/dev-requirements.txt -r bindings/Python/pylibkriging/optional-test-requirements.txt setuptools wheel
       - name: Build
+        if: steps.hw.outputs.m2
         run: |
           cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
             -DENABLE_PYTHON_BINDING=on -DENABLE_OCTAVE_BINDING=off -DENABLE_MATLAB_BINDING=off \
             -DOpenMP_ROOT="$(brew --prefix libomp)" -DPython3_EXECUTABLE="$(which python)"
           cmake --build build --target _pylibkriging -j 3
           c++ -O2 -std=c++17 .github/diag507/accel_det.cpp -framework Accelerate -o accel_det
-      - name: Accelerate bitwise reproducibility
-        run: ./accel_det 200
-      - name: Refits, all modes on this runner
+          c++ -O2 -std=c++17 .github/diag507/accel_hash.cpp -framework Accelerate -o accel_hash
+      - name: Accelerate kernels by core type
+        if: steps.hw.outputs.m2
+        run: |
+          ./accel_det 100
+          echo "--- default QoS"; ./accel_hash 100
+          echo "--- background QoS (E cores)"; taskpolicy -c background ./accel_hash 100
+          echo "--- default QoS, 4 at once"; for k in 1 2 3 4; do ./accel_hash 100 > ah_$k.log & done; wait; sort ah_*.log | uniq -c
+      - name: Refits by mode
+        if: steps.hw.outputs.m2
         run: |
           export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          for mode in default caller1 veclib1; do
+          for mode in default seq ecores seq_ecores; do
             for run in 1 2; do
               echo "::group::$mode process $run"
               case $mode in
-                caller1) LK_DIAG_CALLER_SINGLE=1 python .github/diag507/refit.py 10 ;;
-                veclib1) VECLIB_MAXIMUM_THREADS=1 python .github/diag507/refit.py 10 ;;
-                *) python .github/diag507/refit.py 10 ;;
+                seq) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 python .github/diag507/refit.py 8 ;;
+                ecores) taskpolicy -c background python .github/diag507/refit.py 8 ;;
+                seq_ecores) LK_THREAD_POOL_SIZE=1 VECLIB_MAXIMUM_THREADS=1 taskpolicy -c background python .github/diag507/refit.py 8 ;;
+                *) python .github/diag507/refit.py 8 ;;
               esac | tee refit_${mode}_$run.log
               echo "::endgroup::"
             done
           done
-          for f in refit_*.log; do echo "$f: $(grep RESULT $f | cut -c1-60) | fit 0: $(grep '^fit  0' $f | cut -d' ' -f4-6)"; done
-      - name: sklearn check_estimator, all modes
-        if: always()
-        run: |
-          export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
-          T=bindings/Python/pylibkriging/tests/sklearn_multimodel_test.py
-          for mode in default caller1 veclib1; do
-            case $mode in
-              caller1) export LK_DIAG_CALLER_SINGLE=1 ;;
-              veclib1) unset LK_DIAG_CALLER_SINGLE; export VECLIB_MAXIMUM_THREADS=1 ;;
-            esac
-            if python -m pytest -q -p no:cacheprovider $T -k test_mlp_check_estimator > ce_$mode.log 2>&1
-            then echo "RESULT $mode: check_estimator passed"; else echo "RESULT $mode: check_estimator FAILED"; fi
-          done
+          for f in refit_*.log; do echo "$f: $(grep RESULT $f | cut -c1-70) | fit 0: $(grep '^fit  0' $f | cut -d' ' -f4-6)"; done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.hw.outputs.m2
         with:
           name: refit-rep${{ matrix.rep }}
-          path: |
-            refit_*.log
-            ce_*.log
+          path: refit_*.log
