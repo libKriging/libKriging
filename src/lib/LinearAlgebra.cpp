@@ -789,31 +789,44 @@ LIBKRIGING_EXPORT double LinearAlgebra::trace_prod(const arma::mat& A, const arm
 }
 #if defined(__APPLE__)
 // BLAS dtrsv, declared here: Armadillo wraps no Level-2 triangular solve. The
-// legacy (LP64) Fortran entry point of Accelerate, the one Armadillo's own
-// LAPACK calls use; an ALLOW_OPENBLAS_MACOS build gets OpenBLAS's.
+// Fortran entry point Armadillo's own LAPACK calls use (Accelerate's legacy one;
+// OpenBLAS's in an ALLOW_OPENBLAS_MACOS build), with Armadillo's integer type and,
+// as Armadillo, the hidden lengths of the character arguments.
 extern "C" void dtrsv_(const char* uplo,
                        const char* trans,
                        const char* diag,
-                       const int* n,
+                       const arma::blas_int* n,
                        const double* a,
-                       const int* lda,
+                       const arma::blas_int* lda,
                        double* x,
-                       const int* incx);
+                       const arma::blas_int* incx
+#if defined(ARMA_USE_FORTRAN_HIDDEN_ARGS)
+                       ,
+                       arma::blas_len uplo_len,
+                       arma::blas_len trans_len,
+                       arma::blas_len diag_len
+#endif
+);
 
 namespace {
-// One right-hand side: BLAS dtrsv instead of arma::solve(trimat), i.e. LAPACK
-// dtrtrs, i.e. dtrsm with nrhs = 1. Accelerate's dtrsm with a single column is
-// not reproducible on Apple M2 Pro (GitHub macos-latest 5-vCPU runners, macOS
-// 26): after a few calls in a process it switches for good to another kernel
-// whose rounding differs, so the same fit gave different models from one call
-// to the next (#507); dtrsv, dtrsm with 2 to 80 columns and the other kernels of
-// a fit gave bit-identical results there (.github/diag507 on the diag branch).
+// Few right-hand sides: BLAS dtrsv on each column instead of arma::solve(trimat),
+// i.e. LAPACK dtrtrs, i.e. dtrsm. Accelerate's dtrsm is not reproducible on
+// Apple M2 Pro (GitHub macos-latest 5-vCPU runners, macOS 26): with 1, 3 or 5
+// columns it changes kernel from one call to the next, after a few calls in a
+// process and then by periods, and the rounding differs, so the same fit gave
+// a different model at each call (#507: 4 to 10 distinct models out of 10,
+// even single-threaded). dtrsv (all variants), dpotrf, dgemm, dgemv, dsyrk, ddot
+// and dtrsm with 2, 4, 7, 8 and 80 columns gave bit-identical results there; no
+// such switch on M1 runners or on an M4. Up to kTrsvMaxCols columns (an O(n^2)
+// cost each, beside the O(n^3) factorization), dtrsm above it.
 // Same decision as arma::solve: its condition estimate (dtrcon, 1-norm), and
 // below machine epsilon (or NaN) the arma::solve path itself, approximate
 // solution included. False: use arma::solve.
+constexpr arma::uword kTrsvMaxCols = 8;
+
 bool trsv_solve(const arma::mat& T, const arma::mat& B, char uplo, arma::mat& out) {
-  if (B.n_cols != 1 || T.n_rows != T.n_cols || T.n_rows != B.n_rows || T.n_rows == 0
-      || T.n_rows > static_cast<arma::uword>(std::numeric_limits<int>::max()))
+  if (B.n_cols == 0 || B.n_cols > kTrsvMaxCols || T.n_rows != T.n_cols || T.n_rows != B.n_rows || T.n_rows == 0
+      || T.n_rows > static_cast<arma::uword>(std::numeric_limits<arma::blas_int>::max()))
     return false;
   arma::blas_int n = static_cast<arma::blas_int>(T.n_rows), info = 0;
   char norm = '1', diag = 'N', trans = 'N';
@@ -825,8 +838,23 @@ bool trsv_solve(const arma::mat& T, const arma::mat& B, char uplo, arma::mat& ou
   if (info != 0 || !(rcond >= std::numeric_limits<double>::epsilon()))
     return false;
   out = B;
-  const int ni = static_cast<int>(T.n_rows), one = 1;
-  dtrsv_(&uplo, &trans, &diag, &ni, T.memptr(), &ni, out.memptr(), &one);
+  const arma::blas_int one = 1;
+  for (arma::uword j = 0; j < out.n_cols; ++j)
+    dtrsv_(&uplo,
+           &trans,
+           &diag,
+           &n,
+           T.memptr(),
+           &n,
+           out.colptr(j),
+           &one
+#if defined(ARMA_USE_FORTRAN_HIDDEN_ARGS)
+           ,
+           1,
+           1,
+           1
+#endif
+    );
   return true;
 }
 }  // namespace
