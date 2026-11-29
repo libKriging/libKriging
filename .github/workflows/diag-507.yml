@@ -46,9 +46,11 @@ jobs:
           cmake --build build --target _pylibkriging -j 3
           c++ -O2 -std=c++17 .github/diag507/accel_det.cpp -framework Accelerate -o accel_det
           c++ -O2 -std=c++17 .github/diag507/accel_hash.cpp -framework Accelerate -o accel_hash
+          c++ -O2 -std=c++17 .github/diag507/accel_align.cpp -framework Accelerate -o accel_align
       - name: Accelerate kernels by core type
         if: steps.hw.outputs.m2
         run: |
+          echo "--- alignment"; ./accel_align
           ./accel_det 100
           echo "--- default QoS"; ./accel_hash 100
           echo "--- background QoS (E cores)"; taskpolicy -c background ./accel_hash 100
