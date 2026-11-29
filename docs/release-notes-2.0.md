@@ -93,9 +93,8 @@ rlibkriging do not.
 
 - **`WarpKriging` with `mlp_joint` keeps `"BFGS"`** while `MLPKriging`, the same model, defaults to
   `"BFGS4"` (§27; maintainer decision of 2026-11-27, #464). Pass `optim = "BFGS4"` with
-  `mlp_joint`, or use `MLPKriging`. In Python and R, `WarpKriging` with a single `mlp_joint` spec
-  fails when `X` has more than one column (pre-existing since 1.2.2): **#503**, to be fixed before
-  the final 2.0.0; use `MLPKriging` there meanwhile.
+  `mlp_joint`, or use `MLPKriging`; since #503 (#504) this works in every binding, Python and R
+  included (a single `mlp_joint` spec was recycled to one per column, failing since 1.2.2).
 - **macOS (Apple M4, #472)**: the measurements of the 2.0 cycle were taken on battery (Low Power
   Mode on, then off), never on mains power; the decisions hold across both series. The GCD backend
   brought no gain on the default `BFGS4` fit and was not merged (#456); macOS builds without libomp
