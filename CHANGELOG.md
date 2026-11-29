@@ -868,8 +868,9 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
-- **A `simulate(seed)` changed the fits run after it in the same thread** (#471): `simulate`,
-  `update_simulate` (and the Vecchia / Nystrom simulations) reseeded the generator with
+- **A `simulate(seed)` changed the fits run after it in the same thread** (#471, at least since
+  0.9.3, still in 1.2.2): `simulate`, `update_simulate` (and the Vecchia / Nystrom simulations)
+  reseeded the generator with
   `Random::reset_seed(seed)`, which also set the seed of the multistart starting points of the
   later fits (`Kriging`, `WarpKriging`, `MLPKriging`, `"BFGSk"`). A fit thus depended on the
   simulations run before it, contrary to "fixed seed (123 by default), same starting points"

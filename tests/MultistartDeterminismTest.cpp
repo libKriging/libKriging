@@ -107,7 +107,7 @@ TEST_CASE("MLPKriging multistart: same fit whatever the start delay", "[multista
 
 // The multistart starting points are drawn from the seed of the fits (123, or
 // Random::reset_seed): a simulate(seed) run before must not change them. It
-// did up to 2.0.0-rc1 (simulate reseeded with Random::reset_seed), so that a
+// did up to 1.2.2 (simulate reseeded with Random::reset_seed), so that a
 // fit depended on the simulations run before it in the thread (#471: the
 // sklearn check_estimator of MLPKrigingRegressor failed only after
 // KrigingRegressor.sample_y(random_state=42)).

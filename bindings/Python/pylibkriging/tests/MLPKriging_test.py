@@ -189,7 +189,7 @@ def test_loglikelihood_is_the_objective_after_update():
 
 def test_fit_does_not_depend_on_an_earlier_simulate_seed():
     """The multistart starting points come from the seed of the fits (123 by
-    default), not from the seed of the last simulate(): up to 2.0.0-rc1 a
+    default), not from the seed of the last simulate(): up to 1.2.2 a
     simulate(seed) run before changed the next fits (#471)."""
     rng = np.random.RandomState(0)
     X = 3 * rng.uniform(size=(20, 3))
