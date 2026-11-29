@@ -35,6 +35,10 @@ void set_forked_child();
 /// Clears the cap of set_forked_child() (Parallel::set_num_threads_percent).
 void clear_forked_child();
 
+/// True between set_forked_child() and clear_forked_child(): in a forked child
+/// whose budget is still capped at 1.
+bool in_forked_child();
+
 /// Budget of a call: budget_full() divided by the number of public calls
 /// running concurrently in other user threads (concurrent_calls(), counted by
 /// BudgetScope), at least 1; budget_full() inside a pool worker (its share is

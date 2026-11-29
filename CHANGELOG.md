@@ -868,6 +868,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- **MKL: a `fork()` child could hang in its first fit when the fork was made while other
+  threads ran MKL calls** (#508): a pool in a fork child (budget capped at 1) now runs its starts on
+  the calling thread instead of one worker thread, whose exit deadlocked in MKL's fast memory
+  manager (`mm_cleanup_thread_cbk`). Other MKL locks remain out of reach: with MKL, a `fork()`
+  concurrent with MKL work still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed
+  (`docs/dev/parallel.md` 7).
 - **Python / R: `WarpKriging` with a single `mlp_joint(...)` spec failed for more than one input
   column** (#503, at least since 1.2.2): the wrappers recycled any single warping spec to one per
   column of `X`, and the C++ side rejects `mlp_joint` among other specs ("mlp_joint must be the
@@ -1124,7 +1130,9 @@ Not visible to users of the library; summarized, see the pull requests for detai
   "without OpenMP" jobs really built without OpenMP (`omp_*` symbol check); MATLAB build and tests
   back (#180, #497, through `matlab-actions`, `tools/matlab/run_mex_tests.m`); runs on pull
   requests only, job timeouts, robust apt installs (#453, #454); Python 3.10-3.14 matrix
-  (#386); runner diagnostics; Windows Python without `OMP_NUM_THREADS=1` (#477).
+  (#386); runner diagnostics; Windows Python without `OMP_NUM_THREADS=1` (#477); the fork case of
+  `ConcurrentCallsTest` runs with `MKL_DISABLE_FAST_MM=1` in the Matlab Linux job too, as in
+  `blas-backends.yml` (#508).
 - **Tests**: Python tests and the Octave `test_new_features.m` registered in CTest (they never
   ran); the Nystrom LOO comparison of `KrigingApproxObjectivesTest` relative instead of bitwise
   (T10, #451); noise-aware finite-difference tolerance (#393); R fork regression test (#325);
