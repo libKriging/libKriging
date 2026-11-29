@@ -875,6 +875,13 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- **Python / R: `WarpKriging` with a single `mlp_joint(...)` spec failed for more than one input
+  column** (#503, at least since 1.2.2): the wrappers recycled any single warping spec to one per
+  column of `X`, and the C++ side rejects `mlp_joint` among other specs ("mlp_joint must be the
+  only warp spec"). A single `mlp_joint` spec is now passed unchanged, as in C++, Julia and
+  Octave / MATLAB, so `WarpKriging(y, X, "mlp_joint(16:8,2,selu)", "gauss", optim = "BFGS4")`
+  works in every binding (Migration-2.0 §27). A single per-variable spec is still recycled; a
+  string / factor column with `mlp_joint` now raises an explicit error.
 - **Octave / MATLAB: integer getters returned a wrong value for a negative number** (#468):
   an `int` result was a `uint64` array with only its low 4 bytes written, so
   `Parallel.get_blas_threads_min_n()` returned 4294967295 instead of -1 (automatic) and could not

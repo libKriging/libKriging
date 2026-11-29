@@ -199,9 +199,10 @@ response Vecchia loses accuracy when the noise is large relative to the signal (
 > "fitted nugget" shortcut: a logical `TRUE` / `True` raises. `WarpKriging` always fits with `objective="LL"`.
 > Default `optim`: `"BFGS4"` for `MLPKriging` (2.0; 1.2.2: `"BFGS+Adam"`), `"BFGS"` for `WarpKriging` (1.2.2:
 > `"BFGS+Adam"`), **`mlp_joint` included**: a known inconsistency of 2.0 (documented, not changed), since
-> `WarpKriging(y, X, ["mlp_joint(...)"], kernel)` is the `MLPKriging` model. Pass `optim="BFGS4"` with `mlp_joint`;
-> in Python and R use `MLPKriging`, as their `WarpKriging` wrappers recycle a single warping spec to one per column
-> of `X` (a single `mlp_joint` spec then fails for d > 1). See [docs/Migration-2.0.md](../docs/Migration-2.0.md) §27.
+> `WarpKriging(y, X, ["mlp_joint(...)"], kernel)` is the `MLPKriging` model. Pass `optim="BFGS4"` with `mlp_joint`,
+> in every binding, or use `MLPKriging`. A single `mlp_joint` spec is passed unchanged for any number of columns of
+> `X` (Python and R since 2.0, #503: 1.x recycled it per column and failed for d > 1); a single per-variable spec is
+> recycled to every column in Python and R. See [docs/Migration-2.0.md](../docs/Migration-2.0.md) §27.
 > `WarpKriging` and `MLPKriging` accept `method=` for API consistency, but only `"exact"` is implemented.
 
 ---

@@ -536,3 +536,68 @@ test_that("logLikelihood() is the objective at the committed parameters after up
     }
   }
 })
+
+# -- #503: a single joint spec (mlp_joint) is passed unchanged, any d --------
+
+joint_spec <- "mlp_joint(8:4,2,selu)"
+joint_params <- list(max_iter_bfgs = "40", calibration_folds = "0")
+joint_data <- function(d, n = 12) {
+  set.seed(7)
+  X <- matrix(runif(n * d), ncol = d)
+  list(X = X, y = sin(3 * X[, 1]) + rowSums(X^2))
+}
+
+test_that("a single mlp_joint spec is not recycled, for d = 1, 2, 5 (#503)", {
+  for (d in c(1L, 2L, 5L)) {
+    dat <- joint_data(d)
+    k <- WarpKriging(dat$y, dat$X, warping = joint_spec, kernel = "gauss",
+                     optim = "BFGS4", parameters = joint_params)
+    expect_identical(warping(k), joint_spec)
+    expect_equal(feature_dim(k), 2)
+    expect_length(theta(k), 2L)
+    p <- predict(k, dat$X[1:4, , drop = FALSE], return_stdev = TRUE)
+    expect_length(p$mean, 4L)
+    expect_true(all(is.finite(p$mean)) && all(is.finite(p$stdev)))
+    expect_true(is.finite(logLikelihood(k)))
+  }
+})
+
+test_that("WarpKriging(mlp_joint) is the same fit as the raw binding call and MLPKriging (#503)", {
+  for (d in c(1L, 2L, 5L)) {
+    dat <- joint_data(d)
+    k <- WarpKriging(dat$y, dat$X, warping = joint_spec, kernel = "gauss",
+                     optim = "BFGS4", parameters = joint_params)
+    raw <- rlibkriging:::warpKriging_new(dat$y, dat$X, joint_spec, "gauss",
+                                         "constant", FALSE, "BFGS4", "LL",
+                                         joint_params, NULL, "exact")
+    expect_equal(logLikelihood(k), rlibkriging:::warpKriging_logLikelihood(raw),
+                 tolerance = 1e-10)
+    expect_equal(as.numeric(theta(k)), as.numeric(rlibkriging:::warpKriging_theta(raw)),
+                 tolerance = 1e-10)
+    # and as MLPKriging, the same model through another class (same C++ path)
+    m <- MLPKriging(dat$y, dat$X, hidden_dims = c(8, 4), d_out = 2,
+                    activation = "selu", kernel = "gauss", optim = "BFGS4",
+                    parameters = joint_params)
+    expect_equal(logLikelihood(k), logLikelihood(m), tolerance = 1e-10)
+    expect_equal(as.numeric(theta(k)), as.numeric(theta(m)), tolerance = 1e-10)
+  }
+})
+
+test_that("a single per-variable spec is still recycled (#503)", {
+  set.seed(2)
+  X <- matrix(runif(20), ncol = 2)
+  y <- rowSums(X^2)
+  k <- WarpKriging(y, X, warping = "mlp(4,1,tanh)", kernel = "gauss",
+                   parameters = list(max_iter_bfgs = "20"))
+  expect_identical(warping(k), rep("mlp(4,1,tanh)", 2))
+  expect_true(rlibkriging:::.is_joint_warping(" MLP_Joint (16:8,2,selu) "))
+  expect_true(rlibkriging:::.is_joint_warping("mlp_joint"))
+  expect_false(rlibkriging:::.is_joint_warping("mlp_jointx(4)"))
+  expect_false(rlibkriging:::.is_joint_warping(c(joint_spec, "none")))
+})
+
+test_that("mlp_joint with a string column gives a clear error (#503)", {
+  X <- data.frame(a = c(0.1, 0.5, 0.9, 0.3), b = c("u", "v", "u", "v"))
+  expect_error(WarpKriging(c(1, 2, 3, 4), X, warping = joint_spec),
+               regexp = "mlp_joint")
+})
