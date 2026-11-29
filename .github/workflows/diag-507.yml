@@ -1,0 +1,76 @@
+# #507 diagnostic (temporary, not for master): is the MLPKriging fit of sklearn's
+# check_fit_idempotent reproducible on a macOS arm64 runner? Same build as the
+# "macOS Debug" job of main.yml (Debug, Homebrew libomp, Python 3.12), three modes.
+name: diag-507
+
+on:
+  push:
+    branches: [diag/507-macos-idempotent]
+  workflow_dispatch:
+
+jobs:
+  refit:
+    name: refit (${{ matrix.mode }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        mode: [default, veclib1, pool1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Machine
+        run: |
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.ncpu hw.physicalcpu
+      - name: Dependencies
+        run: |
+          brew install libomp
+          python -m pip install numpy scipy scikit-learn pytest
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
+            -DENABLE_PYTHON_BINDING=on -DENABLE_OCTAVE_BINDING=off -DENABLE_MATLAB_BINDING=off \
+            -DOpenMP_ROOT="$(brew --prefix libomp)" -DPython3_EXECUTABLE="$(which python)"
+          cmake --build build --target _pylibkriging -j 3
+          c++ -O2 -std=c++17 .github/diag507/accel_det.cpp -framework Accelerate -o accel_det
+      - name: Accelerate bitwise reproducibility
+        run: ./accel_det 200
+      - name: Refits
+        run: |
+          case "${{ matrix.mode }}" in
+            veclib1) export VECLIB_MAXIMUM_THREADS=1 ;;
+            pool1)   export LK_THREAD_POOL_SIZE=1 ;;
+          esac
+          export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
+          for run in 1 2 3; do
+            echo "::group::process $run"
+            python .github/diag507/refit.py 15 | tee refit_$run.log
+            echo "::endgroup::"
+          done
+          grep -h RESULT refit_*.log
+          echo "fit 0 of each process:"; grep -h "^fit  0" refit_*.log
+      - name: sklearn check_estimator (x3)
+        if: always()
+        run: |
+          case "${{ matrix.mode }}" in
+            veclib1) export VECLIB_MAXIMUM_THREADS=1 ;;
+            pool1)   export LK_THREAD_POOL_SIZE=1 ;;
+          esac
+          export PYTHONPATH=$PWD/build/bindings/Python/pylibkriging:$PWD/bindings/Python/pylibkriging/src
+          fails=0
+          for run in 1 2 3; do
+            python -m pytest -q -p no:cacheprovider bindings/Python/pylibkriging/tests/sklearn_multimodel_test.py \
+              -k test_mlp_check_estimator || fails=$((fails+1))
+          done
+          echo "RESULT: $fails/3 check_estimator runs failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refit-${{ matrix.mode }}-${{ matrix.os }}
+          path: refit_*.log
