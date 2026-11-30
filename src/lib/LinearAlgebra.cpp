@@ -26,6 +26,7 @@
 #include "ThreadBudget.hpp"
 
 #include <cstdlib>
+#include <limits>
 #include <mutex>
 #include <string>
 
@@ -786,17 +787,100 @@ LIBKRIGING_EXPORT double LinearAlgebra::trace_prod(const arma::mat& A, const arm
 
   return sum;
 }
+#if defined(__APPLE__)
+// BLAS dtrsv, declared here: Armadillo wraps no Level-2 triangular solve. The
+// Fortran entry point Armadillo's own LAPACK calls use (Accelerate's legacy one;
+// OpenBLAS's in an ALLOW_OPENBLAS_MACOS build), with Armadillo's integer type and,
+// as Armadillo, the hidden lengths of the character arguments.
+extern "C" void dtrsv_(const char* uplo,
+                       const char* trans,
+                       const char* diag,
+                       const arma::blas_int* n,
+                       const double* a,
+                       const arma::blas_int* lda,
+                       double* x,
+                       const arma::blas_int* incx
+#if defined(ARMA_USE_FORTRAN_HIDDEN_ARGS)
+                       ,
+                       arma::blas_len uplo_len,
+                       arma::blas_len trans_len,
+                       arma::blas_len diag_len
+#endif
+);
+
+namespace {
+// Few right-hand sides: BLAS dtrsv on each column instead of arma::solve(trimat),
+// i.e. LAPACK dtrtrs, i.e. dtrsm. Accelerate's dtrsm is not reproducible on
+// Apple M2 Pro (GitHub macos-latest 5-vCPU runners, macOS 26): with 1, 3 or 5
+// columns it changes kernel from one call to the next, after a few calls in a
+// process and then by periods, and the rounding differs, so the same fit gave
+// a different model at each call (#507: 4 to 10 distinct models out of 10,
+// even single-threaded). dtrsv (all variants), dpotrf, dgemm, dgemv, dsyrk, ddot
+// and dtrsm with 2, 4, 7, 8 and 80 columns gave bit-identical results there; no
+// such switch on M1 runners or on an M4. Up to kTrsvMaxCols columns (an O(n^2)
+// cost each, beside the O(n^3) factorization), dtrsm above it.
+// Same decision as arma::solve: its condition estimate (dtrcon, 1-norm), and
+// below machine epsilon (or NaN) the arma::solve path itself, approximate
+// solution included. False: use arma::solve.
+constexpr arma::uword kTrsvMaxCols = 8;
+
+bool trsv_solve(const arma::mat& T, const arma::mat& B, char uplo, arma::mat& out) {
+  if (B.n_cols == 0 || B.n_cols > kTrsvMaxCols || T.n_rows != T.n_cols || T.n_rows != B.n_rows || T.n_rows == 0
+      || T.n_rows > static_cast<arma::uword>(std::numeric_limits<arma::blas_int>::max()))
+    return false;
+  arma::blas_int n = static_cast<arma::blas_int>(T.n_rows), info = 0;
+  char norm = '1', diag = 'N', trans = 'N';
+  double rcond = 0.0;
+  arma::vec work(3 * T.n_rows);
+  arma::Col<arma::blas_int> iwork(T.n_rows);
+  arma::lapack::trcon(
+      &norm, &uplo, &diag, &n, const_cast<double*>(T.memptr()), &n, &rcond, work.memptr(), iwork.memptr(), &info);
+  if (info != 0 || !(rcond >= std::numeric_limits<double>::epsilon()))
+    return false;
+  out = B;
+  const arma::blas_int one = 1;
+  for (arma::uword j = 0; j < out.n_cols; ++j)
+    dtrsv_(&uplo,
+           &trans,
+           &diag,
+           &n,
+           T.memptr(),
+           &n,
+           out.colptr(j),
+           &one
+#if defined(ARMA_USE_FORTRAN_HIDDEN_ARGS)
+           ,
+           1,
+           1,
+           1
+#endif
+    );
+  return true;
+}
+}  // namespace
+#endif
+
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::solve_lower(const arma::mat& L, const arma::mat& B) {
+#if defined(__APPLE__)
+  arma::mat x;
+  if (trsv_solve(L, B, 'L', x))
+    return x;
+#endif
   return arma::solve(arma::trimatl(L), B);
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::solve_upper(const arma::mat& U, const arma::mat& B) {
+#if defined(__APPLE__)
+  arma::mat x;
+  if (trsv_solve(U, B, 'U', x))
+    return x;
+#endif
   return arma::solve(arma::trimatu(U), B);
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::rsolve_upper(const arma::mat& U, const arma::mat& B) {
   // X*U = B → U'*X' = B' → X = solve_lower(U', B')'
-  return arma::solve(arma::trimatl(U.t()), B.t()).t();
+  return LinearAlgebra::solve_lower(U.t(), B.t()).t();
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::inv_sympd(const arma::mat& L) {

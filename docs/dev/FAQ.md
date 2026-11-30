@@ -72,6 +72,13 @@ This page collects questions about libKriging development
  not change it: it reseeds the draws of the simulation only (up to 1.2.2 it also set the seed
  of the later fits, #471).
 
+ This assumes a BLAS whose results do not change between two identical calls. Apple
+ Accelerate's `dtrsm` does change on some chips (GitHub's Apple M2 Pro runners: another kernel,
+ hence another rounding, from one call to the next, even single-threaded); since #507 the
+ triangular solves with up to 8 right-hand sides use `dtrsv` on macOS, which did not change
+ there. A wider solve, or another routine of the same BLAS that changes the same way, would
+ break the guarantee again on such a machine.
+
  The result may change with the BLAS thread count (`OPENBLAS_NUM_THREADS`, the number of cores),
  the BLAS library or its version, or the CPU (OpenBLAS selects AVX2 / AVX-512 kernels at run
  time): a multithreaded BLAS splits its sums by thread, so the rounding of the objective and of

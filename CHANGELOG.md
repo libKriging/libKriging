@@ -887,6 +887,19 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   manager (`mm_cleanup_thread_cbk`). Other MKL locks remain out of reach: with MKL, a `fork()`
   concurrent with MKL work still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed
   (`docs/dev/parallel.md` 7).
+- **macOS: the same fit gave a different model from one call to the next on some Apple chips**
+  (#507): Accelerate's `dtrsm` (the LAPACK `dtrtrs` behind `arma::solve(trimatl(L), b)`) changed
+  kernel, hence rounding, between calls on GitHub's Apple M2 Pro runners (macOS 26), with 1, 3
+  or 5 right-hand sides, single-threaded as well; on these data the optimum moves with any
+  rounding difference, and `MLPKriging` refits gave 4 to 10 distinct models out of 10 (sklearn's
+  `check_fit_idempotent` failed). On macOS, `LinearAlgebra::solve_lower` / `solve_upper` /
+  `rsolve_upper` with up to 8 right-hand sides now call BLAS `dtrsv` on each column (bit-identical
+  there), with the same condition test and approximate-solution fallback as `arma::solve`; the
+  per-neighbourhood triangular solves of `Kriging`'s Vecchia objective / predict / simulate /
+  update and those of `NestedKriging` go through them. Fitted results on
+  macOS change at the rounding level (and the optimum, on ill-conditioned problems); other
+  platforms are unchanged. Neither Accelerate's threading mode nor the multistart pool was the
+  cause: `VECLIB_MAXIMUM_THREADS=1` with a pool of 1 was not reproducible either.
 - **Python / R: `WarpKriging` with a single `mlp_joint(...)` spec failed for more than one input
   column** (#503, at least since 1.2.2): the wrappers recycled any single warping spec to one per
   column of `X`, and the C++ side rejects `mlp_joint` among other specs ("mlp_joint must be the
