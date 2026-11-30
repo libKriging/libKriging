@@ -97,6 +97,12 @@ add_executable(MultistartDeterminismTest MultistartDeterminismTest.cpp)
 target_link_libraries(MultistartDeterminismTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries MultistartDeterminismTest)
 catch_discover_tests(MultistartDeterminismTest)
+# same, Accelerate single-threaded in the whole process: macOS only (no effect
+# with another BLAS, and ~20 min under valgrind in the Linux Memcheck job)
+if(APPLE)
+  add_test(NAME MultistartDeterminismTest/VECLIB_MAXIMUM_THREADS=1 COMMAND MultistartDeterminismTest "[idempotent]")
+  set_tests_properties(MultistartDeterminismTest/VECLIB_MAXIMUM_THREADS=1 PROPERTIES ENVIRONMENT "VECLIB_MAXIMUM_THREADS=1")
+endif()
 
 add_executable(JitterRuleTest JitterRuleTest.cpp)
 target_link_libraries(JitterRuleTest LINK_PUBLIC Kriging Catch2)

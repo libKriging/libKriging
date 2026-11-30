@@ -1,0 +1,4 @@
+# Optional test dependencies: without them the tests that need them are skipped
+# (pytest.importorskip). Installed in the CI jobs with INSTALL_PYTHON_OPTIONAL=on.
+scikit-learn # sklearn_estimator_test.py, sklearn_multimodel_test.py (pylibkriging.sklearn)
+pandas # sklearn's check_estimator skips its pandas checks without it

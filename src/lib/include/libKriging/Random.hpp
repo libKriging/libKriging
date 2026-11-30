@@ -12,6 +12,12 @@
 // race on them and give the results of the same calls run one after the
 // other. reset_seed() applies to the calls of the thread that made it; a new
 // thread starts from seed 123.
+//
+// `seed` is the seed of the fits (multistart starting points, init()):
+// only reset_seed() changes it. simulate(seed) / update_simulate() draw from
+// their own seed with seed_engine(), which reseeds the engine and leaves
+// `seed` unchanged: a fit gives the same result whatever the simulations
+// run before it in the thread (#471).
 class Random {
  public:
   static thread_local std::mt19937 engine;  // Mersenne twister random number engine
@@ -20,6 +26,9 @@ class Random {
 
  public:
   LIBKRIGING_EXPORT static void reset_seed(unsigned int seed);
+
+  // Reseeds the engine only (draws of simulate / update_simulate), not the seed of the fits.
+  static void seed_engine(unsigned int engine_seed);
 
   static void init();
 

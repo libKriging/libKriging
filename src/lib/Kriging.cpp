@@ -1396,7 +1396,7 @@ double Kriging::_logLikelihoodVecchia(const arma::vec& _gamma,
     const arma::vec r = f * c;
 
     const arma::mat LN = LinearAlgebra::safe_chol_lower(RN);
-    const arma::vec a_vec = arma::solve(arma::trimatu(LN.t()), arma::solve(arma::trimatl(LN), r));
+    const arma::vec a_vec = LinearAlgebra::solve_upper(LN.t(), LinearAlgebra::solve_lower(LN, r));
 
     v(t) = std::max(Rii - arma::dot(r, a_vec), v_floor);
     u(t) = m_y(oi) - arma::dot(a_vec, m_y(Ni));
@@ -1425,7 +1425,7 @@ double Kriging::_logLikelihoodVecchia(const arma::vec& _gamma,
           rhs = -(dd % a_vec);
           dRii = ddiag_of(oi);
         }
-        const arma::vec da = arma::solve(arma::trimatu(LN.t()), arma::solve(arma::trimatl(LN), rhs));
+        const arma::vec da = LinearAlgebra::solve_upper(LN.t(), LinearAlgebra::solve_lower(LN, rhs));
         dv(t, k) = dRii - (arma::dot(dr, a_vec) + arma::dot(r, da));
         du(t, k) = -arma::dot(da, yN);
         dW.slice(k).col(t) = -FN_t * da;
@@ -1776,7 +1776,7 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::predictVecchia(const
             r(a) = (is_nugget && dx.is_zero(arma::datum::eps)) ? 1.0 : f * _Cov(dx, m_theta);
           }
           const arma::mat LN = LinearAlgebra::safe_chol_lower(RN);
-          const arma::vec a_vec = arma::solve(arma::trimatu(LN.t()), arma::solve(arma::trimatl(LN), r));
+          const arma::vec a_vec = LinearAlgebra::solve_upper(LN.t(), LinearAlgebra::solve_lower(LN, r));
 
           const arma::vec resid = m_y(Ni) - m_F.rows(Ni) * m_beta;
           mean(t) = arma::dot(F_n.row(static_cast<arma::uword>(t)), m_beta) + arma::dot(a_vec, resid);
@@ -1881,7 +1881,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateVecchia(int nsim,
   //    Candidate index c < n is observation c, c >= n is simulation point c-n.
   const arma::vec resid_o = m_y - m_F * m_beta;  // observed residuals (shared by all trajectories)
   arma::mat Z(q, nsim, arma::fill::zeros);       // simulated residuals (normalized scale)
-  Random::reset_seed(seed);
+  Random::seed_engine(seed);
   const arma::mat eps = Random::randn_mat(q, nsim);
   const double sigma = std::sqrt(m_sigma2 / f);
 
@@ -1935,7 +1935,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateVecchia(int nsim,
           ZN.row(a) = Z.row(ca - n);
       }
       const arma::mat LN = LinearAlgebra::safe_chol_lower(RN);
-      const arma::vec a_vec = arma::solve(arma::trimatu(LN.t()), arma::solve(arma::trimatl(LN), r));
+      const arma::vec a_vec = LinearAlgebra::solve_upper(LN.t(), LinearAlgebra::solve_lower(LN, r));
       cond_mean = a_vec.t() * ZN;
       cond_var = std::max(0.0, sim_var - arma::dot(r, a_vec));
     }
@@ -2531,7 +2531,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim, int seed, const a
 
   arma::mat y_n = arma::mat(n_n, nsim, arma::fill::none);
   y_n.each_col() = yhat_n;
-  Random::reset_seed(seed);
+  Random::seed_engine(seed);
   y_n += L_sigma * Random::randn_mat(n_n, nsim) * std::sqrt(var_scale);
 
   y_n = m_centerY + m_scaleY * y_n;
@@ -2896,14 +2896,14 @@ VecchiaPrecision build_vecchia_precision(const arma::mat& X,
     }
     RN.diag() += jitter + LinearAlgebra::num_nugget;
     const arma::mat LN = LinearAlgebra::safe_chol_lower(RN);
-    const arma::vec a_vec = arma::solve(arma::trimatu(LN.t()), arma::solve(arma::trimatl(LN), r));
+    const arma::vec a_vec = LinearAlgebra::solve_upper(LN.t(), LinearAlgebra::solve_lower(LN, r));
     vp.a[t] = a_vec;
     vp.v(t) = std::max(1.0 + jitter - arma::dot(r, a_vec), v_floor);
     if (with_grad) {
       arma::mat dA(mi, d);
       for (arma::uword k = 0; k < d; ++k) {
         const arma::vec rhs = dr.col(k) - dRN.slice(k) * a_vec;
-        dA.col(k) = arma::solve(arma::trimatu(LN.t()), arma::solve(arma::trimatl(LN), rhs));
+        dA.col(k) = LinearAlgebra::solve_upper(LN.t(), LinearAlgebra::solve_lower(LN, rhs));
         vp.dv(t, k) = -(arma::dot(dr.col(k), a_vec) + arma::dot(r, dA.col(k)));
       }
       vp.da[t] = std::move(dA);

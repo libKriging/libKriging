@@ -523,7 +523,7 @@ arma::mat KrigingImpl::simulate_impl(int nsim,
 
   arma::mat y_n = arma::mat(n_n, nsim, arma::fill::none);
   y_n.each_col() = yhat_n;
-  Random::reset_seed(seed);
+  Random::seed_engine(seed);
   y_n += LSigma_nKo * Random::randn_mat(n_n, nsim) * std::sqrt(m_sigma2);
 
   y_n = m_centerY + m_scaleY * y_n;
@@ -660,7 +660,7 @@ arma::mat KrigingImpl::update_simulate_impl(const arma::vec& y_u,
     const arma::mat LS_u = S_eigvec * arma::diagmat(arma::sqrt(arma::clamp(S_eigval, 0.0, arma::datum::inf)));
 
     arma::vec yhat_u = F_u * m_beta + Rstar_ou.t() * m_z;
-    Random::reset_seed(lastsim_seed);
+    Random::seed_engine(lastsim_seed);
     const arma::mat Z_n = Random::randn_mat(n_n, lastsim_nsim);  // the normals behind lastsim_y_n
     const arma::mat Z_u = Random::randn_mat(n_u, lastsim_nsim);  // fresh ones, independent of Z_n
     lastsimup_y_u = A.t() * Z_n + LS_u * Z_u;
