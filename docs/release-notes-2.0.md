@@ -76,6 +76,9 @@ rlibkriging do not.
   and `NestedKriging`, with `logLikelihood()` always the fit objective; the noise-free committed
   model is accepted only if its interpolation residual is small; `sigma2` / `nugget` exactly 0 on
   degenerate data. See `docs/dev/CholJitter.md`.
+- **Reproducibility**: a `simulate(seed)` no longer changes the starting points of the fits run
+  after it (#506, present since at least 0.9.3); on macOS, the same fit gives the same model from
+  one call to the next (#510, triangular solves with few right-hand sides through BLAS `dtrsv`).
 - **Threads and BLAS backends**: one thread budget (physical cores, cgroup quotas and affinity
   masks, Linux and Windows) shared by the multistart pool, the OpenMP loops and the BLAS;
   `Parallel` settings in every binding; per-thread control of MKL and of Accelerate (macOS 15+:
@@ -104,7 +107,7 @@ rlibkriging do not.
   R on Windows) was not measured and keeps `kOmpMinRows` = 800 and the default BLAS rule; MKL on
   Windows was not measured; the R binding on Windows was not run in that session. `fork()` tests do
   not exist on Windows.
-- **MKL**: `fork()` while other threads run MKL needs `MKL_DISABLE_FAST_MM=1`. FlexiBLAS and BLIS
+- **MKL**: a fork child no longer hangs in its first fit (#509), but `fork()` while other threads run MKL still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed. FlexiBLAS and BLIS
   thread counts are not driven.
 - **Deferred to 2.x**: the iterative (matrix-free) method and the GPU backends (#494, maintainer
   decision of 2026-11-27); calibration of the remaining heuristic constants, splitting
