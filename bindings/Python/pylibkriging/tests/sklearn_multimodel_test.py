@@ -71,6 +71,20 @@ def test_mlp_check_estimator():
     check_estimator(MLPKrigingRegressor())
 
 
+def test_mlp_subset_invariance_after_sample_y():
+    """#471: check_methods_subset_invariance failed for MLPKrigingRegressor only
+    after sklearn_estimator_test.py, whose KrigingRegressor.sample_y(
+    random_state=42) changed the seed of the later fits; the fit then landed
+    on a long-range model (theta ~ [42, 16], |R^-1 (y - F beta)|_1 ~ 1e10)
+    where the 1-ulp difference between the BLAS kernels used for 1 row and
+    for 20 rows grew to 2.8e-7. A simulate no longer changes that seed."""
+    from pylibkriging.sklearn import KrigingRegressor
+    from sklearn.utils.estimator_checks import check_methods_subset_invariance
+    X, y = _make_data(n=20, d=2)
+    KrigingRegressor().fit(X, y).sample_y(X[:3], n_samples=5, random_state=42)
+    check_methods_subset_invariance("MLPKrigingRegressor", MLPKrigingRegressor())
+
+
 # --- NestedKrigingRegressor -----------------------------------------------
 
 def test_nested_fit_predict():
