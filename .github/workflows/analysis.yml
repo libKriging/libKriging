@@ -93,8 +93,10 @@ jobs:
             enable_memcheck: on
             force_update: on
             # valgrind run: 1h28 (pull_request) to > 2h (push, cancelled at
-            # the former 120 min) on #445, 2026-11-05
-            timeout_minutes: 180
+            # the former 120 min) on #445, 2026-11-05; 300 tests since 2.0:
+            # 2h22 to 2h52 on master, cut at 180 min at test 231/300 twice on
+            # #505 (2026-12-01, 2026-12-02)
+            timeout_minutes: 240
           - name: "Address Sanitizer"
             os: ubuntu-22.04
             mode: Debug

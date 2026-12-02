@@ -1150,6 +1150,10 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **CI timing** (#505): the Memcheck job gets 240 min (was 180; the 300 tests take 2 h 20 to
+  2 h 55 and were cut at test 231 twice); `BlasThreadsTest` starts the measured fit once its
+  OpenBLAS monitor thread samples and repeats the small fit (a 60-point fit could set and restore
+  the count before the monitor was scheduled: 1 failure in 40 runs under load before, 0 in 190 after).
 - **Release candidates** (#471): `KRIGING_VERSION_PRERELEASE` in `cmake/version.cmake` (`"rc1"`
   for 2.0.0-rc1) gives `libKriging::version()` = `2.0.0-rc1`, Python `2.0.0rc1`, Julia / CITATION
   / plugin `2.0.0-rc1`, R `1.99-1`, while the CMake and library versions stay numeric (2.0.0,
