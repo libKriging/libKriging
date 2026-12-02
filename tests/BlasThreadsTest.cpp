@@ -133,8 +133,10 @@ int min_blas_threads_during(F run) {
   if (!openblas_get_num_threads)
     return (run(), 0);
   std::atomic<bool> done{false};
+  std::atomic<bool> started{false};
   std::atomic<int> seen{openblas_get_num_threads()};
   std::thread monitor([&] {
+    started.store(true);
     while (!done.load()) {
       const int b = openblas_get_num_threads();
       if (b < seen.load())
@@ -142,6 +144,10 @@ int min_blas_threads_during(F run) {
       std::this_thread::yield();
     }
   });
+  // `run` can take a few milliseconds only: start it once the monitor samples, or a fit
+  // can set and restore the count before the monitor thread is first scheduled
+  while (!started.load())
+    std::this_thread::yield();
   run();
   done.store(true);
   monitor.join();
@@ -403,9 +409,13 @@ TEST_CASE("Below Parallel::get_blas_threads_min_n observations a fit runs OpenBL
     return;
   }
   Parallel::set_blas_threads_min_n(100);
+  // the small fit takes milliseconds: repeat it so that the sampling monitor sees the
+  // 1-thread phase on a loaded runner too (a rule that never applies still gives the initial count)
   const int small_min = min_blas_threads_during([&] {
-    Kriging k(y.head(60), X.head_rows(60), "matern5_2", Trend::RegressionModel::Constant, false, "BFGS");
-    k.predict(X, true, false, false);
+    for (int rep = 0; rep < 20; ++rep) {
+      Kriging k(y.head(60), X.head_rows(60), "matern5_2", Trend::RegressionModel::Constant, false, "BFGS");
+      k.predict(X, true, false, false);
+    }
   });
   const int after = openblas_get_num_threads();
   const int large_min
