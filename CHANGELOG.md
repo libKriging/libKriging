@@ -17,7 +17,7 @@ Changes after 2.0.0-rc1. At the 2.0.0 release, the entries of this section are m
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidate
-**2.0.0-rc1** (2026-11-28) is this section as of its tag, release notes in
+**2.0.0-rc1** (2026-12-02) is this section as of its tag, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -1434,7 +1434,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
-| [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-11-28 | Release candidate of 2.0.0 (pre-release; Python `2.0.0rc1`, R `1.99-1`): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
+| [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; Python `2.0.0rc1`, R `1.99-1`): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
 | [1.2.1](https://github.com/libKriging/libKriging/releases/tag/v1.2.1) | 2026-09-19 | Julia registration fix (version metadata); otherwise identical to 1.2.0. |
 | [1.2.0](https://github.com/libKriging/libKriging/releases/tag/v1.2.0) | 2026-09-19 | `LLNystrom` objective; scikit-learn estimators; `subsetOfData`; NumPy 2; WarpKriging binding parity and gradient/input-range fixes; `predict` derivative fix under `normalize`; Windows/Python heap-corruption fix; lazy `R^-1` (faster `update`). |

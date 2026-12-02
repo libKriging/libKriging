@@ -1,6 +1,6 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc1** (2026-11-28) and the final 2.0.0. The complete list of
+Draft for the release candidate **2.0.0-rc1** (2026-12-02) and the final 2.0.0. The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
