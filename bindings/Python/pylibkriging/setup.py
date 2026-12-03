@@ -161,6 +161,10 @@ class CMakeBuild(build_ext):
             cmake_args += ['-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_{}={}'.format(cfg.upper(), extdir)]
             if sys.maxsize > 2 ** 32:
                 cmake_args += ['-A', 'x64']
+            # Where CMake looks for OpenBLAS / LAPACK (Miniconda3/Library/lib in the release,
+            # tools/release/python-release.sh); without LAPACK the build fails.
+            if os.environ.get('EXTRA_SYSTEM_LIBRARY_PATH'):
+                cmake_args += ['-DEXTRA_SYSTEM_LIBRARY_PATH=' + os.environ['EXTRA_SYSTEM_LIBRARY_PATH']]
             build_args += ['--', '/m']
         else:
             cmake_args += ['-DCMAKE_BUILD_TYPE=' + cfg]

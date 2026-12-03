@@ -1,21 +1,23 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc1** (2026-12-02) and the final 2.0.0. The complete list of
+Draft for the release candidate **2.0.0-rc2** (2026-12-03) and the final 2.0.0. The first candidate,
+2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
+rc2 is rc1 with that build fixed. The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
 ## Packages of the release candidate
 
-| Package | Version of `2.0.0-rc1` | Where |
+| Package | Version of `2.0.0-rc2` | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc1"` | archives on the GitHub pre-release `v2.0.0-rc1` |
-| Python `pylibkriging` | `2.0.0rc1` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-1` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc1_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc1_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc1` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc2"` | archives on the GitHub pre-release `v2.0.0-rc2` |
+| Python `pylibkriging` | `2.0.0rc2` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
+| R `rlibkriging` | `1.99-2` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc2_*` | GitHub pre-release |
+| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc2_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
+| Julia | `2.0.0-rc2` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
 
 Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc1` once on an index. A release candidate is for testing: rebuild
+`pip install pylibkriging==2.0.0rc2` once on an index. A release candidate is for testing: rebuild
 and reinstall with the final 2.0.0.
 
 ## Breaking changes

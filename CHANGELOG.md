@@ -11,13 +11,14 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc1. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
 ## [2.0.0] - unreleased
 
-First major version since 1.0. The date is set at the release; the release candidate
-**2.0.0-rc1** (2026-12-02) is this section as of its tag, release notes in
+First major version since 1.0. The date is set at the release; the release candidates
+**2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
+and **2.0.0-rc2** (2026-12-03) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -875,6 +876,13 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- **Python wheels for Windows built without LAPACK** (#471, already in 1.2.2): the wheel build
+  (`setup.py`, run by `tools/release/python-release.sh`) did not give CMake the OpenBLAS / LAPACK
+  of Miniconda, as `tools/windows/build.sh` does, so Armadillo was configured with
+  `ARMA_USE_LAPACK = false` (the 1.2.2 Windows wheels were built so). 2.0 calls LAPACK directly
+  (`potri`, `trtrs`), and the 2.0.0-rc1 Windows wheels failed to compile: no Python package was
+  published for rc1. `python-release.sh` now sets `EXTRA_SYSTEM_LIBRARY_PATH` (as a Windows path)
+  and `setup.py` passes it to CMake.
 - **A `simulate(seed)` changed the fits run after it in the same thread** (#471, at least since
   0.9.3, still in 1.2.2): `simulate`, `update_simulate` (and the Vecchia / Nystrom simulations)
   reseeded the generator with
@@ -1438,7 +1446,8 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
-| [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; Python `2.0.0rc1`, R `1.99-1`): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
+| [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
+| [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
 | [1.2.1](https://github.com/libKriging/libKriging/releases/tag/v1.2.1) | 2026-09-19 | Julia registration fix (version metadata); otherwise identical to 1.2.0. |
 | [1.2.0](https://github.com/libKriging/libKriging/releases/tag/v1.2.0) | 2026-09-19 | `LLNystrom` objective; scikit-learn estimators; `subsetOfData`; NumPy 2; WarpKriging binding parity and gradient/input-range fixes; `predict` derivative fix under `normalize`; Windows/Python heap-corruption fix; lazy `R^-1` (faster `update`). |
@@ -1466,8 +1475,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc2]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0-rc1
 [1.2.2]: https://github.com/libKriging/libKriging/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/libKriging/libKriging/compare/v1.2.0...v1.2.1

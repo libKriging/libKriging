@@ -30,6 +30,12 @@ case $ARCH in
       quay.io/pypa/manylinux2014_x86_64 /data/bindings/Python/pylibkriging/tools/build_wheels.sh
     ;;
   Darwin|MSYS_NT*|MINGW64_NT*)
+    if [[ "$ARCH" != Darwin ]]; then
+      # OpenBLAS / LAPACK from Miniconda (tools/windows/install.sh), as tools/windows/build.sh
+      # does. setup.py runs CMake outside of bash: give it a Windows path (cygpath -m), the
+      # MSYS path conversion does not apply. Without it, Armadillo finds no LAPACK.
+      export EXTRA_SYSTEM_LIBRARY_PATH=$(cygpath -m "${HOME}/Miniconda3/Library/lib")
+    fi
     python3 ./bindings/Python/pylibkriging/setup.py bdist_wheel
     # Temporarily disable tests to focus on build
     # pip install pylibkriging --no-index -f ./dist
