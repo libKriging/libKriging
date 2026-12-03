@@ -476,12 +476,13 @@ runtimes (OpenMP, BLAS) and of the benchmarks.
   the GCC / libgomp TSan job compiles them out (`LK_OMP_LOOPS`) (#420).
 - Optional CI job running `bench-threads.sh` on a small grid, no threshold
   (runners are too noisy for pass / fail on timings) (#421).
-- Other BLAS (FlexiBLAS, BLIS; Accelerate): sections 5 and 8 (#422). MKL driven
-  since #445, checked in CI since T9.
-- macOS (#416) and MinGW on Windows (Octave, R): measure `kOmpMinRows` there
-  (800 until then; performance only with #441). MSVC on Windows: 200 since #473
-  (#473; measurements in `docs/dev/rationalization/Windows-results.md` on the
-  `windows-session-1` branch, section 2).
+- Other BLAS (FlexiBLAS, BLIS): sections 5 and 8, not driven (#422, closed: no
+  measurement, no request). MKL driven since #445, checked in CI since T9;
+  Accelerate: workers single-threaded since #491 (section 5).
+- `kOmpMinRows` is 200 on Linux, MSVC on Windows (#476, measurements of #473 in
+  `docs/dev/rationalization/Windows-results.md` on the `windows-session-1`
+  branch) and Apple (#490, M4 measurements of #472); MinGW on Windows (Octave,
+  R) keeps 800 until measured, and MKL on Windows is not measured (#511).
 - Concurrent calls (3.1): Armadillo's RNG (WarpKriging warp initialization,
   subset-of-data selection) is global where Armadillo disables `thread_local`
   (MinGW, GCC on macOS); Accelerate's count not driven
