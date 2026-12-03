@@ -211,6 +211,9 @@ def pred_gpytorch(m, Xt):
 
 PACKAGES = {
     "pylibkriging": (fit_pylibkriging, pred_pylibkriging),
+    # the same adapter, for the package built from the checked-out commit
+    # (bench-comparison.yml installs one or the other in its own job)
+    "pylibkriging-ref": (fit_pylibkriging, pred_pylibkriging),
     "sklearn": (fit_sklearn, pred_sklearn),
     "GPy": (fit_gpy, pred_gpy),
     "SMT": (fit_smt, pred_smt),
@@ -264,7 +267,7 @@ def main():
     ap.add_argument("--data", default="data")
     ap.add_argument("--out", default="results/python.csv")
     ap.add_argument("--budget", type=float, default=300.0)
-    ap.add_argument("--packages", default=",".join(PACKAGES))
+    ap.add_argument("--packages", default=",".join(k for k in PACKAGES if k != "pylibkriging-ref"))
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

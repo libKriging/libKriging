@@ -20,6 +20,9 @@ on:
       budget:
         description: 'Per-fit wall-clock budget (seconds)'
         default: '300'
+      baseline:
+        description: 'pylibkriging version from PyPI for the "pylibkriging" column (empty: latest)'
+        default: ''
   schedule:
     - cron: '0 3 1 * *'  # monthly, 1st at 03:00 UTC
 
@@ -27,6 +30,7 @@ env:
   REPEATS: ${{ github.event.inputs.repeats || '10' }}
   BUDGET: ${{ github.event.inputs.budget || '300' }}
   QUICK: ${{ (github.event.inputs.quick == 'true') && '--quick' || '' }}
+  BASELINE: ${{ github.event.inputs.baseline || '' }}
 
 jobs:
   datasets:
@@ -56,9 +60,13 @@ jobs:
       matrix:
         # One package per job so the (func x n x rep) sweep runs in parallel
         # across packages instead of sequentially in a single 6h+ job.
-        package: [pylibkriging, sklearn, GPy, SMT, OpenTURNS, GPyTorch]
+        # pylibkriging: the published package (PyPI, `baseline` input); pylibkriging-ref:
+        # built from the checked-out commit, so that a release candidate is compared with it.
+        package: [pylibkriging, pylibkriging-ref, sklearn, GPy, SMT, OpenTURNS, GPyTorch]
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: ${{ matrix.package == 'pylibkriging-ref' && 'recursive' || 'false' }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'  # GPy compatibility
@@ -66,7 +74,11 @@ jobs:
         run: |
           pip install "numpy<2" scipy pandas
           case "${{ matrix.package }}" in
-            pylibkriging) pip install pylibkriging ;;
+            pylibkriging) pip install "pylibkriging${BASELINE:+==${BASELINE}}" ;;
+            pylibkriging-ref)
+                          sudo apt-get update -qy && sudo apt-get install -qy liblapack-dev libopenblas-dev
+                          pip install -r bindings/Python/pylibkriging/requirements.txt cmake packaging setuptools wheel
+                          pip install --no-build-isolation . ;;
             sklearn)      pip install scikit-learn ;;
             GPy)          pip install GPy ;;
             SMT)          pip install smt ;;
@@ -81,6 +93,7 @@ jobs:
       - name: Run Python benchmark (${{ matrix.package }})
         working-directory: bench/comparison
         run: |
+          python -c "import importlib.metadata as m; print('pylibkriging', m.version('pylibkriging'))" || true
           python run_python.py --budget "$BUDGET" \
             --packages "${{ matrix.package }}" \
             --out "results/python-${{ matrix.package }}.csv"

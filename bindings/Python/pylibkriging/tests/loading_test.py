@@ -18,7 +18,9 @@ def _expected_version():
     def part(key):
         return re.search(r"^set\(KRIGING_VERSION_%s (\d+)\)$" % key, data, re.M).group(1)
 
-    return "%s.%s.%s" % (part("MAJOR"), part("MINOR"), part("PATCH"))
+    # pre-release label ("rc1"): PEP 440 form 2.0.0rc1, as the wheel
+    pre = re.search(r'^set\(KRIGING_VERSION_PRERELEASE "([a-z0-9]*)"\)$', data, re.M)
+    return "%s.%s.%s%s" % (part("MAJOR"), part("MINOR"), part("PATCH"), pre.group(1) if pre else "")
 
 
 def test_version():

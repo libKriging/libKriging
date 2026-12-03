@@ -64,14 +64,49 @@ patch is not a number (such as `v1.2.h`) only has to match `MAJOR.MINOR` and is 
 | `release-r.yml` | `rlibkriging` archives |
 | `release-julia.yml` | tests the Julia binding on the tag; it does not publish anything |
 
-The `cpp`, `r`, `octave` and `matlab` workflows create the GitHub release if it does not exist yet, with the changelog
-section as notes.
+The `cpp`, `python`, `r`, `octave` and `matlab` workflows each create the GitHub release if it does not exist yet. Only
+`release-cpp.yml` writes the changelog section as notes; the others write a one-line automated note. Whichever
+workflow gets there first wins, so check the notes on the release page and paste the changelog section by hand if
+needed.
+
+A `workflow_dispatch` run with a `release-tag` input is **not** a dry run: it builds, creates the GitHub release (and
+the tag, on the default branch, if it does not exist), uploads the assets and, for a `vX.Y.Z` tag, uploads to PyPI.
+Only `release-julia.yml` publishes nothing.
 
 The other packages follow `master` through `sync-as-submodule.yml`, on every push to `master`:
 
 - `rlibkriging` (R package repository) gets the new submodule commits;
 - `JLibKriging.jl` (the installable Julia package) gets the new libKriging sources, and registers itself on Julia's
   General registry from its own CI when the libKriging version is new.
+
+## Pre-releases (release candidates)
+
+A release candidate `X.Y.Z-rcN` is prepared like a release (section 1, on a `release/X.Y.Z-rcN` branch), with these
+differences:
+
+| File | Field | Example for `2.0.0-rc1` |
+|---|---|---|
+| `cmake/version.cmake` | `KRIGING_VERSION_MAJOR/MINOR/PATCH` = the target, `KRIGING_VERSION_PRERELEASE` = `"rcN"` (`""` for a release) | `2`, `0`, `0`, `"rc1"` |
+| `CITATION.cff`, `.claude-plugin/plugin.json`, `bindings/Julia/jlibkriging/Project.toml` | version, semver form | `2.0.0-rc1` |
+| `bindings/R/rlibkriging/DESCRIPTION` | `Version`: R has no pre-release syntax, so any number strictly between the last release and the target | `1.99-1` |
+| `CHANGELOG.md` | keep `## [X.Y.Z] - unreleased`; add an empty `## [Unreleased]` above it (changes after the candidate, moved into `[X.Y.Z]` at the release), a "Released versions" row and a compare link `[X.Y.Z-rcN]` | |
+
+What follows from it:
+
+- CMake versions are numeric: `project(VERSION)`, the library file (`libKriging.so.2.0.0`, SONAME `libKriging.so.2`)
+  and the CMake package version are those of the target. `libKriging::version()` returns `2.0.0-rc1`, the Python package
+  is `2.0.0rc1` (PEP 440, `pip install --pre`), the R archives are named `rlibkriging_2.0.0rc1_*`.
+- `check_versions.py --tag` accepts only the tag `vX.Y.Z-rcN` while the label is set, and refuses `vX.Y.Z`.
+- The `release-*` workflows publish a GitHub **pre-release** (not shown as the latest release), with the notes of the
+  `[X.Y.Z]` section for `release-cpp.yml`; a tag other than a plain `vX.Y.Z` also skips the PyPI upload, so a release candidate is not
+  on PyPI.
+- `sync-as-submodule.yml` does not update `JLibKriging.jl` while the label is set: its `update_sources.sh` reads only
+  MAJOR.MINOR.PATCH and would register the final `X.Y.Z` on Julia's General registry with the candidate's code.
+  JLibKriging.jl follows master again at the release.
+
+For the release itself: set `KRIGING_VERSION_PRERELEASE ""`, the plain `X.Y.Z` (and `X.Y-Z` in R) everywhere, give
+`## [X.Y.Z]` its date, move the `[Unreleased]` entries into it, point `[X.Y.Z]` at `vPREVIOUS...vX.Y.Z`, and keep the
+`X.Y.Z-rcN` row and link.
 
 ## 3. After the release
 

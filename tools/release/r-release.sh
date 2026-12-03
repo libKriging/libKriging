@@ -33,8 +33,11 @@ mkdir -p "${TMP_DIR}"
 
 RVER=$(awk -F": " '/^Version:/ { print $2 }' "${PREFIX}"/DESCRIPTION)
  
-# shorten tag to match R requirements.
-GIT_TAG=${GIT_TAG//-*} # remove everything after first -
+# shorten tag to match R requirements: no '-' in the archive names.
+# A release candidate keeps its label (v2.0.0-rc1 -> v2.0.0rc1, as the Python wheels),
+# so that its archives are not named like the final release; anything else after
+# the first '-' is removed.
+GIT_TAG=$(printf '%s' "${GIT_TAG}" | sed -E 's/-(rc[0-9]+)$/\1/; s/-.*//')
 
 case $ARCH in
   Linux)

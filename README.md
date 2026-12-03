@@ -75,7 +75,7 @@ pip3 install pylibkriging
 or for the wheels attached to a release (pick the one matching your OS and Python version on https://github.com/libKriging/libKriging/releases)
 
 ```shell
-pip3 install https://github.com/libKriging/libKriging/releases/download/v1.2.1/pylibkriging-1.2.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+pip3 install https://github.com/libKriging/libKriging/releases/download/v1.2.2/pylibkriging-1.2.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 ```
 
 **Usage example [here](bindings/Python/pylibkriging/tests/pylibkriging_demo.py)**
@@ -144,11 +144,11 @@ From R:
 install.packages('rlibkriging')
 ```
 
-Or using the archive from [rlibkriging releases](https://github.com/libKriging/rlibkriging/releases)
+Or using the archive attached to a [libKriging release](https://github.com/libKriging/libKriging/releases)
 
 ```R
 # in R (pick the archive matching your OS on the releases page)
-install.packages("https://github.com/libKriging/rlibkriging/releases/download/1.1-1/rlibkriging_1.1-1_R_x86_64-pc-linux-gnu.tar.gz", repos=NULL)
+install.packages("https://github.com/libKriging/libKriging/releases/download/v1.2.2/rlibkriging_1.2.2_Linux-x86_64.tgz", repos=NULL)
 ```
 
 The Linux binary archives up to v1.2.2 need OpenBLAS at runtime: if `library(rlibkriging)` fails
