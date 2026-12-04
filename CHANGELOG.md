@@ -11,14 +11,14 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-and **2.0.0-rc2** (2026-12-03) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03) and **2.0.0-rc3** (2026-12-04) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -1158,6 +1158,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Release workflows and OpenBLAS 0.3.20** (#471): the Linux jobs of `release-r`, `-octave`,
+  `-cpp`, `-matlab` and `-julia` now set `OPENBLAS_CORETYPE=Haswell`, as the CI workflows do
+  since #429: Ubuntu 22.04's OpenBLAS 0.3.20 picks its Cooperlake kernels on Xeon 6973P-C
+  runners and computes wrong products (the R Linux job of the v2.0.0-rc2 release failed 101
+  tests, base R `chol()` included, and passed on a rerun on another runner). They also print the
+  CPU and the OpenBLAS kernel before the tests (step "runner diagnostics", as in `main.yml`).
 - **CI timing** (#505): the Memcheck job gets 240 min (was 180; the 300 tests take 2 h 20 to
   2 h 55 and were cut at test 231 twice); `BlasThreadsTest` starts the measured fit once its
   OpenBLAS monitor thread samples and repeats the small fit (a 60-point fit could set and restore
@@ -1446,6 +1452,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-04 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux. |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
@@ -1475,8 +1482,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc3]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0-rc1
 [1.2.2]: https://github.com/libKriging/libKriging/compare/v1.2.1...v1.2.2
