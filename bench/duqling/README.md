@@ -66,3 +66,12 @@ replications, no fit failure): see `summary-n500.md` and the rank plots
 libKriging is second to `rgasp` (RobustGaSP) at both noise levels, ahead of
 `hetgp`, `svecgp` and the paper's `gp` (hetGP homGP). `n_train = 1000` is
 partial (7 of 60 functions); rerun `run.R` to complete it, then `analyze.R`.
+
+### LL vs. LMP (`objective = "LMP"`, method `libkriging_lmp`)
+
+Run on 51 of the 60 functions at `n_train = 500` (the 9 highest-dimensional
+ones, d ≥ 20, not done): `summary-n500-LL-vs-LMP.md`, where both variants are
+ranked with the 32 paper methods on these 51 functions. Paired, scenario by
+scenario, the CRPS ratio LMP/LL has median 1.002 (NSR = 0) and 1.000
+(NSR = 0.1), and stays within ±5 % on every function. LMP fits are about
+2.5× slower. LMP does not close the NSR = 0 gap to `rgasp`.
