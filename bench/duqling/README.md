@@ -56,3 +56,13 @@ results on the same scenarios only, ranks all methods per scenario, and writes
 - duqling 2.1.0 is assumed to be the version that produced the paper's results;
   the `baseline` check supports it for the data generation, not for every
   metric implementation.
+
+## Results so far
+
+`results/` holds the raw `run_sim_study()` output (one `.rds` per function and
+`n_train`). `n_train = 500` is complete (60 functions × 2 NSR × 10
+replications, no fit failure): see `summary-n500.md` and the rank plots
+`rankplot-CRPS-n500-NSR*.png`. On CRPS mean rank among the 33 methods,
+libKriging is second to `rgasp` (RobustGaSP) at both noise levels, ahead of
+`hetgp`, `svecgp` and the paper's `gp` (hetGP homGP). `n_train = 1000` is
+partial (7 of 60 functions); rerun `run.R` to complete it, then `analyze.R`.
