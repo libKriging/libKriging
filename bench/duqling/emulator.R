@@ -4,13 +4,13 @@
 # distribution is that of a noisy observation (process + nugget variance), as
 # rlibkriging predict() returns it with noise = "nugget". 1000 Gaussian draws.
 
-fit_lk_factory <- function(kernel = "matern5_2", optim = "BFGS4") {
-  force(kernel); force(optim)
+fit_lk_factory <- function(kernel = "matern5_2", optim = "BFGS4", objective = "LL") {
+  force(kernel); force(optim); force(objective)
   function(X, y) {
     X <- as.matrix(X); y <- as.numeric(y)
     if (sd(y) == 0) y <- y + rnorm(length(y), 0, 1e-7)   # meme garde que gp/hetgp du papier
     rlibkriging::Kriging(y, X, kernel = kernel, regmodel = "constant",
-                         normalize = TRUE, optim = optim, objective = "LL",
+                         normalize = TRUE, optim = optim, objective = objective,
                          noise = "nugget")
   }
 }
