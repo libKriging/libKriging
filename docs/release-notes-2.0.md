@@ -1,23 +1,25 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc2** (2026-12-03) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc3** (2026-12-04) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
-rc2 is rc1 with that build fixed. The complete list of
+rc2 (2026-12-03) is rc1 with that build fixed; rc3 is rc2 with the Linux release jobs pinned to the
+AVX2 kernels of OpenBLAS 0.3.20 (its Cooperlake kernels compute wrong products on some runners).
+The library code is the same in rc2 and rc3. The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
 ## Packages of the release candidate
 
-| Package | Version of `2.0.0-rc2` | Where |
+| Package | Version of `2.0.0-rc3` | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc2"` | archives on the GitHub pre-release `v2.0.0-rc2` |
-| Python `pylibkriging` | `2.0.0rc2` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-2` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc2_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc2_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc2` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc3"` | archives on the GitHub pre-release `v2.0.0-rc3` |
+| Python `pylibkriging` | `2.0.0rc3` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
+| R `rlibkriging` | `1.99-3` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc3_*` | GitHub pre-release |
+| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc3_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
+| Julia | `2.0.0-rc3` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
 
 Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc2` once on an index. A release candidate is for testing: rebuild
+`pip install pylibkriging==2.0.0rc3` once on an index. A release candidate is for testing: rebuild
 and reinstall with the final 2.0.0.
 
 ## Breaking changes
@@ -109,6 +111,10 @@ rlibkriging do not.
   R on Windows) was not measured and keeps `kOmpMinRows` = 800 and the default BLAS rule; MKL on
   Windows was not measured; the R binding on Windows was not run in that session. `fork()` tests do
   not exist on Windows.
+- **OpenBLAS 0.3.20** (Ubuntu 22.04): on some recent Xeon CPUs (seen on 6973P-C) its Cooperlake
+  kernels compute wrong matrix products, so fits fail or give wrong results whatever the binding
+  (fixed in OpenBLAS 0.3.21, #429). Check with `linearalgebra_check()` (R; `LinearAlgebra::check()`
+  in C++, docs/dev/FAQ.md) and, if it fails, set `OPENBLAS_CORETYPE=Haswell` or use a newer OpenBLAS.
 - **MKL**: a fork child no longer hangs in its first fit (#509), but `fork()` while other threads run MKL still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed. FlexiBLAS and BLIS
   thread counts are not driven.
 - **Deferred to 2.x**: the iterative (matrix-free) method and the GPU backends (#494, maintainer
