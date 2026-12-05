@@ -47,6 +47,11 @@ using jlibkriging
     @test O.variogram_bounds_heuristic_used() == !orig
     O.use_variogram_bounds_heuristic(orig)
 
+    ul = O.get_theta_upper_limit_factor()
+    O.set_theta_upper_limit_factor(250.0)
+    @test O.get_theta_upper_limit_factor() == 250.0
+    O.set_theta_upper_limit_factor(ul)
+
     lo, up = O.get_theta_lower_factor(), O.get_theta_upper_factor()
     O.set_theta_lower_factor(0.05)
     O.set_theta_upper_factor(15.0)

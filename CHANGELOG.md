@@ -29,10 +29,24 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
   (n = 500, NSR 0 and 0.1) 15 of 120 fits change, all in d >= 18, none with a lower likelihood.
   Back: `set_flat_start_correlation(0)` (Migration-2.0.md §10).
 
+- **`Kriging` fit: ranges at the upper bound are extended** (#519). The range parameters are
+  bounded by `Optim::theta_upper_factor` (10) times the input range; inputs with no or a linear
+  effect want larger ranges (the likelihood keeps increasing) and the BFGS runs ended on the
+  bound. When a run ends with ranges at their bound, their bound is now multiplied by 10 and BFGS
+  continues from there (a new iteration budget), up to `Optim::set_theta_upper_limit_factor`
+  (default 1000, `LK_THETA_UPPER_LIMIT_FACTOR`) times the input range. The starts and the other
+  bounds are unchanged: a fit with no range at the bound is unchanged. Exact fits only. duqling
+  benchmark (n = 500, NSR 0 and 0.1, with #517): 68 of 120 fits change, none with a lower
+  likelihood, none with an FVU more than 2x worse, 12 better by more than 2x (FVU `friedman20`
+  2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
+  about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
+
 ### Added
 
 - `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding,
   environment variable `LK_FLAT_START_CORRELATION` (#517, docs/Settings.md).
+- `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding,
+  environment variable `LK_THETA_UPPER_LIMIT_FACTOR` (#519, docs/Settings.md).
 
 ## [2.0.0] - unreleased
 

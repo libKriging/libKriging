@@ -1781,6 +1781,8 @@ set_flat_start_correlation(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_optim_
 get_flat_start_correlation() = ccall(dlsym(_lk(), :lk_optim_get_flat_start_correlation), Cdouble, ())
 use_variogram_bounds_heuristic(x::Bool) = _check_error(ccall(dlsym(_lk(), :lk_optim_use_variogram_bounds_heuristic), Cint, (Cint,), x))
 variogram_bounds_heuristic_used() = ccall(dlsym(_lk(), :lk_optim_variogram_bounds_heuristic_used), Cint, ()) != 0
+set_theta_upper_limit_factor(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_theta_upper_limit_factor), Cint, (Cdouble,), x))
+get_theta_upper_limit_factor() = ccall(dlsym(_lk(), :lk_optim_get_theta_upper_limit_factor), Cdouble, ())
 set_log_level(x::Integer) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_log_level), Cint, (Cint,), x))
 get_log_level() = Int(ccall(dlsym(_lk(), :lk_optim_get_log_level), Cint, ()))
 set_max_iteration(x::Integer) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_max_iteration), Cint, (Cint,), x))

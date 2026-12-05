@@ -100,6 +100,24 @@ void optim_use_variogram_bounds_heuristic(bool variogram_bounds_heuristic) {
 //' @rdname optim_settings
 //' @export
 // [[Rcpp::export]]
+double optim_get_theta_upper_limit_factor() {
+  Optim* la = new Optim();
+  Rcpp::XPtr<Optim> impl_ptr(la);
+  return impl_ptr->get_theta_upper_limit_factor();
+}
+
+//' @rdname optim_settings
+//' @export
+// [[Rcpp::export]]
+void optim_set_theta_upper_limit_factor(double theta_upper_limit_factor) {
+  Optim* la = new Optim();
+  Rcpp::XPtr<Optim> impl_ptr(la);
+  impl_ptr->set_theta_upper_limit_factor(theta_upper_limit_factor);
+}
+
+//' @rdname optim_settings
+//' @export
+// [[Rcpp::export]]
 void optim_set_log_level(int l) {
   Optim::set_log_level(l);
 }

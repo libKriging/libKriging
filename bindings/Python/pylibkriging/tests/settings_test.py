@@ -19,6 +19,7 @@ SETTINGS = [
     (lk.Optim, "set_theta_upper_factor", "get_theta_upper_factor", 4.5),
     (lk.Optim, "set_flat_start_correlation", "get_flat_start_correlation", 0.05),
     (lk.Optim, "use_variogram_bounds_heuristic", "variogram_bounds_heuristic_used", False),
+    (lk.Optim, "set_theta_upper_limit_factor", "get_theta_upper_limit_factor", 250.0),
     (lk.Optim, "use_reparametrize", "is_reparametrized", False),
     (lk.Optim, "set_log_level", "get_log_level", 2),
     (lk.Parallel, "set_num_threads_percent", "get_num_threads_percent", 0.5),

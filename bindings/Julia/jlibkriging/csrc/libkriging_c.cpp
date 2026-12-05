@@ -2409,6 +2409,18 @@ int lk_optim_variogram_bounds_heuristic_used(void) {
   return Optim::variogram_bounds_heuristic_used() ? 1 : 0;
 }
 
+int lk_optim_set_theta_upper_limit_factor(double factor) {
+  try {
+    Optim::set_theta_upper_limit_factor(factor);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_theta_upper_limit_factor(void) {
+  return Optim::get_theta_upper_limit_factor();
+}
+
 int lk_optim_set_log_level(int level) {
   try {
     Optim::set_log_level(level);

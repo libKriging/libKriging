@@ -4409,6 +4409,51 @@ void Kriging::fit_impl(const arma::vec& y,
             gamma_upper_local = arma::max(gamma_tmp, gamma_upper_local);
           }
 
+          // Ranges at their upper bound (#519): inactive or linear inputs,
+          // the objective still improves with the range. Their bound is
+          // multiplied by 10 (up to theta_upper_limit_factor / theta_upper_factor
+          // times theta_upper) and BFGS continues from the best point, with a
+          // new iteration budget; a run with no range at the bound is unchanged.
+          if (build_dX && Optim::theta_upper_limit_factor > Optim::theta_upper_factor
+              && Optim::theta_upper_factor > 0.0) {
+            const arma::vec theta_limit = theta_upper * (Optim::theta_upper_limit_factor / Optim::theta_upper_factor);
+            arma::vec theta_up = theta_upper;
+            double best_f = restarts.best();
+            while (true) {
+              const arma::vec theta_best
+                  = (m_noise_model != NoiseModel::None && Optim::reparametrize)
+                        ? (m_noise_model == NoiseModel::Nugget ? nugget_reparam_from(best_gamma).head(d)
+                                                               : Optim::reparam_from(best_gamma).head(d))
+                        : (Optim::reparametrize ? Optim::reparam_from(best_gamma) : best_gamma.head(d));
+              const arma::uvec at_upper = arma::find((theta_best >= theta_up * (1.0 - 1e-6))
+                                                     % (theta_upper > theta_lower) % (theta_up < theta_limit));
+              if (at_upper.is_empty())
+                break;
+              theta_up(at_upper) = arma::min(10.0 * theta_up(at_upper), theta_limit(at_upper));
+              gamma_upper_local.head(d)
+                  = arma::max(gamma_upper_local.head(d), Optim::reparametrize ? Optim::reparam_to(theta_up) : theta_up);
+              gamma_tmp = best_gamma;
+              auto opt_result = optimizer.minimize(
+                  [&m, &fit_ofn](const arma::vec& vals_inp, arma::vec& grad_out) -> double {
+                    return fit_ofn(vals_inp, &grad_out, &m);
+                  },
+                  gamma_tmp,
+                  gamma_lower_local.memptr(),
+                  gamma_upper_local.memptr(),
+                  bounds_type.memptr());
+              if (Optim::log_level > Optim::log_info) {
+                std::lock_guard<std::mutex> log_lock(log_mutex);
+                arma::cout << "  Start " << (start_idx + 1) << ", " << at_upper.n_elem
+                           << " range(s) at the upper bound, extended: f_opt=" << opt_result.f_opt
+                           << ", num_iters=" << opt_result.num_iters << ", task=" << opt_result.task << arma::endl;
+              }
+              if (!(opt_result.f_opt < best_f))
+                break;
+              best_f = opt_result.f_opt;
+              best_gamma = gamma_tmp;
+            }
+          }
+
           // Final evaluation to update model
           double min_ofn_tmp = fit_ofn(best_gamma, nullptr, &m);
 

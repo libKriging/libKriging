@@ -21,6 +21,7 @@ struct Restore {
   double upper = Optim::get_theta_upper_factor();
   double flat = Optim::get_flat_start_correlation();
   bool variogram = Optim::variogram_bounds_heuristic_used();
+  double upper_limit = Optim::get_theta_upper_limit_factor();
   int log_level = Optim::get_log_level();
   int max_restart = Optim::get_max_restart();
   int max_iteration = Optim::get_max_iteration();
@@ -38,6 +39,7 @@ struct Restore {
     Optim::set_theta_upper_factor(upper);
     Optim::set_flat_start_correlation(flat);
     Optim::use_variogram_bounds_heuristic(variogram);
+    Optim::set_theta_upper_limit_factor(upper_limit);
     Optim::set_log_level(log_level);
     Optim::set_max_restart(max_restart);
     Optim::set_max_iteration(max_iteration);
@@ -64,6 +66,8 @@ TEST_CASE("Settings: documented defaults without LK_* environment", "[settings]"
     CHECK(Optim::is_reparametrized());
   if (std::getenv("LK_LOG_LEVEL") == nullptr)
     CHECK(Optim::get_log_level() == 0);
+  if (std::getenv("LK_THETA_UPPER_LIMIT_FACTOR") == nullptr)
+    CHECK(Optim::get_theta_upper_limit_factor() == 1000.0);
   if (std::getenv("LK_CHOL_JITTER") == nullptr)
     CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
   if (std::getenv("LK_FLAT_START_CORRELATION") == nullptr)
@@ -88,6 +92,13 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
   CHECK(Optim::get_flat_start_correlation() == 0.0);
   Optim::use_variogram_bounds_heuristic(false);
   CHECK_FALSE(Optim::variogram_bounds_heuristic_used());
+  Optim::set_theta_upper_limit_factor(250.0);
+  CHECK(Optim::get_theta_upper_limit_factor() == 250.0);
+  Optim::set_theta_upper_limit_factor(0.0);
+  CHECK(Optim::get_theta_upper_limit_factor() == 0.0);
+  CHECK_THROWS_AS(Optim::set_theta_upper_limit_factor(-1.0), std::invalid_argument);
+  CHECK_THROWS_AS(Optim::set_theta_upper_limit_factor(arma::datum::inf), std::invalid_argument);
+  CHECK(Optim::get_theta_upper_limit_factor() == 0.0);
   Optim::set_log_level(Optim::log_warning);
   CHECK(Optim::get_log_level() == Optim::log_warning);
   Optim::set_max_restart(3);
@@ -127,6 +138,7 @@ TEST_CASE("Settings: LK_* environment read at load, setter overrides it", "[.env
   CHECK(Optim::get_theta_upper_factor() == 20.0);
   CHECK(Optim::get_flat_start_correlation() == 0.03);
   CHECK_FALSE(Optim::variogram_bounds_heuristic_used());  // LK_VARIOGRAM_BOUNDS_HEURISTIC=false
+  CHECK(Optim::get_theta_upper_limit_factor() == 300.0);
   CHECK(Optim::get_log_level() == 1);
   CHECK(Optim::get_max_restart() == 4);
   CHECK(Optim::get_max_iteration() == 33);

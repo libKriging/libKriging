@@ -412,6 +412,10 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return OptimBinding::variogram_bounds_heuristic_used(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::use_variogram_bounds_heuristic"_hash:
       return OptimBinding::use_variogram_bounds_heuristic(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::get_theta_upper_limit_factor"_hash:
+      return OptimBinding::get_theta_upper_limit_factor(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::set_theta_upper_limit_factor"_hash:
+      return OptimBinding::set_theta_upper_limit_factor(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::get_log_level"_hash:
       return OptimBinding::get_log_level(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_log_level"_hash:
