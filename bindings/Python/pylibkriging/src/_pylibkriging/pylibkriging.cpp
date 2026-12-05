@@ -665,6 +665,8 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       .def_static("set_theta_lower_factor", &Optim::set_theta_lower_factor)
       .def_static("get_theta_upper_factor", &Optim::get_theta_upper_factor)
       .def_static("set_theta_upper_factor", &Optim::set_theta_upper_factor)
+      .def_static("get_flat_start_correlation", &Optim::get_flat_start_correlation)
+      .def_static("set_flat_start_correlation", &Optim::set_flat_start_correlation)
       .def_static("variogram_bounds_heuristic_used", &Optim::variogram_bounds_heuristic_used)
       .def_static("use_variogram_bounds_heuristic", &Optim::use_variogram_bounds_heuristic)
       .def_static("get_log_level", &Optim::get_log_level)
