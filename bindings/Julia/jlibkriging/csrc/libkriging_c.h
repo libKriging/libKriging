@@ -577,6 +577,8 @@ int lk_optim_set_theta_upper_factor(double factor);
 double lk_optim_get_theta_upper_factor(void);
 int lk_optim_use_variogram_bounds_heuristic(int use);
 int lk_optim_variogram_bounds_heuristic_used(void);
+int lk_optim_set_theta_upper_limit_factor(double factor);
+double lk_optim_get_theta_upper_limit_factor(void);
 int lk_optim_set_log_level(int level);
 int lk_optim_get_log_level(void);
 int lk_optim_set_max_iteration(int max_iteration);

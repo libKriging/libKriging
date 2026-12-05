@@ -12,6 +12,7 @@ Optim	set_theta_lower_factor	get_theta_lower_factor	float	0.25
 Optim	set_theta_upper_factor	get_theta_upper_factor	float	4.5
 Optim	use_reparametrize	is_reparametrized	bool	-
 Optim	use_variogram_bounds_heuristic	variogram_bounds_heuristic_used	bool	-
+Optim	set_theta_upper_limit_factor	get_theta_upper_limit_factor	float	250
 Parallel	set_num_threads_percent	get_num_threads_percent	float	0.5
 Parallel	set_thread_pool_size	get_thread_pool_size	int	2
 Parallel	set_thread_start_delay_ms	get_thread_start_delay_ms	int	7

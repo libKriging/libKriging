@@ -37,6 +37,14 @@ classdef Optim
             mLibKriging("Optim::use_variogram_bounds_heuristic", val);
         end
         
+        function val = get_theta_upper_limit_factor()
+            val = mLibKriging("Optim::get_theta_upper_limit_factor");
+        end
+        
+        function set_theta_upper_limit_factor(val)
+            mLibKriging("Optim::set_theta_upper_limit_factor", val);
+        end
+        
         function val = get_log_level()
             val = mLibKriging("Optim::get_log_level");
         end

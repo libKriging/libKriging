@@ -11,6 +11,7 @@ settings = {
   'Optim', 'set_theta_lower_factor', 'get_theta_lower_factor', 0.25;
   'Optim', 'set_theta_upper_factor', 'get_theta_upper_factor', 4.5;
   'Optim', 'use_variogram_bounds_heuristic', 'variogram_bounds_heuristic_used', false;
+  'Optim', 'set_theta_upper_limit_factor', 'get_theta_upper_limit_factor', 250;
   'Optim', 'use_reparametrize', 'is_reparametrized', false;
   'Optim', 'set_log_level', 'get_log_level', 2;
   'Parallel', 'set_num_threads_percent', 'get_num_threads_percent', 0.5;

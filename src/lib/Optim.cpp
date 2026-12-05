@@ -68,6 +68,19 @@ LIBKRIGING_EXPORT bool Optim::variogram_bounds_heuristic_used() {
   return Optim::variogram_bounds_heuristic;
 };
 
+double Optim::theta_upper_limit_factor = env_double("LK_THETA_UPPER_LIMIT_FACTOR", 1000.0, 0.0);
+
+LIBKRIGING_EXPORT void Optim::set_theta_upper_limit_factor(double _theta_upper_limit_factor) {
+  if (!(_theta_upper_limit_factor >= 0.0 && std::isfinite(_theta_upper_limit_factor)))
+    throw std::invalid_argument("Optim::set_theta_upper_limit_factor: expected a finite value >= 0, got "
+                                + std::to_string(_theta_upper_limit_factor));
+  Optim::theta_upper_limit_factor = _theta_upper_limit_factor;
+};
+
+LIBKRIGING_EXPORT double Optim::get_theta_upper_limit_factor() {
+  return Optim::theta_upper_limit_factor;
+};
+
 int Optim::log_level = env_int("LK_LOG_LEVEL", 0, 0);
 
 LIBKRIGING_EXPORT void Optim::set_log_level(int l) {
