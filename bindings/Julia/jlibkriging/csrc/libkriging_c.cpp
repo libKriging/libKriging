@@ -2385,6 +2385,18 @@ double lk_optim_get_theta_upper_factor(void) {
   return Optim::get_theta_upper_factor();
 }
 
+int lk_optim_set_flat_start_correlation(double value) {
+  try {
+    Optim::set_flat_start_correlation(value);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_flat_start_correlation(void) {
+  return Optim::get_flat_start_correlation();
+}
+
 int lk_optim_use_variogram_bounds_heuristic(int use) {
   try {
     Optim::use_variogram_bounds_heuristic(use != 0);

@@ -17,6 +17,7 @@ SETTINGS = [
     (lk.Optim, "set_objective_rel_tolerance", "get_objective_rel_tolerance", 0.0025),
     (lk.Optim, "set_theta_lower_factor", "get_theta_lower_factor", 0.25),
     (lk.Optim, "set_theta_upper_factor", "get_theta_upper_factor", 4.5),
+    (lk.Optim, "set_flat_start_correlation", "get_flat_start_correlation", 0.05),
     (lk.Optim, "use_variogram_bounds_heuristic", "variogram_bounds_heuristic_used", False),
     (lk.Optim, "set_theta_upper_limit_factor", "get_theta_upper_limit_factor", 250.0),
     (lk.Optim, "use_reparametrize", "is_reparametrized", False),

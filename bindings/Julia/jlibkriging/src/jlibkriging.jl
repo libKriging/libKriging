@@ -1777,6 +1777,8 @@ set_theta_lower_factor(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_
 get_theta_lower_factor() = ccall(dlsym(_lk(), :lk_optim_get_theta_lower_factor), Cdouble, ())
 set_theta_upper_factor(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_theta_upper_factor), Cint, (Cdouble,), x))
 get_theta_upper_factor() = ccall(dlsym(_lk(), :lk_optim_get_theta_upper_factor), Cdouble, ())
+set_flat_start_correlation(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_flat_start_correlation), Cint, (Cdouble,), x))
+get_flat_start_correlation() = ccall(dlsym(_lk(), :lk_optim_get_flat_start_correlation), Cdouble, ())
 use_variogram_bounds_heuristic(x::Bool) = _check_error(ccall(dlsym(_lk(), :lk_optim_use_variogram_bounds_heuristic), Cint, (Cint,), x))
 variogram_bounds_heuristic_used() = ccall(dlsym(_lk(), :lk_optim_variogram_bounds_heuristic_used), Cint, ()) != 0
 set_theta_upper_limit_factor(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_optim_set_theta_upper_limit_factor), Cint, (Cdouble,), x))

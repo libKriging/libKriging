@@ -10,6 +10,8 @@ void get_theta_lower_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** 
 void set_theta_lower_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_theta_upper_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_theta_upper_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void get_flat_start_correlation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void set_flat_start_correlation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void variogram_bounds_heuristic_used(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void use_variogram_bounds_heuristic(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_theta_upper_limit_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);

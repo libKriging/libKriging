@@ -18,6 +18,17 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
 
 *Defaults and fitted results*
 
+- **`Kriging` multistart: flat random starts are moved** (#517). With the product kernels, a
+  log-uniform random start has, in d >= 30, a short range in some input almost surely: every
+  off-diagonal correlation ~ 0, R ~ I, the objective is constant (its gradient 0) and BFGS stopped
+  at the start, so the fit was the constant predictor (duqling benchmark, n = 500: FVU
+  `onehundred` 0.81 -> 0.015, `moon31` 0.99 -> 0.006, `Gfunction40` 0.46 -> 0.33). A random start
+  whose mean nearest-neighbour correlation is below `Optim::set_flat_start_correlation` (default
+  1e-3, `LK_FLAT_START_CORRELATION`) is now moved along log(theta) towards the upper bound until it
+  reaches it. Exact fits only; given starting points are not moved. On the 60 benchmark functions
+  (n = 500, NSR 0 and 0.1) 15 of 120 fits change, all in d >= 18, none with a lower likelihood.
+  Back: `set_flat_start_correlation(0)` (Migration-2.0.md §10).
+
 - **`Kriging` fit: ranges at the upper bound are extended** (#519). The range parameters are
   bounded by `Optim::theta_upper_factor` (10) times the input range; inputs with no or a linear
   effect want larger ranges (the likelihood keeps increasing) and the BFGS runs ended on the
@@ -32,6 +43,8 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
 
 ### Added
 
+- `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding,
+  environment variable `LK_FLAT_START_CORRELATION` (#517, docs/Settings.md).
 - `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding,
   environment variable `LK_THETA_UPPER_LIMIT_FACTOR` (#519, docs/Settings.md).
 

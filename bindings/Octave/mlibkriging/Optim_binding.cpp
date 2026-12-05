@@ -62,6 +62,24 @@ void set_theta_upper_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** 
   Optim::set_theta_upper_factor(input.get<double>(0, "theta_upper_factor"));
 }
 
+void get_flat_start_correlation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Optim::get_flat_start_correlation(), "flat_start_correlation");
+}
+
+void set_flat_start_correlation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Optim::set_flat_start_correlation(input.get<double>(0, "flat_start_correlation"));
+}
+
 void variogram_bounds_heuristic_used(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,

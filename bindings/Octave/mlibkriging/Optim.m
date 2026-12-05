@@ -29,6 +29,14 @@ classdef Optim
             mLibKriging("Optim::set_theta_upper_factor", val);
         end
         
+        function val = get_flat_start_correlation()
+            val = mLibKriging("Optim::get_flat_start_correlation");
+        end
+        
+        function set_flat_start_correlation(val)
+            mLibKriging("Optim::set_flat_start_correlation", val);
+        end
+        
         function val = variogram_bounds_heuristic_used()
             val = mLibKriging("Optim::variogram_bounds_heuristic_used");
         end

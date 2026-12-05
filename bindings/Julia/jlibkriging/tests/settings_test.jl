@@ -60,6 +60,11 @@ using jlibkriging
     O.set_theta_lower_factor(lo)
     O.set_theta_upper_factor(up)
 
+    fs = O.get_flat_start_correlation()
+    O.set_flat_start_correlation(0.05)
+    @test O.get_flat_start_correlation() == 0.05
+    O.set_flat_start_correlation(fs)
+
     orig = jlibkriging.Parallel.get_thread_start_delay_ms()
     jlibkriging.Parallel.set_thread_start_delay_ms(5)
     @test jlibkriging.Parallel.get_thread_start_delay_ms() == 5

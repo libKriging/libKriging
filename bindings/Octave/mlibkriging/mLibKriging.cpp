@@ -404,6 +404,10 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return OptimBinding::get_theta_upper_factor(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_theta_upper_factor"_hash:
       return OptimBinding::set_theta_upper_factor(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::get_flat_start_correlation"_hash:
+      return OptimBinding::get_flat_start_correlation(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::set_flat_start_correlation"_hash:
+      return OptimBinding::set_flat_start_correlation(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::variogram_bounds_heuristic_used"_hash:
       return OptimBinding::variogram_bounds_heuristic_used(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::use_variogram_bounds_heuristic"_hash:

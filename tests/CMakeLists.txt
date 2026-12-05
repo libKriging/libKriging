@@ -72,7 +72,7 @@ catch_discover_tests(SettingsTest)
 # LK_* user variable read at load, a setter call overrides it
 add_test(NAME SettingsTest/LK_environment COMMAND SettingsTest "[.env]")
 set_tests_properties(SettingsTest/LK_environment PROPERTIES ENVIRONMENT
-  "LK_REPARAMETRIZE=0;LK_THETA_LOWER_FACTOR=0.05;LK_THETA_UPPER_FACTOR=20;LK_VARIOGRAM_BOUNDS_HEURISTIC=false;LK_THETA_UPPER_LIMIT_FACTOR=300;LK_LOG_LEVEL=1;LK_MAX_RESTART=4;LK_MAX_ITERATION=33;LK_GRADIENT_TOLERANCE=0.002;LK_OBJECTIVE_REL_TOLERANCE=0.004;LK_NUM_THREADS_PERCENT=0.75;LK_THREAD_POOL_SIZE=3;LK_THREAD_START_DELAY_MS=5;LK_BLAS_THREADS_MIN_N=123;LK_OMP_MIN_ROWS=456;LK_CHOL_JITTER=1e-8")
+  "LK_REPARAMETRIZE=0;LK_THETA_LOWER_FACTOR=0.05;LK_THETA_UPPER_FACTOR=20;LK_FLAT_START_CORRELATION=0.03;LK_VARIOGRAM_BOUNDS_HEURISTIC=false;LK_THETA_UPPER_LIMIT_FACTOR=300;LK_LOG_LEVEL=1;LK_MAX_RESTART=4;LK_MAX_ITERATION=33;LK_GRADIENT_TOLERANCE=0.002;LK_OBJECTIVE_REL_TOLERANCE=0.004;LK_NUM_THREADS_PERCENT=0.75;LK_THREAD_POOL_SIZE=3;LK_THREAD_START_DELAY_MS=5;LK_BLAS_THREADS_MIN_N=123;LK_OMP_MIN_ROWS=456;LK_CHOL_JITTER=1e-8")
 # invalid values: the default is used (LK_invalid) and a [WARNING] line names
 # each ignored variable (LK_invalid_warning/<variable>, on the output)
 set(SETTINGS_INVALID_ENV
@@ -118,6 +118,11 @@ add_executable(LongRangeOptimumTest LongRangeOptimumTest.cpp)
 target_link_libraries(LongRangeOptimumTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries LongRangeOptimumTest)
 catch_discover_tests(LongRangeOptimumTest)
+
+add_executable(FlatStartTest FlatStartTest.cpp)
+target_link_libraries(FlatStartTest LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries FlatStartTest)
+catch_discover_tests(FlatStartTest)
 
 add_executable(KrigingFitTest KrigingFitTest.cpp)
 target_link_libraries(KrigingFitTest LINK_PUBLIC Kriging Catch2)
