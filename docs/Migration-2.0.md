@@ -296,8 +296,20 @@ No setting brings 1.2.2 back for these; they move the results of the fits concer
   `logLikelihood()` stays the plain LL.
 - **Fixed `theta`**: `is_theta_estim = false` with a `theta` keeps it fixed with `"BFGS*"` too
   (#388; 1.2.2 re-estimated it silently unless `optim = "none"`).
+- **Ranges at the upper bound extended** (#519): when a BFGS run of a `Kriging` fit (exact) ends
+  with ranges at their upper bound (10 times the input range: inputs with no or a linear effect),
+  their bound is multiplied by 10 and BFGS continues from there, up to 1000 times the input range.
+  It changes the fits that had a range at the bound, with a higher likelihood; the others are
+  unchanged. This one has a setting: `Optim::set_theta_upper_limit_factor(0)`
+  (`LK_THETA_UPPER_LIMIT_FACTOR=0`) gives back the former fits.
 - **Nystrom** (`method = "nystrom(k)"`): block-Cholesky factorization, stable at the landmark rows
   (#410); the log-likelihood and mean no longer depend on rounding.
+- **Flat random starts moved** (#517): a random start of a `Kriging` multistart (exact fits)
+  whose mean nearest-neighbour correlation is below 1e-3 (R ~ I, a flat objective where BFGS
+  does not move) is moved along log(theta) towards the upper bound. It changes the fits in high
+  dimension (in practice d >= 18), where the former fit was often the constant predictor.
+  This one has a setting: `Optim::set_flat_start_correlation(0)` (`LK_FLAT_START_CORRELATION=0`)
+  gives back the former starts.
 - **Rounding**: theta gradients summed in one order (T1, #441), covariance / gradient loops on
   OpenMP threads from n = 200 (Linux, MSVC) or 800, objective evaluations at the thread budget
   (#473): last-bit differences, which an ill-conditioned problem can amplify into another optimum.
