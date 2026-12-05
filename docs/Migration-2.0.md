@@ -298,6 +298,12 @@ No setting brings 1.2.2 back for these; they move the results of the fits concer
   (#388; 1.2.2 re-estimated it silently unless `optim = "none"`).
 - **Nystrom** (`method = "nystrom(k)"`): block-Cholesky factorization, stable at the landmark rows
   (#410); the log-likelihood and mean no longer depend on rounding.
+- **Flat random starts moved** (#517): a random start of a `Kriging` multistart (exact fits)
+  whose mean nearest-neighbour correlation is below 1e-3 (R ~ I, a flat objective where BFGS
+  does not move) is moved along log(theta) towards the upper bound. It changes the fits in high
+  dimension (in practice d >= 18), where the former fit was often the constant predictor.
+  This one has a setting: `Optim::set_flat_start_correlation(0)` (`LK_FLAT_START_CORRELATION=0`)
+  gives back the former starts.
 - **Rounding**: theta gradients summed in one order (T1, #441), covariance / gradient loops on
   OpenMP threads from n = 200 (Linux, MSVC) or 800, objective evaluations at the thread budget
   (#473): last-bit differences, which an ill-conditioned problem can amplify into another optimum.
