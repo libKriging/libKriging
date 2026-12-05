@@ -47,6 +47,16 @@ class Optim {
   LIBKRIGING_EXPORT static void set_theta_upper_factor(double _theta_upper_factor);
   LIBKRIGING_EXPORT static double get_theta_upper_factor();
 
+  // Flat starting points of the multistart (#517): a random start whose mean
+  // nearest-neighbour correlation is below this value (R ~ I: the objective
+  // is flat there, its gradient ~ 0, and the optimizer does not move) is moved
+  // along log(theta) towards the upper bound until it reaches it. 0: off
+  // (the starts of 2.0.0-rc2 and before). Default 1e-3, env
+  // LK_FLAT_START_CORRELATION. Exact (non Vecchia / Nystrom) Kriging fits.
+  static double flat_start_correlation;
+  LIBKRIGING_EXPORT static void set_flat_start_correlation(double _flat_start_correlation);
+  LIBKRIGING_EXPORT static double get_flat_start_correlation();
+
   static bool variogram_bounds_heuristic;
   LIBKRIGING_EXPORT static void use_variogram_bounds_heuristic(bool _variogram_bounds_heuristic);
   LIBKRIGING_EXPORT static bool variogram_bounds_heuristic_used();
