@@ -205,6 +205,11 @@ This script will:
 - **CMakeLists.txt** - Build configuration
 - **README.md** - This file
 
+Subdirectories hold separate studies, each with its own README: for instance
+**duqling/** runs rlibkriging through the 60-function emulator benchmark of
+Rumsey et al. (2025, arXiv:2512.09060) with the R package `duqling`, against
+the paper's 32 emulators.
+
 ## Notes
 
 - All benchmarks use BFGS optimization without parallelization for consistency

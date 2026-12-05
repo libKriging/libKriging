@@ -1,0 +1,7 @@
+Package: tictoc
+Version: 1.2.1
+Title: Local shim (tic/toc only)
+Description: Minimal stand-in providing tic() and toc() on elapsed wall time.
+License: MIT
+Author: local
+Maintainer: local <local@localhost>
