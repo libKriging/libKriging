@@ -1,12 +1,14 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc3** (2026-12-06) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc3** (2026-12-07) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
 rc2 (2026-12-03) is rc1 with that build fixed. rc3 is rc2 with:
 - three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
   `bench/duqling`, #516), which change fitted results: flat random starts in d >= 30 (#517),
   ranges stopped by their upper bound (#519), the nugget share optimized on a log scale (#521);
   see §10 below;
+- the `LK_*` environment variables no longer read: the settings are changed by their setters
+  only (#523, §15 below);
 - the Linux release jobs pinned to the AVX2 kernels of OpenBLAS 0.3.20 (its Cooperlake kernels
   compute wrong products on some runners).
 
@@ -54,8 +56,8 @@ and reinstall with the final 2.0.0.
 
 **API** — code that may fail or change meaning:
 
-- §13–§15 thread settings moved from `Optim` to `Parallel`, start delay 0 ms, stricter `LK_*`
-  parsing with warnings (#500).
+- §13–§15 thread settings moved from `Optim` to `Parallel`, start delay 0 ms (#500); the `LK_*`
+  environment variables are no longer read (#523): call the setters.
 - §16 removed APIs (#499), §17 explicit `method = "exact" | "vecchia(m)" | "nystrom(k)"` (#375),
   §18 `normalize = true` accessors in the original scale (#379).
 - §19–§22 Python 1-D outputs, `with_noise` takes variances, Python nugget `simulate` includes the
@@ -77,6 +79,8 @@ using them fails with 2.0 without having seen a warning:
 - `Optim.set_thread_pool_size` / `get_thread_pool_size` and `set/get_thread_start_delay_ms`
   (C++, Python, Octave; R internal `optim_*`), now in `Parallel`, with a changed meaning of
   `pool_size <= 0` — §13.
+- the `LK_*` environment variables (`LK_MAX_ITERATION`, `LK_REPARAMETRIZE`, ...), now ignored
+  silently: call the setters — §15.
 
 The Julia `get_*` / `is_normalize` aliases, also removed, did emit `Base.depwarn` in 1.2.2.
 
@@ -106,8 +110,8 @@ rlibkriging do not.
   multistart fits ×1.4–1.9 faster); OpenBLAS, MKL and Accelerate run in CI (`blas-backends.yml`);
   safe `fork()` with a budget of 1 in the child; the Python GIL released during fit / predict /
   simulate / update. See `docs/dev/parallel.md`.
-- **Settings**: one table of the settings and of the `LK_*` variables, the same setters in every
-  binding, invalid values reported (`docs/Settings.md`).
+- **Settings**: one table of the settings, the same setters in every binding, set by the setters
+  only (`docs/Settings.md`).
 - **Memory and thread checks in CI**: Valgrind Memcheck with a zero-error threshold, ASan / LSan,
   TSan with GCC and with Clang + Archer (OpenMP regions checked), coverage.
 - **Packaging**: MATLAB package back in the releases (Linux x86-64, #497), Python sdist, CMake

@@ -2,9 +2,10 @@
 // docs/dev/rationalization/T7-benchmark-base.md). For every configuration
 // (kernel x noise x objective x function x n) and every seeded data set, fits
 // one Kriging model per optimizer of --optim and prints one CSV row per fit.
-// The settings that are not arguments come from the environment, read by the
-// library (LK_CHOL_JITTER, LK_NUM_THREADS_PERCENT, ...)
-// and written in the CSV, so that the rows of several runs (one per setting)
+// The settings that are not arguments come from LK_* environment variables,
+// read by this driver (not by the library since 2.0, #523; apply_env_settings)
+// and passed to the setters (LK_CHOL_JITTER, LK_NUM_THREADS_PERCENT, ...),
+// then written in the CSV, so that the rows of several runs (one per setting)
 // can be merged and compared on the same data sets (bench/fit-protocol/).
 //
 // Usage: bench-fit-protocol [--key value ...]
@@ -55,6 +56,40 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 namespace {
+
+// The library reads no environment variable since 2.0 (#523): this driver maps
+// the former LK_* names to the setters, so that run.py variants keep working.
+void apply_env_settings() {
+  auto num = [](const char* name, auto set) {
+    const char* v = std::getenv(name);
+    if (v != nullptr && *v != '\0')
+      set(std::stod(v));
+  };
+  auto flag = [](const char* name, auto set) {
+    const char* v = std::getenv(name);
+    if (v == nullptr || *v == '\0')
+      return;
+    const std::string s(v);
+    set(!(s == "0" || s == "false" || s == "no" || s == "off"));
+  };
+  flag("LK_REPARAMETRIZE", [](bool b) { Optim::use_reparametrize(b); });
+  flag("LK_VARIOGRAM_BOUNDS_HEURISTIC", [](bool b) { Optim::use_variogram_bounds_heuristic(b); });
+  num("LK_THETA_LOWER_FACTOR", [](double x) { Optim::set_theta_lower_factor(x); });
+  num("LK_THETA_UPPER_FACTOR", [](double x) { Optim::set_theta_upper_factor(x); });
+  num("LK_FLAT_START_CORRELATION", [](double x) { Optim::set_flat_start_correlation(x); });
+  num("LK_THETA_UPPER_LIMIT_FACTOR", [](double x) { Optim::set_theta_upper_limit_factor(x); });
+  num("LK_LOG_LEVEL", [](double x) { Optim::set_log_level(static_cast<int>(x)); });
+  num("LK_MAX_RESTART", [](double x) { Optim::set_max_restart(static_cast<int>(x)); });
+  num("LK_MAX_ITERATION", [](double x) { Optim::set_max_iteration(static_cast<int>(x)); });
+  num("LK_GRADIENT_TOLERANCE", [](double x) { Optim::set_gradient_tolerance(x); });
+  num("LK_OBJECTIVE_REL_TOLERANCE", [](double x) { Optim::set_objective_rel_tolerance(x); });
+  num("LK_NUM_THREADS_PERCENT", [](double x) { Parallel::set_num_threads_percent(x); });
+  num("LK_THREAD_POOL_SIZE", [](double x) { Parallel::set_thread_pool_size(static_cast<int>(x)); });
+  num("LK_THREAD_START_DELAY_MS", [](double x) { Parallel::set_thread_start_delay_ms(static_cast<int>(x)); });
+  num("LK_BLAS_THREADS_MIN_N", [](double x) { Parallel::set_blas_threads_min_n(static_cast<int>(x)); });
+  num("LK_OMP_MIN_ROWS", [](double x) { Parallel::set_omp_min_rows(static_cast<int>(x)); });
+  num("LK_CHOL_JITTER", [](double x) { LinearAlgebra::set_chol_jitter(x); });
+}
 
 std::vector<std::string> split(const std::string& s) {
   std::vector<std::string> v;
@@ -229,6 +264,7 @@ std::string settings_label() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  apply_env_settings();
   std::map<std::string, std::string> opt = {{"optim", "BFGS,BFGS4,BFGS10"},
                                             {"kernel", "gauss,matern5_2"},
                                             {"noise", "none,nugget"},

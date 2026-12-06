@@ -23,8 +23,8 @@ One number, `budget`, bounds the threads of all three levels:
 
 ```
 budget = round(share × physical cores)        at least 1
-share  = Parallel::set_num_threads_percent(x) / LK_NUM_THREADS_PERCENT=x
-         x <= 1: ratio (0.5), x > 1: percentage (50), 0 or unset: 100 %
+share  = Parallel::set_num_threads_percent(x)
+         x <= 1: ratio (0.5), x > 1: percentage (50), 0 (default): 100 %
 ```
 
 - **Physical cores**, not logical CPUs: on a hyperthreaded machine, BLAS / OpenMP
@@ -116,7 +116,7 @@ Thresholds below which a loop stays serial: `kOmpMinRows` (covariance, gradient)
 = 200 on Linux and with MSVC on Windows (#473), 800 elsewhere until measured
 (macOS, MinGW: Octave / R on Windows; `src/lib/OmpLoops.hpp`), a
 performance setting only once #441 is merged (section 4), set at run time by
-`Parallel::set_omp_min_rows` or `LK_OMP_MIN_ROWS`; `n >= 200`
+`Parallel::set_omp_min_rows`; `n >= 200`
 (`compute_dX`, `covMat_sym_*`); `n_o × n_n >= 40000` (predict / simulate `R_on`,
 `covMat_rect`, Vecchia, NestedKriging).
 
@@ -154,7 +154,7 @@ from several user threads (Python `ThreadPoolExecutor`, joblib threads,
   1 for the concurrent calls on big problems. Their results are unchanged (up
   to the rounding above); their BLAS throughput drops for that time. To avoid
   it, run small and big problems in separate phases, or disable the rule
-  (`Parallel::set_blas_threads_min_n(0)` or `LK_BLAS_THREADS_MIN_N=0`). MKL is not
+  (`Parallel::set_blas_threads_min_n(0)`). MKL is not
   concerned (per-thread count, rule not applied).
 - **Random engine**: `Random`'s engine and seed are per thread
   (`thread_local`): a multistart fit draws its starts and `simulate()` reseeds
@@ -418,8 +418,7 @@ build deadlocks in forked workers). With `mclapply`, give each worker one thread
    - Noise-free fits only (Nugget / Heterogeneous noise already keep R away from
      singular). Value per kernel, `LinearAlgebra::kernel_chol_jitter`: gauss
      1e-9, matern5_2 1e-10, matern3_2 / exp 0 (they never reach the
-     near-singular region). `LinearAlgebra::set_chol_jitter(x)` /
-     `LK_CHOL_JITTER`: x < 0 per kernel (default), 0 off (former behaviour),
+     near-singular region). `LinearAlgebra::set_chol_jitter(x)`: x < 0 per kernel (default), 0 off (former behaviour),
      x > 0 that value for every kernel.
    - Kriging: the objective (optimization, `logLikelihoodFun`, LOO, LMP, Vecchia,
      Nystrom) uses that jitter; the committed model (`predict`, `simulate`,
@@ -454,10 +453,9 @@ build deadlocks in forked workers). With `mclapply`, give each worker one thread
 
 ## 9. Environment variables
 
-The `LK_*` variables of the library, with their setters, defaults and the
-precedence rule (read once at load, a setter call wins), are in one table:
-[docs/Settings.md](../Settings.md). This section adds the variables of the
-runtimes (OpenMP, BLAS) and of the benchmarks.
+The library reads no `LK_*` variable since 2.0 (#523): its settings are set by
+their setters ([docs/Settings.md](../Settings.md)). This section lists the
+variables of the runtimes (OpenMP, BLAS) and of the benchmarks.
 
 | Variable | Read by | Effect |
 |---|---|---|

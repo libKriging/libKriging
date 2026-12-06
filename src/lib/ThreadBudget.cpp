@@ -3,7 +3,6 @@
 #include "libKriging/Parallel.hpp"
 
 #include "BlasThreads.hpp"
-#include "EnvSettings.hpp"
 #include "OmpLoops.hpp"
 
 #include <algorithm>
@@ -288,11 +287,9 @@ void apply_locked(BlasCountState& s) {
 }  // namespace
 
 namespace {
-// OpenMP threshold in effect: kOmpMinRows (build), LK_OMP_MIN_ROWS (environment,
-// read at load), Parallel::set_omp_min_rows. Relaxed: a performance setting,
+// OpenMP threshold in effect: kOmpMinRows (build), Parallel::set_omp_min_rows. Relaxed: a performance setting,
 // configuration-before-use as the other settings.
-std::atomic<unsigned long long> g_omp_min_rows{
-    static_cast<unsigned long long>(env_int("LK_OMP_MIN_ROWS", static_cast<int>(kOmpMinRows), 0))};
+std::atomic<unsigned long long> g_omp_min_rows{kOmpMinRows};
 }  // namespace
 
 unsigned long long omp_min_rows() {

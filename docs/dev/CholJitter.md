@@ -22,7 +22,7 @@ continuous (`fit_repro_study.cpp`, table in parallel.md 8.6).
 near-singular region). J is added to the diagonal of the **correlation** matrix (R + J I, diagonal
 1 + J; `LinearAlgebra::cholCov`), sigma2 being profiled apart: in covariance units the jitter is
 sigma2 J, a relative nugget (noise-to-signal ratio J, alpha = 1 / (1 + J)), invariant to the scale
-of y and to `normalize`. "Diagonal 1 + J" below means that matrix. `set_chol_jitter(x)` / `LK_CHOL_JITTER` ([docs/Settings.md](../Settings.md)): x < 0 per kernel (default), 0 off,
+of y and to `normalize`. "Diagonal 1 + J" below means that matrix. `set_chol_jitter(x)` ([docs/Settings.md](../Settings.md)): x < 0 per kernel (default), 0 off,
 x > 0 that value. Noise-free fits only (nugget and noise models keep their own diagonal).
 
 gauss, 240 data sets (Branin 50, sin n 50–500 d 2–8, Hartmann6 60 / 300), with the starting points
@@ -740,7 +740,7 @@ candidates rejected: [One rule for every class](#one-rule-for-every-class-465) b
 
 | name | value | where it is set | nature |
 |---|---|---|---|
-| search jitter `J` | `kernel_chol_jitter(kernel)`: gauss 1e-9, matern5_2 1e-10, others 0; `set_chol_jitter(x)` / `LK_CHOL_JITTER`. WarpKriging / MLPKriging: at least `N` (below) | `Kriging::m_chol_jitter`, `WarpKriging::m_chol_jitter`, saved in the JSON | fixed, the same at every theta |
+| search jitter `J` | `kernel_chol_jitter(kernel)`: gauss 1e-9, matern5_2 1e-10, others 0; `set_chol_jitter(x)`. WarpKriging / MLPKriging: at least `N` (below) | `Kriging::m_chol_jitter`, `WarpKriging::m_chol_jitter`, saved in the JSON | fixed, the same at every theta |
 | `num_nugget` `N` | 1e-10 (`set_num_nugget`) | `LinearAlgebra::num_nugget` | fixed constant |
 | retry | `N`·10^k, k = 0..10, added by `safe_chol_lower` when the Cholesky fails or rcond < 1e-18; the rcond test is skipped when the diagonal bounds rcond (search jitter, nugget, noise) and on the noise-free committed model, checked by its interpolation residual instead (#496) | `LinearAlgebra::safe_chol_lower_retry`, `KrigingImpl::populate_committed` | stepwise: depends on whether a Cholesky fails, so on rounding (the discontinuity the search jitter removes) |
 

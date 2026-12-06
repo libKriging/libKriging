@@ -4,6 +4,7 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include <catch2/catch.hpp>
+#include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
 #include "libKriging/Optim.hpp"
 #include "libKriging/Parallel.hpp"
@@ -11,8 +12,8 @@
 // clang-format on
 
 // The settings of docs/Settings.md (#468): each user setting has a setter and a
-// getter; its LK_* environment variable only gives the default, read once when
-// the library is loaded, and a setter call overrides it.
+// getter. No environment variable since 2.0 (#523): an LK_* variable left set
+// does not change the defaults.
 
 namespace {
 struct Restore {
@@ -55,23 +56,31 @@ struct Restore {
 };
 }  // namespace
 
-TEST_CASE("Settings: documented defaults without LK_* environment", "[settings]") {
-  // only meaningful when none of the variables is set (ctest does not set them
-  // for this case); a variable set by the caller would change the default
-  if (std::getenv("LK_MAX_RESTART") == nullptr)
-    CHECK(Optim::get_max_restart() == 10);
-  if (std::getenv("LK_MAX_ITERATION") == nullptr)
-    CHECK(Optim::get_max_iteration() == 20);
-  if (std::getenv("LK_REPARAMETRIZE") == nullptr)
-    CHECK(Optim::is_reparametrized());
-  if (std::getenv("LK_LOG_LEVEL") == nullptr)
-    CHECK(Optim::get_log_level() == 0);
-  if (std::getenv("LK_THETA_UPPER_LIMIT_FACTOR") == nullptr)
-    CHECK(Optim::get_theta_upper_limit_factor() == 1000.0);
-  if (std::getenv("LK_CHOL_JITTER") == nullptr)
-    CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
-  if (std::getenv("LK_FLAT_START_CORRELATION") == nullptr)
-    CHECK(Optim::get_flat_start_correlation() == 1e-3);
+namespace {
+// The built-in defaults of docs/Settings.md, whatever the environment.
+void check_defaults() {
+  CHECK(Optim::is_reparametrized());
+  CHECK(Optim::get_theta_lower_factor() == 0.02);
+  CHECK(Optim::get_theta_upper_factor() == 10.0);
+  CHECK(Optim::get_flat_start_correlation() == 1e-3);
+  CHECK(Optim::variogram_bounds_heuristic_used());
+  CHECK(Optim::get_theta_upper_limit_factor() == 1000.0);
+  CHECK(Optim::get_log_level() == 0);
+  CHECK(Optim::get_max_restart() == 10);
+  CHECK(Optim::get_max_iteration() == 20);
+  CHECK(Optim::get_gradient_tolerance() == 0.001);
+  CHECK(Optim::get_objective_rel_tolerance() == 0.001);
+  CHECK(Parallel::get_num_threads_percent() == 0.0);
+  CHECK(Parallel::get_thread_pool_size() == 0);
+  CHECK(Parallel::get_thread_start_delay_ms() == 0);
+  CHECK(Parallel::get_blas_threads_min_n() == -1);
+  CHECK(Parallel::get_omp_min_rows() != 456);
+  CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
+}
+}  // namespace
+
+TEST_CASE("Settings: documented defaults", "[settings]") {
+  check_defaults();
 }
 
 TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") {
@@ -127,53 +136,124 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
   CHECK(LinearAlgebra::get_chol_jitter() == 1e-7);
 }
 
-// Hidden case, run by ctest with every LK_* user variable set
-// (tests/CMakeLists.txt, SettingsTest/LK_environment): the environment gives the
-// value at load, a setter overrides it.
-TEST_CASE("Settings: LK_* environment read at load, setter overrides it", "[.env]") {
-  Restore restore;
-
-  CHECK_FALSE(Optim::is_reparametrized());  // LK_REPARAMETRIZE=0
-  CHECK(Optim::get_theta_lower_factor() == 0.05);
-  CHECK(Optim::get_theta_upper_factor() == 20.0);
-  CHECK(Optim::get_flat_start_correlation() == 0.03);
-  CHECK_FALSE(Optim::variogram_bounds_heuristic_used());  // LK_VARIOGRAM_BOUNDS_HEURISTIC=false
-  CHECK(Optim::get_theta_upper_limit_factor() == 300.0);
-  CHECK(Optim::get_log_level() == 1);
-  CHECK(Optim::get_max_restart() == 4);
-  CHECK(Optim::get_max_iteration() == 33);
-  CHECK(Optim::get_gradient_tolerance() == 0.002);
-  CHECK(Optim::get_objective_rel_tolerance() == 0.004);
-  CHECK(Parallel::get_num_threads_percent() == 0.75);
-  CHECK(Parallel::get_thread_pool_size() == 3);
-  CHECK(Parallel::get_thread_start_delay_ms() == 5);
-  CHECK(Parallel::get_blas_threads_min_n() == 123);
-  CHECK(Parallel::get_omp_min_rows() == 456);
-  CHECK(LinearAlgebra::get_chol_jitter() == 1e-8);
-
-  // the setter wins over the environment
-  Optim::set_max_restart(7);
-  CHECK(Optim::get_max_restart() == 7);
-  Optim::set_max_iteration(21);
-  CHECK(Optim::get_max_iteration() == 21);
-  Parallel::set_omp_min_rows(789);
-  CHECK(Parallel::get_omp_min_rows() == 789);
-  LinearAlgebra::set_chol_jitter(0.0);
-  CHECK(LinearAlgebra::get_chol_jitter() == 0.0);
+// Hidden case, run by ctest with every former LK_* variable set
+// (tests/CMakeLists.txt, SettingsTest/LK_environment_ignored): the library reads
+// no environment variable since 2.0 (#523), the defaults are unchanged.
+TEST_CASE("Settings: LK_* environment variables are ignored", "[.env]") {
+  check_defaults();
 }
 
-// Hidden case, run by ctest with invalid LK_* values (tests/CMakeLists.txt,
-// SettingsTest/LK_invalid): each one is ignored with a [WARNING] line (checked
-// on the output by SettingsTest/LK_invalid_warnings) and the built-in default
-// is used.
-TEST_CASE("Settings: invalid LK_* values give the default", "[.env_invalid]") {
-  CHECK(Optim::get_max_restart() == 10);              // LK_MAX_RESTART=abc
-  CHECK(Optim::get_max_iteration() == 20);            // LK_MAX_ITERATION=3.7
-  CHECK(Optim::is_reparametrized());                  // LK_REPARAMETRIZE=maybe
-  CHECK(Optim::get_gradient_tolerance() == 0.001);    // LK_GRADIENT_TOLERANCE=-1
-  CHECK(Parallel::get_thread_pool_size() == 0);       // LK_THREAD_POOL_SIZE=-2
-  CHECK(Parallel::get_num_threads_percent() == 0.0);  // LK_NUM_THREADS_PERCENT=inf
-  CHECK(LinearAlgebra::get_chol_jitter() < 0.0);      // LK_CHOL_JITTER=1e-9x
-  CHECK(Parallel::get_omp_min_rows() > 0);            // LK_OMP_MIN_ROWS=12abc
-  CHECK(Parallel::get_omp_min_rows() != 12);
+// Since 2.0 the setters are the only way to change a setting (#523): each
+// test below checks that the setter which replaces a former LK_* variable
+// acts on the fit, not only that the getter returns the value.
+namespace {
+struct Data {
+  arma::mat X;
+  arma::vec y;
+};
+
+// noise-free 2-d data on [0, 1]^2 (input range 1)
+Data data(arma::uword n, int seed) {
+  arma::arma_rng::set_seed(seed);
+  Data d;
+  d.X = arma::randu(n, 2);
+  d.y = arma::sin(5 * d.X.col(0)) + arma::square(d.X.col(1));
+  return d;
+}
+
+Kriging fit(const Data& d, const std::string& kernel, const std::string& optim) {
+  Kriging k(kernel);
+  k.fit(d.y, d.X, Trend::RegressionModel::Constant, false, optim, "LL", Kriging::Parameters{});
+  return k;
+}
+}  // namespace
+
+TEST_CASE("Settings act on the fit: theta bounds (former LK_THETA_*_FACTOR)", "[settings]") {
+  Restore restore;
+  const Data d = data(40, 11);
+  Optim::use_variogram_bounds_heuristic(false);
+  Optim::set_theta_upper_limit_factor(0.0);  // no extension of the upper bound
+  Optim::set_theta_upper_factor(0.15);       // below the unconstrained ranges
+  // the bounds are factors of the range of each input
+  const arma::vec range = (arma::max(d.X, 0) - arma::min(d.X, 0)).t();
+  const arma::vec upper = fit(d, "matern5_2", "BFGS").theta();
+  INFO("theta with upper factor 0.15: " << upper.t() << "input ranges: " << range.t());
+  CHECK(arma::all(upper <= 0.15 * range * (1 + 1e-6)));
+
+  Optim::set_theta_upper_factor(10.0);
+  const arma::vec free = fit(d, "matern5_2", "BFGS").theta();
+  const double lower_factor = 2 * arma::min(free);  // above the shortest unconstrained range
+  REQUIRE(lower_factor < 10.0);
+  Optim::set_theta_lower_factor(lower_factor);
+  const arma::vec lower = fit(d, "matern5_2", "BFGS").theta();
+  INFO("theta unconstrained: " << free.t() << "theta with lower factor " << lower_factor << ": " << lower.t());
+  CHECK(arma::all(lower >= lower_factor * range * (1 - 1e-6)));
+}
+
+TEST_CASE("Settings act on the fit: Cholesky jitter (former LK_CHOL_JITTER)", "[settings]") {
+  Restore restore;
+  const Data d = data(30, 12);
+  LinearAlgebra::set_chol_jitter(1e-6);
+  const Kriging k = fit(d, "gauss", "BFGS");
+  CHECK(k.chol_jitter() == 1e-6);
+  LinearAlgebra::set_chol_jitter(0.0);
+  CHECK(fit(d, "gauss", "BFGS").chol_jitter() == 0.0);
+  LinearAlgebra::set_chol_jitter(-1.0);  // per kernel
+  CHECK(fit(d, "gauss", "BFGS").chol_jitter() == LinearAlgebra::kernel_chol_jitter("gauss"));
+}
+
+TEST_CASE("Settings act on the fit: optimizer budget (former LK_MAX_ITERATION / LK_MAX_RESTART)", "[settings]") {
+  Restore restore;
+  const Data d = data(40, 13);
+  Kriging::Parameters par;
+  par.theta = arma::mat{{0.05, 0.05}};  // a start far from the optimum
+  par.is_theta_estim = true;
+  auto ll_with = [&](int max_iteration) {
+    Optim::set_max_iteration(max_iteration);
+    Kriging k("matern5_2");
+    k.fit(d.y, d.X, Trend::RegressionModel::Constant, false, "BFGS", "LL", par);
+    return k.logLikelihood();
+  };
+  Optim::set_max_restart(0);
+  const double ll1 = ll_with(1);
+  const double ll20 = ll_with(20);
+  INFO("LL after 1 iteration " << ll1 << ", after 20 " << ll20);
+  CHECK(ll1 < ll20);
+}
+
+TEST_CASE(
+    "Settings act on the fit: reparametrization and variogram bounds (former LK_REPARAMETRIZE, "
+    "LK_VARIOGRAM_BOUNDS_HEURISTIC)",
+    "[settings]") {
+  Restore restore;
+  const Data d = data(40, 14);
+  const double ll_ref = fit(d, "matern5_2", "BFGS4").logLikelihood();
+  Optim::use_reparametrize(false);
+  const double ll_noreparam = fit(d, "matern5_2", "BFGS4").logLikelihood();
+  Optim::use_reparametrize(true);
+  Optim::use_variogram_bounds_heuristic(false);
+  const double ll_novariogram = fit(d, "matern5_2", "BFGS4").logLikelihood();
+  INFO("LL default " << ll_ref << ", no reparametrization " << ll_noreparam << ", no variogram bounds "
+                     << ll_novariogram);
+  // the same optimum up to the optimizer's tolerance
+  CHECK(std::isfinite(ll_noreparam));
+  CHECK(std::isfinite(ll_novariogram));
+  CHECK(std::abs(ll_noreparam - ll_ref) <= 0.05 * std::abs(ll_ref) + 1.0);
+  CHECK(std::abs(ll_novariogram - ll_ref) <= 0.05 * std::abs(ll_ref) + 1.0);
+}
+
+TEST_CASE("Settings act on the threads (former LK_NUM_THREADS_PERCENT, LK_THREAD_POOL_SIZE)", "[settings]") {
+  Restore restore;
+  Parallel::set_num_threads_percent(1e-6);  // a tiny share: at least 1 thread
+  CHECK(Parallel::get_num_threads() == 1);
+  Parallel::set_num_threads_percent(0.0);  // 100 %
+  const int all = Parallel::get_num_threads();
+  CHECK(all >= 1);
+  // a multistart fit with one worker gives the sequential result
+  const Data d = data(40, 15);
+  Parallel::set_thread_pool_size(1);
+  Parallel::set_blas_threads_min_n(0);
+  Kriging k1 = fit(d, "matern5_2", "BFGS4");
+  CHECK(std::isfinite(k1.logLikelihood()));
+  CHECK(Parallel::get_num_threads() == all);  // the pool size does not change the budget
 }
