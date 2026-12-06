@@ -52,11 +52,11 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
 
 - **`bench/duqling/`: the emulator benchmark of Rumsey et al. (2025)**, arXiv:2512.09060 (R
   package `duqling`, 60 test functions, n = 500 and 1000, NSR 0 and 0.1, 10 replications):
-  rlibkriging `Kriging(noise = "nugget")` with default settings ranks second of 33 on CRPS,
-  behind RobustGaSP's `rgasp`, in all four settings. Scripts, raw results, same-machine timing
-  against `rgasp`, and an analysis of the gap to `rgasp` on noise-free high-dimensional
-  functions (start points on a flat likelihood in d >= 30, theta upper bound, BFGS iteration
-  cap, objective).
+  rlibkriging `Kriging(noise = "nugget")` with default settings ranks first of 33 on CRPS in
+  all four settings, ahead of RobustGaSP's `rgasp`. With 2.0.0-rc2, before #518 and #520 which
+  came out of this benchmark's analysis, it ranked second. Scripts, raw results of both versions,
+  same-machine timing against `rgasp` (rgasp's fit time / libKriging's: about 12 at n = 500,
+  26 at n = 1000, on 4 threads), and an analysis of the gap to `rgasp`.
 
 ## [2.0.0] - unreleased
 

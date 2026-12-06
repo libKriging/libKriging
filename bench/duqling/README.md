@@ -69,40 +69,71 @@ directory each shifts the other's ranks: to rank one variant alone, give
 
 ## Results
 
-`results/` holds the raw `run_sim_study()` output: `libkriging` at
-`n_train` = 500 and 1000 and `libkriging_lmp` at 500, 60 functions × 2 NSR ×
-10 replications each, no fit failure. CRPS mean rank among the 33 methods
-(32 of the paper + libKriging), from `analyze.R`:
+`results/` holds the raw `run_sim_study()` output of libKriging after #518
+and #520 (master, 2026-12-05): `libkriging` at `n_train` = 500 and 1000 and
+`libkriging_lmp` at 500, 60 functions × 2 NSR × 10 replications each, no fit
+failure. `results-rc2/` holds the same runs with 2.0.0-rc2, before these two
+fixes. CRPS mean rank among the 33 methods (32 of the paper + `libkriging`),
+from `analyze.R` on a directory holding only the `libkriging` files of each
+version:
 
-| n_train | NSR | rgasp | libkriging | next |
-|---|---|---|---|---|
-| 500 | 0 | 4.36 | **5.79** (2nd) | hetgp 7.66 |
-| 500 | 0.1 | 4.27 | **5.60** (2nd) | gp 6.99 |
-| 1000 | 0 | 4.23 | **5.38** (2nd) | hetgp 7.78 |
-| 1000 | 0.1 | 3.92 | **5.27** (2nd) | gp 7.15 |
+| n_train | NSR | rgasp | libkriging 2.0.0-rc2 | libkriging (#518, #520) | next |
+|---|---|---|---|---|---|
+| 500 | 0 | 4.63 | 5.79 (2nd) | **4.24** (1st) | hetgp 7.71 |
+| 500 | 0.1 | 4.44 | 5.60 (2nd) | **4.41** (1st) | gp 7.01 |
+| 1000 | 0 | 4.51 | 5.38 (2nd) | **3.86** (1st) | hetgp 7.83 |
+| 1000 | 0.1 | 4.10 | 5.27 (2nd) | **3.83** (1st) | gp 7.19 |
 
-Ranked alone, `libkriging_lmp` is also second to `rgasp` at `n_train = 500`.
+The rgasp column is from the run with the new results. Each method's rank
+moves a little with the other methods' results: with 2.0.0-rc2, rgasp ranked
+4.36, 4.27, 4.23 and 3.92.
+
+Scenario by scenario, libKriging's CRPS is lower than rgasp's in 56 % of the
+2400 scenarios (33 % with 2.0.0-rc2). There are 240 function × `n_train` × NSR
+cells. In 20 of them (34 with 2.0.0-rc2), libKriging's median CRPS is more
+than twice rgasp's. No cell is more than 1.2× worse than with 2.0.0-rc2. The
+largest gains are at NSR = 0:
+
+| function | CRPS ratio to rgasp, 2.0.0-rc2 → now (n = 500 / 1000) |
+|---|---|
+| `linear21_s1` | 223 → 0.16 / 694 → 0.78 |
+| `linear21` | 286 → 4.8 / 137 → 6.4 |
+| `friedman20` | 11.9 → 0.43 / 15.7 → 0.39 |
+| `welch20` | 11.2 → 0.39 / 15.3 → 0.48 |
+| `moon31` | 33.4 → 1.02 / 27.0 → 0.99 |
+
+Ranked alone, `libkriging_lmp` is second to `rgasp` at `n_train = 500`,
+NSR = 0 (4.49 against 4.42), and first at NSR = 0.1 (3.93 against 4.52).
 Paired scenario by scenario, the CRPS ratio LMP/LL has median 1.002 (NSR = 0)
-and 1.000 (NSR = 0.1), within ±5 % on 51 of the 60 functions; LMP is much
-better on `moon31` (0.04) and `onehundred` (0.20), see cause 1 below. LMP fits
-are about 2.3× slower.
+and 1.000 (NSR = 0.1), within ±5 % on 59 of the 60 functions. The exception is
+`onehundred` (1.23, LL better). LMP's former lead on `moon31` and `onehundred`
+came from the plateau (cause 1 below). LMP fits take 1.4× the LL fit time
+(median).
 
 ### Caveats
 
+- The two fixes come from the analysis of this benchmark: they were designed
+  and checked on its `n_train = 500`, replication 1 data sets. The new results
+  are therefore not an independent test of them. The other 9 replications and
+  `n_train = 1000` were not looked at while making the fixes.
 - Times in the `.rds` files are not comparable with the paper's (authors'
-  hardware) nor with each other: the runs used two machines (4 cores, then 20
-  cores with 5 concurrent processes of 4 threads). Same-machine timing against
-  `rgasp`: `timing-rgasp.md` (rgasp/libKriging fit time ≈ 14 at n = 500, 21 at
-  n = 1000, on 4 threads; 5.6 and 8.5 on 1 thread).
+  hardware), nor between the two versions' runs. The 2.0.0-rc2 runs used two
+  machines (4 cores, then 20 cores with 5 concurrent processes of 4 threads).
+  The new runs used 10 concurrent processes of 2 threads on the 20-core
+  machine. Same-machine timing against `rgasp` is in `timing-rgasp.md`: rgasp's
+  fit time over libKriging's is about 12 at n = 500 and 26 at n = 1000 on 4
+  threads (6.2 and 13 on 1 thread). With 2.0.0-rc2 it was 14 and 21, measured
+  in a container. #518 and #520 make the fits they change slower
+  (`onehundred` 6 s → 37 s); those fits are much more accurate.
 - Reproducibility across the two machines: `piston` identical, `ishigami`
   within 0.3 % (RMSE / CRPS).
 - duqling 2.1.0 is assumed to be the version that produced the paper's
   results; the `baseline` check supports it for the data generation, not for
   every metric implementation.
 
-## Gap to rgasp at NSR = 0 in high dimension
+## Gap to rgasp at NSR = 0 (analysis of 2.0.0-rc2)
 
-libKriging trails `rgasp` mostly on noise-free, high-dimensional functions.
+With 2.0.0-rc2, libKriging trailed `rgasp` mostly on noise-free, high-dimensional functions.
 Diagnostics (n = 500, NSR = 0, replication 1, the benchmark's data sets; rgasp
 fits cached in `diagnostics/cache/`, git-ignored):
 
@@ -114,9 +145,12 @@ fits cached in `diagnostics/cache/`, git-ignored):
 - `diagnostics/plateau.R`: the start-point plateau below;
 - `diagnostics/thetaub.R`: theta at the bound (`LK_THETA_UPPER_FACTOR`).
 
-Four distinct causes were found, after looking at the results: a benchmark
-variant changing a setting because of them is a tuned variant, to be reported
-apart; a libKriging fix is a new libKriging version.
+With 2.0.0-rc2, four distinct causes were found after looking at the results.
+The first three are fixed in libKriging: #518 (issue #517) for cause 1, #520
+(issue #519) for cause 2, and cause 3 for the fits concerned. These are new
+library defaults, not settings tuned for the benchmark. The rest of this
+section describes the 2.0.0-rc2 behaviour; "Remaining gap" below gives the
+state after the fixes.
 
 1. **R ≈ I plateau of the multistart** (`onehundred` d = 100, `moon31` 31,
    `Gfunction40` 40). BFGS4's starts are drawn log-uniformly in
@@ -150,13 +184,42 @@ near-singular R the noise-free and the nugget (alpha = 1) log-likelihoods
 differ slightly at the same theta (1335.00 vs 1339.86, `friedman20`, bound
 1000), probably the Cholesky jitter.
 
+### Fixes and remaining gap
+
+- **Cause 1, fixed by #518.** A random start whose mean nearest-neighbour
+  correlation is below 1e-3 is moved along log(theta) towards the upper bound
+  (`Optim::set_flat_start_correlation`).
+- **Causes 2 and 3, fixed by #520 for the fits concerned.** When a BFGS run
+  ends with ranges at their upper bound, their bound is multiplied by 10 and
+  BFGS continues with a new iteration budget, up to 1000 × the input range
+  (`Optim::set_theta_upper_limit_factor`).
+- **Neither fix changes a fit it does not apply to.** The default bound and
+  the default iteration cap are unchanged. A wider bound for every fit was
+  tried and rejected: it changes the draw of the random starts, and 6 to 13
+  fits that never reached the bound got more than 2× worse (#519).
+
+The remaining cells where libKriging's median CRPS is more than 1.5× rgasp's
+are almost all at NSR = 0:
+
+- **Cause 4, the objective.** `oo15` is still 3.4× rgasp's CRPS. `linear21`
+  and `linear21_s10` are 2 to 6×, after up to a 1400× gain.
+- **A new cause: an accuracy floor on very smooth functions.** On `forrester1`,
+  `dms_simple`, `dms_additive`, `lim_polynomial`, `detpep_curve`, `quad4` and
+  `banana` (d ≤ 4), libKriging's FVU is around 1e-11 against 1e-13 for rgasp,
+  and its predictive intervals are about 10× wider (both cover 100 %). Their
+  CRPS ratios did not change with the fixes. A likely cause is a numerical
+  floor of the noise-free regime, from the estimated nugget or the Cholesky
+  jitter. It has not been diagnosed yet.
+
+
 ## Files
 
 | file | content |
 |---|---|
 | `emulator.R` | libKriging fit / predict functions for `run_sim_study()` |
 | `run.R`, `analyze.R` | benchmark run, report |
-| `timing_rgasp.R`, `timing-rgasp.md`, `timing/` | same-machine fit time, rgasp vs libKriging |
-| `results/` | raw results (`run_sim_study()` output, one `.rds` per method, function, `n_train`) |
+| `timing_rgasp.R`, `timing-rgasp.md`, `timing-v2/`, `timing/`, `tools/timing_table.R` | same-machine fit time, rgasp vs libKriging (after #518 / #520, and 2.0.0-rc2) |
+| `results/` | raw results (`run_sim_study()` output, one `.rds` per method, function, `n_train`), after #518 / #520 |
+| `results-rc2/` | the same with 2.0.0-rc2 |
 | `diagnostics/` | data check and gap analysis scripts |
 | `setup.sh`, `tools/tictoc-shim/` | environment |
