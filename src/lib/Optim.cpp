@@ -58,6 +58,19 @@ LIBKRIGING_EXPORT double Optim::get_theta_upper_factor() {
   return Optim::theta_upper_factor;
 };
 
+double Optim::flat_start_correlation = env_double("LK_FLAT_START_CORRELATION", 1e-3, 0.0);
+
+LIBKRIGING_EXPORT void Optim::set_flat_start_correlation(double _flat_start_correlation) {
+  if (!(_flat_start_correlation >= 0.0 && _flat_start_correlation < 1.0))
+    throw std::invalid_argument("Optim::set_flat_start_correlation: expected a value in [0, 1), got "
+                                + std::to_string(_flat_start_correlation));
+  Optim::flat_start_correlation = _flat_start_correlation;
+};
+
+LIBKRIGING_EXPORT double Optim::get_flat_start_correlation() {
+  return Optim::flat_start_correlation;
+};
+
 bool Optim::variogram_bounds_heuristic = env_bool("LK_VARIOGRAM_BOUNDS_HEURISTIC", true);
 
 LIBKRIGING_EXPORT void Optim::use_variogram_bounds_heuristic(bool _variogram_bounds_heuristic) {
@@ -66,6 +79,19 @@ LIBKRIGING_EXPORT void Optim::use_variogram_bounds_heuristic(bool _variogram_bou
 
 LIBKRIGING_EXPORT bool Optim::variogram_bounds_heuristic_used() {
   return Optim::variogram_bounds_heuristic;
+};
+
+double Optim::theta_upper_limit_factor = env_double("LK_THETA_UPPER_LIMIT_FACTOR", 1000.0, 0.0);
+
+LIBKRIGING_EXPORT void Optim::set_theta_upper_limit_factor(double _theta_upper_limit_factor) {
+  if (!(_theta_upper_limit_factor >= 0.0 && std::isfinite(_theta_upper_limit_factor)))
+    throw std::invalid_argument("Optim::set_theta_upper_limit_factor: expected a finite value >= 0, got "
+                                + std::to_string(_theta_upper_limit_factor));
+  Optim::theta_upper_limit_factor = _theta_upper_limit_factor;
+};
+
+LIBKRIGING_EXPORT double Optim::get_theta_upper_limit_factor() {
+  return Optim::theta_upper_limit_factor;
 };
 
 int Optim::log_level = env_int("LK_LOG_LEVEL", 0, 0);

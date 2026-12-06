@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 // clang-format on
 
 #include "libKriging/utils/lk_armadillo.hpp"
@@ -186,6 +187,72 @@ mkl_set_num_threads_t get_mkl_set_num_threads() {
 }
 }  // namespace
 #endif
+
+namespace {
+// Flat starting points of the multistart (#517). With the product kernels, a
+// start with a short range in a few dimensions has every off-diagonal
+// correlation ~ 0: R ~ I, the objective is flat (the same value for any
+// theta), its gradient ~ 0, and the optimizer stops where it started. This
+// is the rule, not the exception, for log-uniform random starts in d >= 30.
+
+// Mean, over (at most 200 evenly spaced) points, of the correlation with
+// their nearest other point: max_j C(x_i - x_j; theta), coinciding points
+// excluded. Deterministic (no draw from the random engine).
+double mean_nearest_correlation(const arma::mat& X,
+                                const arma::vec& theta,
+                                const std::function<double(const arma::vec&, const arma::vec&)>& cov) {
+  const arma::uword n = X.n_rows;
+  if (n < 2)
+    return 1.0;
+  const arma::uword m = std::min<arma::uword>(n, 200);
+  double sum = 0.0;
+  arma::vec dx(X.n_cols);
+  for (arma::uword a = 0; a < m; ++a) {
+    const arma::uword i = (a * n) / m;
+    double best = 0.0;
+    for (arma::uword j = 0; j < n; ++j) {
+      if (j == i)
+        continue;
+      for (arma::uword k = 0; k < X.n_cols; ++k)
+        dx.at(k) = X.at(i, k) - X.at(j, k);
+      if (dx.is_zero(0.0))
+        continue;
+      best = std::max(best, cov(dx, theta));
+    }
+    sum += best;
+  }
+  return sum / static_cast<double>(m);
+}
+
+// A start whose mean nearest-neighbour correlation is below `threshold` is
+// moved along log(theta) towards `theta_upper` (theta(t) = theta^(1-t)
+// theta_upper^t; the correlations increase with t), to the smallest t whose
+// correlation reaches the threshold (bisection; t = 1 if none does). Returns
+// true if the start was moved.
+bool lift_flat_start(arma::vec& theta,
+                     const arma::vec& theta_upper,
+                     const arma::mat& X,
+                     const std::function<double(const arma::vec&, const arma::vec&)>& cov,
+                     double threshold) {
+  if (threshold <= 0.0 || mean_nearest_correlation(X, theta, cov) >= threshold)
+    return false;
+  const arma::vec log0 = arma::log(theta);
+  const arma::vec log1 = arma::log(arma::max(theta, theta_upper));
+  auto at = [&](double t) -> arma::vec { return arma::exp((1.0 - t) * log0 + t * log1); };
+  double lo = 0.0, hi = 1.0;
+  if (mean_nearest_correlation(X, at(hi), cov) >= threshold) {
+    for (int it = 0; it < 16; ++it) {
+      const double mid = 0.5 * (lo + hi);
+      if (mean_nearest_correlation(X, at(mid), cov) >= threshold)
+        hi = mid;
+      else
+        lo = mid;
+    }
+  }
+  theta = at(hi);
+  return true;
+}
+}  // namespace
 
 namespace libKriging {
 namespace detail {
@@ -1157,17 +1224,53 @@ LIBKRIGING_EXPORT double Kriging::logMargPost() {
   return _logMargPostAt(m_theta, nullptr, nullptr) + lmp_offset();
 }
 
-// alpha reparametrization for Nugget mode:
-//   gamma_alpha = -log(1 + alpha_lower - alpha)   [alpha in [alpha_lower, 1] -> gamma_alpha in [0, inf)]
-//   alpha       = 1 + alpha_lower - exp(-gamma_alpha)
-//   d(alpha)/d(gamma_alpha) = 1 + alpha_lower - alpha
+// alpha reparametrization for Nugget mode (log of the nugget share 1 - alpha):
+//   gamma_alpha = -log(1 - alpha)   [alpha in [alpha_lower, 1] -> gamma_alpha in [-log(1 - alpha_lower), gamma_max]]
+//   alpha       = 1 - exp(-gamma_alpha)
+//   d(alpha)/d(gamma_alpha) = 1 - alpha
+// A noise-free function fitted with an estimated nugget has its optimum at the
+// smallest nugget share R allows (rgasp, which optimizes log(nugget), gets to
+// ~1e-14); the former map -log(1 + alpha_lower - alpha) was linear in alpha
+// below 1 - alpha ~ alpha_lower and the fit stopped on alpha = 1 with short
+// ranges (bench/duqling: oo15, smooth functions in d <= 4).
+// The optimizer's upper bound is gamma_max(n) = -log(nugget_share_floor(n)):
+// below a share of ~1e-18 sqrt(n) n, safe_chol_lower's rcond test fails and
+// adds its 1e-10 numerical nugget (the LL drops by hundreds of units, a cliff
+// whose position depends on the rounding), and the Cholesky of
+// alpha C + (1 - alpha) I loses its accuracy at a share of ~n eps. The floor
+// 3 n eps (3.3e-13 at n = 500) keeps the fits clear of both: 20 to 70 times
+// the cliff for n = 100..1000 (bench/duqling, n = 500: FVU 1.5 to 4x that of
+// a fit on the cliff edge, 5 to 50x below the former fits).
+// nugget_share_min only keeps log() finite (alpha = 1 in nugget_reparam_to).
 static constexpr double nugget_alpha_lower = 1e-3;
+static constexpr double nugget_share_min = 1e-15;
+static constexpr double nugget_share_floor_factor = 3.0;
+
+static double nugget_gamma_max(arma::uword n) {
+  const double floor
+      = std::max(nugget_share_min, nugget_share_floor_factor * static_cast<double>(n) * arma::datum::eps);
+  return -std::log(floor);
+}
+
+static double nugget_share(double alpha) {
+  return std::max(1.0 - alpha, nugget_share_min);
+}
+
+// Starting alpha of a nugget fit: nugget share >= nugget_start_share_min. The
+// log-likelihood is flat in log(1 - alpha) at a small share unless R is near
+// singular (d LL / d gamma_alpha = (1 - alpha) d LL / d alpha): BFGS started at
+// alpha = 1 (a given nugget = 0, a noise-free committed model) would stay there.
+static constexpr double nugget_start_share_min = 1e-3;
+
+static double nugget_start_alpha(double alpha) {
+  return Optim::reparametrize ? std::min(alpha, 1.0 - nugget_start_share_min) : alpha;
+}
 
 static arma::vec nugget_reparam_to(const arma::vec& _theta_alpha) {
   const arma::uword d = _theta_alpha.n_elem - 1;
   arma::vec gamma(_theta_alpha.n_elem);
   gamma.head(d) = Optim::reparam_to(_theta_alpha.head(d));
-  gamma.at(d) = -std::log(1.0 + nugget_alpha_lower - _theta_alpha.at(d));
+  gamma.at(d) = -std::log(nugget_share(_theta_alpha.at(d)));
   return gamma;
 }
 
@@ -1175,7 +1278,7 @@ static arma::vec nugget_reparam_from(const arma::vec& _gamma) {
   const arma::uword d = _gamma.n_elem - 1;
   arma::vec theta_alpha(_gamma.n_elem);
   theta_alpha.head(d) = Optim::reparam_from(_gamma.head(d));
-  theta_alpha.at(d) = 1.0 + nugget_alpha_lower - std::exp(-_gamma.at(d));
+  theta_alpha.at(d) = 1.0 - std::exp(-_gamma.at(d));
   return theta_alpha;
 }
 
@@ -1183,7 +1286,7 @@ static arma::vec nugget_reparam_from_deriv(const arma::vec& _theta_alpha, const 
   const arma::uword d = _theta_alpha.n_elem - 1;
   arma::vec D(_theta_alpha.n_elem);
   D.head(d) = Optim::reparam_from_deriv(_theta_alpha.head(d), _grad.head(d));
-  D.at(d) = _grad.at(d) * (1.0 + nugget_alpha_lower - _theta_alpha.at(d));
+  D.at(d) = _grad.at(d) * nugget_share(_theta_alpha.at(d));
   return D;
 }
 
@@ -2587,11 +2690,14 @@ void Kriging::update_nystrom(const arma::vec& y_u, const arma::mat& X_u, bool re
     }
 
     arma::vec gamma_start = gamma;
+    if (m_noise_model == NoiseModel::Nugget)
+      gamma_start.at(d) = nugget_start_alpha(gamma_start.at(d));
     if (Optim::reparametrize) {
       if (m_noise_model == NoiseModel::Nugget) {
         gamma_start = nugget_reparam_to(gamma_start);
         gamma_lower = nugget_reparam_to(gamma_lower);
         gamma_upper = nugget_reparam_to(gamma_upper);
+        gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
       } else {
         gamma_start = Optim::reparam_to(gamma_start);
         gamma_lower = Optim::reparam_to(gamma_lower);
@@ -2669,7 +2775,7 @@ void Kriging::update_vecchia_light(const arma::vec& y_u, const arma::mat& X_u, b
     gamma_lower.head(d) = theta_lower;
     gamma_upper.head(d) = theta_upper;
     if (is_nugget) {
-      gamma_start.at(d) = std::min(std::max(m_alpha, nugget_alpha_lower), 1.0);
+      gamma_start.at(d) = nugget_start_alpha(std::min(std::max(m_alpha, nugget_alpha_lower), 1.0));
       gamma_lower.at(d) = nugget_alpha_lower;
       gamma_upper.at(d) = 1.0;
     }
@@ -2678,6 +2784,7 @@ void Kriging::update_vecchia_light(const arma::vec& y_u, const arma::mat& X_u, b
         gamma_start = nugget_reparam_to(gamma_start);
         gamma_lower = nugget_reparam_to(gamma_lower);
         gamma_upper = nugget_reparam_to(gamma_upper);
+        gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
       } else {
         gamma_start = Optim::reparam_to(gamma_start);
         gamma_lower = Optim::reparam_to(gamma_lower);
@@ -4024,6 +4131,21 @@ void Kriging::fit_impl(const arma::vec& y,
         else
           theta0_rand.col(j) = lo + theta0_rand.col(j) * (up - lo);
       }
+      // Flat starts (#517): move a random start on the R ~ I plateau towards
+      // the upper bound, where the objective has a gradient. Exact fits only
+      // (Vecchia / Nystrom work on large n without the O(n^2) quantities);
+      // given starting points are kept as they are.
+      if (build_dX && Optim::flat_start_correlation > 0.0 && arma::all(theta_lower > 0.0)) {
+        for (arma::uword r = 0; r < theta0_rand.n_rows; ++r) {
+          arma::vec th = theta0_rand.row(r).t();
+          if (lift_flat_start(th, theta_upper, m_X, _Cov, Optim::flat_start_correlation)) {
+            if (Optim::log_level >= Optim::log_info)
+              arma::cout << "Flat start " << (r + 1) << " (mean nearest-neighbour correlation < "
+                         << Optim::flat_start_correlation << ") moved towards the upper bound" << arma::endl;
+            theta0_rand.row(r) = th.t();
+          }
+        }
+      }
 
       // Nystrom warm start: with no given theta, every multistart worker
       // otherwise begins from a fully random point in theta_bounds, so how
@@ -4094,6 +4216,8 @@ void Kriging::fit_impl(const arma::vec& y,
           if (!theta0_nugget_seed.is_empty())
             extra0.at(0) = 0.99;  // small nugget share for the noise-free-fit seed
         }
+        for (double& a : extra0)
+          a = nugget_start_alpha(a);
       } else if (m_noise_model == NoiseModel::Heterogeneous) {
         // sigma2 bounds from variogram (on a subsample without the O(n^2)
         // m_dX, i.e. for method "vecchia")
@@ -4133,6 +4257,7 @@ void Kriging::fit_impl(const arma::vec& y,
           if (m_noise_model == NoiseModel::Nugget) {
             gamma_lower = nugget_reparam_to(gamma_lower);
             gamma_upper = nugget_reparam_to(gamma_upper);
+            gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
           } else {
             gamma_lower = Optim::reparam_to(gamma_lower);
             gamma_upper = Optim::reparam_to(gamma_upper);
@@ -4325,6 +4450,51 @@ void Kriging::fit_impl(const arma::vec& y,
 
             gamma_lower_local = arma::min(gamma_tmp, gamma_lower_local);
             gamma_upper_local = arma::max(gamma_tmp, gamma_upper_local);
+          }
+
+          // Ranges at their upper bound (#519): inactive or linear inputs,
+          // the objective still improves with the range. Their bound is
+          // multiplied by 10 (up to theta_upper_limit_factor / theta_upper_factor
+          // times theta_upper) and BFGS continues from the best point, with a
+          // new iteration budget; a run with no range at the bound is unchanged.
+          if (build_dX && Optim::theta_upper_limit_factor > Optim::theta_upper_factor
+              && Optim::theta_upper_factor > 0.0) {
+            const arma::vec theta_limit = theta_upper * (Optim::theta_upper_limit_factor / Optim::theta_upper_factor);
+            arma::vec theta_up = theta_upper;
+            double best_f = restarts.best();
+            while (true) {
+              const arma::vec theta_best
+                  = (m_noise_model != NoiseModel::None && Optim::reparametrize)
+                        ? (m_noise_model == NoiseModel::Nugget ? nugget_reparam_from(best_gamma).head(d)
+                                                               : Optim::reparam_from(best_gamma).head(d))
+                        : (Optim::reparametrize ? Optim::reparam_from(best_gamma) : best_gamma.head(d));
+              const arma::uvec at_upper = arma::find((theta_best >= theta_up * (1.0 - 1e-6))
+                                                     % (theta_upper > theta_lower) % (theta_up < theta_limit));
+              if (at_upper.is_empty())
+                break;
+              theta_up(at_upper) = arma::min(10.0 * theta_up(at_upper), theta_limit(at_upper));
+              gamma_upper_local.head(d)
+                  = arma::max(gamma_upper_local.head(d), Optim::reparametrize ? Optim::reparam_to(theta_up) : theta_up);
+              gamma_tmp = best_gamma;
+              auto opt_result = optimizer.minimize(
+                  [&m, &fit_ofn](const arma::vec& vals_inp, arma::vec& grad_out) -> double {
+                    return fit_ofn(vals_inp, &grad_out, &m);
+                  },
+                  gamma_tmp,
+                  gamma_lower_local.memptr(),
+                  gamma_upper_local.memptr(),
+                  bounds_type.memptr());
+              if (Optim::log_level > Optim::log_info) {
+                std::lock_guard<std::mutex> log_lock(log_mutex);
+                arma::cout << "  Start " << (start_idx + 1) << ", " << at_upper.n_elem
+                           << " range(s) at the upper bound, extended: f_opt=" << opt_result.f_opt
+                           << ", num_iters=" << opt_result.num_iters << ", task=" << opt_result.task << arma::endl;
+              }
+              if (!(opt_result.f_opt < best_f))
+                break;
+              best_f = opt_result.f_opt;
+              best_gamma = gamma_tmp;
+            }
           }
 
           // Final evaluation to update model
@@ -4901,6 +5071,7 @@ LIBKRIGING_EXPORT void Kriging::update(const arma::vec& y_u, const arma::mat& X_
         gamma_start = nugget_reparam_to(gamma_start);
         gamma_lower = nugget_reparam_to(gamma_lower);
         gamma_upper = nugget_reparam_to(gamma_upper);
+        gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
       } else if (m_noise_model == NoiseModel::Heterogeneous) {
         gamma_start = Optim::reparam_to(gamma_start);
         gamma_lower = Optim::reparam_to(gamma_lower);

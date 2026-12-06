@@ -64,6 +64,24 @@ void optim_set_theta_upper_factor(double theta_upper_factor) {
 //' @rdname optim_settings
 //' @export
 // [[Rcpp::export]]
+double optim_get_flat_start_correlation() {
+  Optim* la = new Optim();
+  Rcpp::XPtr<Optim> impl_ptr(la);
+  return impl_ptr->get_flat_start_correlation();
+}
+
+//' @rdname optim_settings
+//' @export
+// [[Rcpp::export]]
+void optim_set_flat_start_correlation(double flat_start_correlation) {
+  Optim* la = new Optim();
+  Rcpp::XPtr<Optim> impl_ptr(la);
+  impl_ptr->set_flat_start_correlation(flat_start_correlation);
+}
+
+//' @rdname optim_settings
+//' @export
+// [[Rcpp::export]]
 bool optim_variogram_bounds_heuristic_used() {
   Optim* la = new Optim();
   Rcpp::XPtr<Optim> impl_ptr(la);
@@ -77,6 +95,24 @@ void optim_use_variogram_bounds_heuristic(bool variogram_bounds_heuristic) {
   Optim* la = new Optim();
   Rcpp::XPtr<Optim> impl_ptr(la);
   impl_ptr->use_variogram_bounds_heuristic(variogram_bounds_heuristic);
+}
+
+//' @rdname optim_settings
+//' @export
+// [[Rcpp::export]]
+double optim_get_theta_upper_limit_factor() {
+  Optim* la = new Optim();
+  Rcpp::XPtr<Optim> impl_ptr(la);
+  return impl_ptr->get_theta_upper_limit_factor();
+}
+
+//' @rdname optim_settings
+//' @export
+// [[Rcpp::export]]
+void optim_set_theta_upper_limit_factor(double theta_upper_limit_factor) {
+  Optim* la = new Optim();
+  Rcpp::XPtr<Optim> impl_ptr(la);
+  impl_ptr->set_theta_upper_limit_factor(theta_upper_limit_factor);
 }
 
 //' @rdname optim_settings

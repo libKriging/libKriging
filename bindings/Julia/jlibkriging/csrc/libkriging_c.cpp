@@ -2385,6 +2385,18 @@ double lk_optim_get_theta_upper_factor(void) {
   return Optim::get_theta_upper_factor();
 }
 
+int lk_optim_set_flat_start_correlation(double value) {
+  try {
+    Optim::set_flat_start_correlation(value);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_flat_start_correlation(void) {
+  return Optim::get_flat_start_correlation();
+}
+
 int lk_optim_use_variogram_bounds_heuristic(int use) {
   try {
     Optim::use_variogram_bounds_heuristic(use != 0);
@@ -2395,6 +2407,18 @@ int lk_optim_use_variogram_bounds_heuristic(int use) {
 
 int lk_optim_variogram_bounds_heuristic_used(void) {
   return Optim::variogram_bounds_heuristic_used() ? 1 : 0;
+}
+
+int lk_optim_set_theta_upper_limit_factor(double factor) {
+  try {
+    Optim::set_theta_upper_limit_factor(factor);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_theta_upper_limit_factor(void) {
+  return Optim::get_theta_upper_limit_factor();
 }
 
 int lk_optim_set_log_level(int level) {

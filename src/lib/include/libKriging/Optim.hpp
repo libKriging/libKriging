@@ -47,9 +47,31 @@ class Optim {
   LIBKRIGING_EXPORT static void set_theta_upper_factor(double _theta_upper_factor);
   LIBKRIGING_EXPORT static double get_theta_upper_factor();
 
+  // Flat starting points of the multistart (#517): a random start whose mean
+  // nearest-neighbour correlation is below this value (R ~ I: the objective
+  // is flat there, its gradient ~ 0, and the optimizer does not move) is moved
+  // along log(theta) towards the upper bound until it reaches it. 0: off
+  // (the starts of 2.0.0-rc2 and before). Default 1e-3, env
+  // LK_FLAT_START_CORRELATION. Exact (non Vecchia / Nystrom) Kriging fits.
+  static double flat_start_correlation;
+  LIBKRIGING_EXPORT static void set_flat_start_correlation(double _flat_start_correlation);
+  LIBKRIGING_EXPORT static double get_flat_start_correlation();
+
   static bool variogram_bounds_heuristic;
   LIBKRIGING_EXPORT static void use_variogram_bounds_heuristic(bool _variogram_bounds_heuristic);
   LIBKRIGING_EXPORT static bool variogram_bounds_heuristic_used();
+
+  // Extension of the theta upper bound (#519): when a BFGS run of an exact
+  // Kriging fit ends with ranges at their upper bound (inactive or linear
+  // inputs: the objective keeps improving with the range), their bound is
+  // multiplied by 10 and BFGS continues from that point, until no range is at
+  // its bound or the bound reaches this factor times the one of
+  // theta_upper_factor's. A fit with no range at the bound is unchanged.
+  // A value <= theta_upper_factor: off (the fits of 2.0.0-rc2 and before).
+  // Default 1000, env LK_THETA_UPPER_LIMIT_FACTOR.
+  static double theta_upper_limit_factor;
+  LIBKRIGING_EXPORT static void set_theta_upper_limit_factor(double _theta_upper_limit_factor);
+  LIBKRIGING_EXPORT static double get_theta_upper_limit_factor();
 
   // Log levels
   static constexpr int log_none = 0;
