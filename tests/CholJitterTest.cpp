@@ -19,7 +19,7 @@
  * @brief Fixed Cholesky jitter of noise-free fits (LinearAlgebra::kernel_chol_jitter,
  *        docs/dev/CholJitter.md): the fit no longer depends on the thread
  *        budget, the objective has exactly the jitter on its diagonal, and
- *        set_chol_jitter(0) / LK_CHOL_JITTER=0 give the exact objective back.
+ *        set_chol_jitter(0) gives the exact objective back.
  */
 
 namespace {
@@ -183,18 +183,4 @@ TEST_CASE("WarpKriging: the multistart searches the jittered objective", "[jitte
       CHECK(std::get<0>(wk.logLikelihoodFun(t, false)) <= ll + 1e-6 * std::abs(ll));
     }
   LinearAlgebra::set_chol_jitter(saved);
-}
-
-// Hidden: run by the CholJitterTest/LK_CHOL_JITTER test with LK_CHOL_JITTER=0
-// in its environment (tests/CMakeLists.txt).
-TEST_CASE("fixed Cholesky jitter: LK_CHOL_JITTER is read", "[.env]") {
-  const char* v = std::getenv("LK_CHOL_JITTER");
-  REQUIRE(v != nullptr);
-  CHECK(LinearAlgebra::get_chol_jitter() == std::stod(v));
-  arma::mat X;
-  arma::vec y;
-  sin_data(7, 20, 2, X, y);
-  Kriging m("gauss");
-  m.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL");
-  CHECK(m.chol_jitter() == std::stod(v));
 }

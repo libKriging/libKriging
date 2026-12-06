@@ -28,7 +28,7 @@ Conventions:
 | uses the predicted stdev or simulations of `MLPKriging` / `mlp_joint` | they are calibrated; `calibration_folds = "0"` for the 1.x variance | 4 |
 | compares fitted `theta` / `logLikelihood()` / predictions with stored 1.x numbers | expect differences, see §5–§12 | 5–12 |
 | calls `Optim.set_thread_pool_size` / `set_thread_start_delay_ms` (or R `rlibkriging:::optim_*` for them) | use `Parallel` / `parallel_*` | 13 |
-| sets `LK_*` environment variables | check the warnings at load time | 15 |
+| sets `LK_*` environment variables | they are ignored: call the setters (`Optim`, `Parallel`, `LinearAlgebra`) | 15 |
 | uses `objective = "LLVecchia(m)"` / `"LLNystrom(k)"` | `objective = "LL", method = "vecchia(m)"` / `"nystrom(k)"`, and `method=` in `predict` / `simulate` | 16, 17 |
 | fits `Kriging` with `normalize = true` and reads its parameters | they are in the original scale of `X` / `y` | 18 |
 | indexes Python outputs as `[:, 0]` | outputs are 1-D | 19 |
@@ -222,7 +222,7 @@ linalg_set_chol_jitter(0)
 k <- Kriging(y, X, "gauss", optim = "BFGS")
 linalg_set_chol_jitter(-1)
 ```
-Or `LK_CHOL_JITTER=0` in the environment for a whole run; Julia `set_chol_jitter(0.0)`, Octave /
+Julia `set_chol_jitter(0.0)`, Octave /
 MATLAB `LinearAlgebra.set_chol_jitter(0)`.
 
 ### 6. One jitter rule: `logLikelihood()` is always the fit objective
@@ -301,14 +301,14 @@ No setting brings 1.2.2 back for these; they move the results of the fits concer
   their bound is multiplied by 10 and BFGS continues from there, up to 1000 times the input range.
   It changes the fits that had a range at the bound, with a higher likelihood; the others are
   unchanged. This one has a setting: `Optim::set_theta_upper_limit_factor(0)`
-  (`LK_THETA_UPPER_LIMIT_FACTOR=0`) gives back the former fits.
+  gives back the former fits.
 - **Nystrom** (`method = "nystrom(k)"`): block-Cholesky factorization, stable at the landmark rows
   (#410); the log-likelihood and mean no longer depend on rounding.
 - **Flat random starts moved** (#517): a random start of a `Kriging` multistart (exact fits)
   whose mean nearest-neighbour correlation is below 1e-3 (R ~ I, a flat objective where BFGS
   does not move) is moved along log(theta) towards the upper bound. It changes the fits in high
   dimension (in practice d >= 18), where the former fit was often the constant predictor.
-  This one has a setting: `Optim::set_flat_start_correlation(0)` (`LK_FLAT_START_CORRELATION=0`)
+  This one has a setting: `Optim::set_flat_start_correlation(0)`
   gives back the former starts.
 - **Nugget share on a log scale** (#521): `noise = "nugget"` fits optimize `-log(1 - alpha)`
   (the log of the nugget share nugget / (sigma2 + nugget), bounded below by 3 n eps) instead of
@@ -335,8 +335,8 @@ residual (2.4e-32 ...). With a known heterogeneous noise this case raises an exp
 
 ### 12. Thread budget, multistart in parallel, forked children
 
-**What changed** (#415, T5 #445, T6 #446, #460, #473). One budget (`Parallel::set_num_threads_percent`,
-`LK_NUM_THREADS_PERCENT`; default all physical cores, under the affinity mask and cgroup quotas)
+**What changed** (#415, T5 #445, T6 #446, #460, #473). One budget (`Parallel::set_num_threads_percent`;
+default all physical cores, under the affinity mask and cgroup quotas)
 bounds the multistart pool, the OpenMP loops and the BLAS together. `Kriging` multistart starts
 run in parallel (1.2.2: one after the other, each with ncpu/k threads). Concurrent calls from user
 threads split the budget; Python releases the GIL during `fit` / `predict` / `simulate` /
@@ -404,35 +404,36 @@ were bit-identical with delays 0 to 10 ms; small multistart fits are faster (War
 
 **Results that move**: none (times only). **Back to 1.x**:
 `Parallel.set_thread_start_delay_ms(10)` (Python / Octave), `parallel_set_thread_start_delay_ms(10)`
-(R), `Parallel::set_thread_start_delay_ms(10)` (C++), or `LK_THREAD_START_DELAY_MS=10`.
+(R), `Parallel::set_thread_start_delay_ms(10)` (C++).
 
-### 15. `LK_*` environment variables
+### 15. `LK_*` environment variables removed
 
-**What changed** (#468, #500). The 15 variables read by the library are listed in
-[Settings.md](Settings.md), each with its setter and getter in every binding. They give the
-default only, read once when the library is loaded; a setter call wins. An invalid value is now
-ignored with a line `[WARNING] LK_X="..." ignored (expected ...), default ... used`, where 1.2.2
-ignored it silently or took a prefix (`LK_MAX_ITERATION=3.7` gave 3, `"12abc"` gave 12).
-Booleans accept `1/true/yes/on` and `0/false/no/off` in any case (1.2.2: only `1` / `true` /
-`TRUE` / `True` were true, so `LK_REPARAMETRIZE=yes` turned it off). The variables of the
-long-range restart and two developer diagnostics are ignored (they were never in a release).
+**What changed** (#523, after #468 / #500). The library reads no environment variable: the
+`LK_*` variables of 1.2.2 (`LK_MAX_ITERATION`, `LK_REPARAMETRIZE`, `LK_NUM_THREADS_PERCENT`, ...)
+and of the 2.0 candidates up to 2.0.0-rc2 are ignored, silently. Every setting they gave has a
+setter and a getter, the same in C++ and in every binding ([Settings.md](Settings.md)); call it
+at the start of the program.
 
-**Back to 1.x**: write whole, valid values; read the warnings at load time.
+**Back to 1.x**: none; replace each variable by its setter.
 
 ```sh
-# 1.2.2: LK_MAX_ITERATION=3.7 meant 3; 2.0: warning, default 20
-LK_MAX_ITERATION=3 python3 my_script.py
+# 1.2.2
+LK_MAX_ITERATION=30 python3 my_script.py
 ```
 ```python
-lk.Optim.set_max_iteration(30)   # a setter call overrides the environment
-assert lk.Optim.get_max_iteration() == 30
-lk.Optim.set_max_iteration(20)
+# 2.0
+import pylibkriging as lk
+lk.Optim.set_max_iteration(30)
 ```
 ```r
 optim_set_max_iteration(30)
-stopifnot(optim_get_max_iteration() == 30)
-optim_set_max_iteration(20)
 ```
+```cpp
+Optim::set_max_iteration(30);
+```
+
+The variables of the BLAS and OpenMP runtimes (`OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, ...)
+still apply ([docs/dev/parallel.md](dev/parallel.md)).
 
 ### 16. Removed APIs
 
@@ -723,7 +724,6 @@ same model, with `"BFGS4"` by default.
 
 ---
 
-See also: [CHANGELOG.md](../CHANGELOG.md), [Settings.md](Settings.md) (settings and `LK_*`
-variables), [docs/dev/CholJitter.md](dev/CholJitter.md) (jitter and Cholesky retry),
+See also: [CHANGELOG.md](../CHANGELOG.md), [Settings.md](Settings.md) (settings), [docs/dev/CholJitter.md](dev/CholJitter.md) (jitter and Cholesky retry),
 [docs/dev/parallel.md](dev/parallel.md) (threads), [docs/math/Warping-MLPJoint.md](math/Warping-MLPJoint.md)
 (`MLPKriging` / `mlp_joint`), and the skill [skills/libkriging/SKILL.md](../skills/libkriging/SKILL.md).

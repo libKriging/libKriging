@@ -1,6 +1,5 @@
 """Settings of docs/Settings.md (#468): set / get round trip of every user
-setting, and the precedence rule (LK_* environment read once at import, a
-setter call overrides it)."""
+setting; the former LK_* environment variables are ignored (#523)."""
 
 import os
 import subprocess
@@ -65,25 +64,22 @@ def test_max_restart_fit():
         lk.Optim.set_max_restart(orig)
 
 
-def test_environment_read_at_import_setter_wins():
+def test_lk_environment_ignored():
+    # no environment variable since 2.0 (#523): the defaults, and no warning
     code = (
-        "import os, pylibkriging as lk\n"
-        "assert lk.Optim.get_max_restart() == 4, lk.Optim.get_max_restart()\n"
-        "assert lk.Optim.get_max_iteration() == 33\n"
-        "assert lk.Parallel.get_omp_min_rows() == 456\n"
-        "assert lk.LinearAlgebra.get_chol_jitter() == 1e-8\n"
-        "assert not lk.Optim.is_reparametrized()\n"
-        # changing the environment after import has no effect
-        "os.environ['LK_MAX_RESTART'] = '9'\n"
-        "assert lk.Optim.get_max_restart() == 4\n"
-        # the setter wins
-        "lk.Optim.set_max_restart(1)\n"
-        "assert lk.Optim.get_max_restart() == 1\n"
+        "import pylibkriging as lk\n"
+        "assert lk.Optim.get_max_restart() == 10, lk.Optim.get_max_restart()\n"
+        "assert lk.Optim.get_max_iteration() == 20\n"
+        "assert lk.Parallel.get_thread_pool_size() == 0\n"
+        "assert lk.Parallel.get_omp_min_rows() != 456\n"
+        "assert lk.LinearAlgebra.get_chol_jitter() < 0\n"
+        "assert lk.Optim.is_reparametrized()\n"
     )
-    env = dict(os.environ, LK_MAX_RESTART="4", LK_MAX_ITERATION="33", LK_OMP_MIN_ROWS="456",
-               LK_CHOL_JITTER="1e-8", LK_REPARAMETRIZE="0")
+    env = dict(os.environ, LK_MAX_RESTART="4", LK_MAX_ITERATION="abc", LK_THREAD_POOL_SIZE="3",
+               LK_OMP_MIN_ROWS="456", LK_CHOL_JITTER="1e-8", LK_REPARAMETRIZE="0")
     r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+    assert "WARNING" not in r.stdout + r.stderr, r.stdout + r.stderr
 
 
 def test_thread_settings_moved_to_parallel():
@@ -93,18 +89,3 @@ def test_thread_settings_moved_to_parallel():
                  "set_thread_start_delay_ms", "get_thread_start_delay_ms"):
         assert not hasattr(lk.Optim, name), name
         assert hasattr(lk.Parallel, name), name
-
-
-def test_invalid_environment_value_warns_and_uses_default():
-    code = (
-        "import pylibkriging as lk\n"
-        "assert lk.Optim.get_max_restart() == 10, lk.Optim.get_max_restart()\n"
-        "assert lk.Parallel.get_thread_pool_size() == 0\n"
-        "assert lk.Optim.is_reparametrized()\n"
-    )
-    env = dict(os.environ, LK_MAX_RESTART="abc", LK_THREAD_POOL_SIZE="-2", LK_REPARAMETRIZE="maybe")
-    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
-    out = r.stdout + r.stderr
-    for name in ("LK_MAX_RESTART", "LK_THREAD_POOL_SIZE", "LK_REPARAMETRIZE"):
-        assert "[WARNING] " + name + "=" in out, out

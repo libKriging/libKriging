@@ -301,7 +301,7 @@ See [bindings/Python/README.md](Python/README.md#scikit-learn-compatible-estimat
 
 ## Global settings
 
-Static settings of the library, same names as in C++ (`Optim::`, `Parallel::`, `LinearAlgebra::`). The full list, their defaults and the `LK_*` environment variables that override the defaults: [docs/Settings.md](../docs/Settings.md).
+Static settings of the library, same names as in C++ (`Optim::`, `Parallel::`, `LinearAlgebra::`). The full list and their defaults: [docs/Settings.md](../docs/Settings.md). No environment variable since 2.0: the former `LK_*` variables are ignored.
 
 | Settings | R | Python | Octave/Matlab | Julia |
 |---|---|---|---|---|

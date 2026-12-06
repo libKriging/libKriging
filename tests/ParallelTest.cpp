@@ -65,9 +65,7 @@ TEST_CASE("Parallel: thread settings set / get, invalid values rejected", "[para
 
 TEST_CASE("OpenMP threshold: set at run time, results do not depend on it", "[parallel]") {
   Restore restore;
-  const char* env = std::getenv("LK_OMP_MIN_ROWS");
-  if (env == nullptr || *env == '\0')
-    CHECK(Parallel::get_omp_min_rows() > 0);  // the platform value of the build
+  CHECK(Parallel::get_omp_min_rows() > 0);  // the platform value of the build
   CHECK_THROWS_AS(Parallel::set_omp_min_rows(-1), std::invalid_argument);
 
   arma::arma_rng::set_seed(7);

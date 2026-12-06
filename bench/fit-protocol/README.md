@@ -4,9 +4,10 @@ results and decisions: [docs/dev/rationalization/T7-benchmark-base.md](../../doc
 - `bench-fit-protocol` (built by `bench/CMakeLists.txt`, `bench/bench-fit-protocol.cpp`): fits
   every seeded data set of a grid (kernel x noise x objective x function x n) with each
   optimizer of `--optim`, one CSV row per fit (`--help` for the options and the columns).
-  Settings that are not arguments come from the environment as for any libKriging program
-  (`LK_CHOL_JITTER`, `LK_NUM_THREADS_PERCENT`, ...): their effective
-  values are in the `settings` column.
+  Settings that are not arguments come from `LK_*` environment variables (`LK_CHOL_JITTER`,
+  `LK_NUM_THREADS_PERCENT`, ...), read by this driver and passed to the setters (the library
+  itself reads no environment variable since 2.0, #523): their effective values are in the
+  `settings` column.
 - `--candidates 1` adds, for the noise-free fits, the columns of the jitter-rule study of #465
   (the model rebuilt at the fitted theta with jitter 0 and J: its log-likelihood, a check by
   eigen-decomposition, rcond, test RMSE / NLPD / coverage; `docs/dev/CholJitter.md`, one rule

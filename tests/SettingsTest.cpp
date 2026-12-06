@@ -11,8 +11,8 @@
 // clang-format on
 
 // The settings of docs/Settings.md (#468): each user setting has a setter and a
-// getter; its LK_* environment variable only gives the default, read once when
-// the library is loaded, and a setter call overrides it.
+// getter. No environment variable since 2.0 (#523): an LK_* variable left set
+// does not change the defaults.
 
 namespace {
 struct Restore {
@@ -55,23 +55,31 @@ struct Restore {
 };
 }  // namespace
 
-TEST_CASE("Settings: documented defaults without LK_* environment", "[settings]") {
-  // only meaningful when none of the variables is set (ctest does not set them
-  // for this case); a variable set by the caller would change the default
-  if (std::getenv("LK_MAX_RESTART") == nullptr)
-    CHECK(Optim::get_max_restart() == 10);
-  if (std::getenv("LK_MAX_ITERATION") == nullptr)
-    CHECK(Optim::get_max_iteration() == 20);
-  if (std::getenv("LK_REPARAMETRIZE") == nullptr)
-    CHECK(Optim::is_reparametrized());
-  if (std::getenv("LK_LOG_LEVEL") == nullptr)
-    CHECK(Optim::get_log_level() == 0);
-  if (std::getenv("LK_THETA_UPPER_LIMIT_FACTOR") == nullptr)
-    CHECK(Optim::get_theta_upper_limit_factor() == 1000.0);
-  if (std::getenv("LK_CHOL_JITTER") == nullptr)
-    CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
-  if (std::getenv("LK_FLAT_START_CORRELATION") == nullptr)
-    CHECK(Optim::get_flat_start_correlation() == 1e-3);
+namespace {
+// The built-in defaults of docs/Settings.md, whatever the environment.
+void check_defaults() {
+  CHECK(Optim::is_reparametrized());
+  CHECK(Optim::get_theta_lower_factor() == 0.02);
+  CHECK(Optim::get_theta_upper_factor() == 10.0);
+  CHECK(Optim::get_flat_start_correlation() == 1e-3);
+  CHECK(Optim::variogram_bounds_heuristic_used());
+  CHECK(Optim::get_theta_upper_limit_factor() == 1000.0);
+  CHECK(Optim::get_log_level() == 0);
+  CHECK(Optim::get_max_restart() == 10);
+  CHECK(Optim::get_max_iteration() == 20);
+  CHECK(Optim::get_gradient_tolerance() == 0.001);
+  CHECK(Optim::get_objective_rel_tolerance() == 0.001);
+  CHECK(Parallel::get_num_threads_percent() == 0.0);
+  CHECK(Parallel::get_thread_pool_size() == 0);
+  CHECK(Parallel::get_thread_start_delay_ms() == 0);
+  CHECK(Parallel::get_blas_threads_min_n() == -1);
+  CHECK(Parallel::get_omp_min_rows() != 456);
+  CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
+}
+}  // namespace
+
+TEST_CASE("Settings: documented defaults", "[settings]") {
+  check_defaults();
 }
 
 TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") {
@@ -127,53 +135,9 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
   CHECK(LinearAlgebra::get_chol_jitter() == 1e-7);
 }
 
-// Hidden case, run by ctest with every LK_* user variable set
-// (tests/CMakeLists.txt, SettingsTest/LK_environment): the environment gives the
-// value at load, a setter overrides it.
-TEST_CASE("Settings: LK_* environment read at load, setter overrides it", "[.env]") {
-  Restore restore;
-
-  CHECK_FALSE(Optim::is_reparametrized());  // LK_REPARAMETRIZE=0
-  CHECK(Optim::get_theta_lower_factor() == 0.05);
-  CHECK(Optim::get_theta_upper_factor() == 20.0);
-  CHECK(Optim::get_flat_start_correlation() == 0.03);
-  CHECK_FALSE(Optim::variogram_bounds_heuristic_used());  // LK_VARIOGRAM_BOUNDS_HEURISTIC=false
-  CHECK(Optim::get_theta_upper_limit_factor() == 300.0);
-  CHECK(Optim::get_log_level() == 1);
-  CHECK(Optim::get_max_restart() == 4);
-  CHECK(Optim::get_max_iteration() == 33);
-  CHECK(Optim::get_gradient_tolerance() == 0.002);
-  CHECK(Optim::get_objective_rel_tolerance() == 0.004);
-  CHECK(Parallel::get_num_threads_percent() == 0.75);
-  CHECK(Parallel::get_thread_pool_size() == 3);
-  CHECK(Parallel::get_thread_start_delay_ms() == 5);
-  CHECK(Parallel::get_blas_threads_min_n() == 123);
-  CHECK(Parallel::get_omp_min_rows() == 456);
-  CHECK(LinearAlgebra::get_chol_jitter() == 1e-8);
-
-  // the setter wins over the environment
-  Optim::set_max_restart(7);
-  CHECK(Optim::get_max_restart() == 7);
-  Optim::set_max_iteration(21);
-  CHECK(Optim::get_max_iteration() == 21);
-  Parallel::set_omp_min_rows(789);
-  CHECK(Parallel::get_omp_min_rows() == 789);
-  LinearAlgebra::set_chol_jitter(0.0);
-  CHECK(LinearAlgebra::get_chol_jitter() == 0.0);
-}
-
-// Hidden case, run by ctest with invalid LK_* values (tests/CMakeLists.txt,
-// SettingsTest/LK_invalid): each one is ignored with a [WARNING] line (checked
-// on the output by SettingsTest/LK_invalid_warnings) and the built-in default
-// is used.
-TEST_CASE("Settings: invalid LK_* values give the default", "[.env_invalid]") {
-  CHECK(Optim::get_max_restart() == 10);              // LK_MAX_RESTART=abc
-  CHECK(Optim::get_max_iteration() == 20);            // LK_MAX_ITERATION=3.7
-  CHECK(Optim::is_reparametrized());                  // LK_REPARAMETRIZE=maybe
-  CHECK(Optim::get_gradient_tolerance() == 0.001);    // LK_GRADIENT_TOLERANCE=-1
-  CHECK(Parallel::get_thread_pool_size() == 0);       // LK_THREAD_POOL_SIZE=-2
-  CHECK(Parallel::get_num_threads_percent() == 0.0);  // LK_NUM_THREADS_PERCENT=inf
-  CHECK(LinearAlgebra::get_chol_jitter() < 0.0);      // LK_CHOL_JITTER=1e-9x
-  CHECK(Parallel::get_omp_min_rows() > 0);            // LK_OMP_MIN_ROWS=12abc
-  CHECK(Parallel::get_omp_min_rows() != 12);
+// Hidden case, run by ctest with every former LK_* variable set
+// (tests/CMakeLists.txt, SettingsTest/LK_environment_ignored): the library reads
+// no environment variable since 2.0 (#523), the defaults are unchanged.
+TEST_CASE("Settings: LK_* environment variables are ignored", "[.env]") {
+  check_defaults();
 }

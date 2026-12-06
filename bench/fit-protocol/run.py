@@ -13,7 +13,7 @@ distort the times.
 
 A variant SPEC is a whitespace-separated list of tokens:
     NAME=VALUE      environment variable of the run (LK_CHOL_JITTER=0,
-                    LK_NUM_THREADS_PERCENT=25, ...)
+                    LK_NUM_THREADS_PERCENT=25, ...; read by bench-fit-protocol)
     only=NOISE/OBJ  restrict the variant to these chunks (e.g. only=none/LL,
                     several separated by ';'): settings that act on part of
                     the grid only (e.g. a nugget-only setting)
