@@ -1,8 +1,8 @@
 Package: rlibkriging
 Type: Package
 Title: Kriging Models using the 'libKriging' Library
-Version: 1.99-2
-Date: 2026-12-03
+Version: 1.99-3
+Date: 2026-12-06
 Authors@R: 
     c(person(given = "Yann",
              family = "Richet",
