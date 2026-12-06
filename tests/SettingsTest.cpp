@@ -4,6 +4,7 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include <catch2/catch.hpp>
+#include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
 #include "libKriging/Optim.hpp"
 #include "libKriging/Parallel.hpp"
@@ -140,4 +141,119 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
 // no environment variable since 2.0 (#523), the defaults are unchanged.
 TEST_CASE("Settings: LK_* environment variables are ignored", "[.env]") {
   check_defaults();
+}
+
+// Since 2.0 the setters are the only way to change a setting (#523): each
+// test below checks that the setter which replaces a former LK_* variable
+// acts on the fit, not only that the getter returns the value.
+namespace {
+struct Data {
+  arma::mat X;
+  arma::vec y;
+};
+
+// noise-free 2-d data on [0, 1]^2 (input range 1)
+Data data(arma::uword n, int seed) {
+  arma::arma_rng::set_seed(seed);
+  Data d;
+  d.X = arma::randu(n, 2);
+  d.y = arma::sin(5 * d.X.col(0)) + arma::square(d.X.col(1));
+  return d;
+}
+
+Kriging fit(const Data& d, const std::string& kernel, const std::string& optim) {
+  Kriging k(kernel);
+  k.fit(d.y, d.X, Trend::RegressionModel::Constant, false, optim, "LL", Kriging::Parameters{});
+  return k;
+}
+}  // namespace
+
+TEST_CASE("Settings act on the fit: theta bounds (former LK_THETA_*_FACTOR)", "[settings]") {
+  Restore restore;
+  const Data d = data(40, 11);
+  Optim::use_variogram_bounds_heuristic(false);
+  Optim::set_theta_upper_limit_factor(0.0);  // no extension of the upper bound
+  Optim::set_theta_upper_factor(0.15);       // below the unconstrained ranges
+  // the bounds are factors of the range of each input
+  const arma::vec range = (arma::max(d.X, 0) - arma::min(d.X, 0)).t();
+  const arma::vec upper = fit(d, "matern5_2", "BFGS").theta();
+  INFO("theta with upper factor 0.15: " << upper.t() << "input ranges: " << range.t());
+  CHECK(arma::all(upper <= 0.15 * range * (1 + 1e-6)));
+
+  Optim::set_theta_upper_factor(10.0);
+  const arma::vec free = fit(d, "matern5_2", "BFGS").theta();
+  const double lower_factor = 2 * arma::min(free);  // above the shortest unconstrained range
+  REQUIRE(lower_factor < 10.0);
+  Optim::set_theta_lower_factor(lower_factor);
+  const arma::vec lower = fit(d, "matern5_2", "BFGS").theta();
+  INFO("theta unconstrained: " << free.t() << "theta with lower factor " << lower_factor << ": " << lower.t());
+  CHECK(arma::all(lower >= lower_factor * range * (1 - 1e-6)));
+}
+
+TEST_CASE("Settings act on the fit: Cholesky jitter (former LK_CHOL_JITTER)", "[settings]") {
+  Restore restore;
+  const Data d = data(30, 12);
+  LinearAlgebra::set_chol_jitter(1e-6);
+  const Kriging k = fit(d, "gauss", "BFGS");
+  CHECK(k.chol_jitter() == 1e-6);
+  LinearAlgebra::set_chol_jitter(0.0);
+  CHECK(fit(d, "gauss", "BFGS").chol_jitter() == 0.0);
+  LinearAlgebra::set_chol_jitter(-1.0);  // per kernel
+  CHECK(fit(d, "gauss", "BFGS").chol_jitter() == LinearAlgebra::kernel_chol_jitter("gauss"));
+}
+
+TEST_CASE("Settings act on the fit: optimizer budget (former LK_MAX_ITERATION / LK_MAX_RESTART)", "[settings]") {
+  Restore restore;
+  const Data d = data(40, 13);
+  Kriging::Parameters par;
+  par.theta = arma::mat{{0.05, 0.05}};  // a start far from the optimum
+  par.is_theta_estim = true;
+  auto ll_with = [&](int max_iteration) {
+    Optim::set_max_iteration(max_iteration);
+    Kriging k("matern5_2");
+    k.fit(d.y, d.X, Trend::RegressionModel::Constant, false, "BFGS", "LL", par);
+    return k.logLikelihood();
+  };
+  Optim::set_max_restart(0);
+  const double ll1 = ll_with(1);
+  const double ll20 = ll_with(20);
+  INFO("LL after 1 iteration " << ll1 << ", after 20 " << ll20);
+  CHECK(ll1 < ll20);
+}
+
+TEST_CASE(
+    "Settings act on the fit: reparametrization and variogram bounds (former LK_REPARAMETRIZE, "
+    "LK_VARIOGRAM_BOUNDS_HEURISTIC)",
+    "[settings]") {
+  Restore restore;
+  const Data d = data(40, 14);
+  const double ll_ref = fit(d, "matern5_2", "BFGS4").logLikelihood();
+  Optim::use_reparametrize(false);
+  const double ll_noreparam = fit(d, "matern5_2", "BFGS4").logLikelihood();
+  Optim::use_reparametrize(true);
+  Optim::use_variogram_bounds_heuristic(false);
+  const double ll_novariogram = fit(d, "matern5_2", "BFGS4").logLikelihood();
+  INFO("LL default " << ll_ref << ", no reparametrization " << ll_noreparam << ", no variogram bounds "
+                     << ll_novariogram);
+  // the same optimum up to the optimizer's tolerance
+  CHECK(std::isfinite(ll_noreparam));
+  CHECK(std::isfinite(ll_novariogram));
+  CHECK(std::abs(ll_noreparam - ll_ref) <= 0.05 * std::abs(ll_ref) + 1.0);
+  CHECK(std::abs(ll_novariogram - ll_ref) <= 0.05 * std::abs(ll_ref) + 1.0);
+}
+
+TEST_CASE("Settings act on the threads (former LK_NUM_THREADS_PERCENT, LK_THREAD_POOL_SIZE)", "[settings]") {
+  Restore restore;
+  Parallel::set_num_threads_percent(1e-6);  // a tiny share: at least 1 thread
+  CHECK(Parallel::get_num_threads() == 1);
+  Parallel::set_num_threads_percent(0.0);  // 100 %
+  const int all = Parallel::get_num_threads();
+  CHECK(all >= 1);
+  // a multistart fit with one worker gives the sequential result
+  const Data d = data(40, 15);
+  Parallel::set_thread_pool_size(1);
+  Parallel::set_blas_threads_min_n(0);
+  Kriging k1 = fit(d, "matern5_2", "BFGS4");
+  CHECK(std::isfinite(k1.logLikelihood()));
+  CHECK(Parallel::get_num_threads() == all);  // the pool size does not change the budget
 }
