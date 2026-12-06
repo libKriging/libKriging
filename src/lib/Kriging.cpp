@@ -1247,8 +1247,8 @@ static constexpr double nugget_share_min = 1e-15;
 static constexpr double nugget_share_floor_factor = 3.0;
 
 static double nugget_gamma_max(arma::uword n) {
-  const double floor = std::max(nugget_share_min,
-                                nugget_share_floor_factor * static_cast<double>(n) * arma::datum::eps);
+  const double floor
+      = std::max(nugget_share_min, nugget_share_floor_factor * static_cast<double>(n) * arma::datum::eps);
   return -std::log(floor);
 }
 
