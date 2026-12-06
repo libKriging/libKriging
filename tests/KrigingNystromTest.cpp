@@ -670,8 +670,10 @@ TEST_CASE("Nystrom noise-model fit is consistent with the exact fit", "[nystrom]
   const double sdy = arma::stddev(y);
 
   SECTION("Nugget") {
-    Kriging k_ex = fit_nugget(y, X, "BFGS", {}, "exact");
-    Kriging k_ny = fit_nugget(y, X, "BFGS", {}, "nystrom(100)");
+    // 4 starts: a single-start Nystrom fit lands on a long-range local optimum
+    // (LL 75.5 vs 88.7) with the nugget share bound of #521
+    Kriging k_ex = fit_nugget(y, X, "BFGS4", {}, "exact");
+    Kriging k_ny = fit_nugget(y, X, "BFGS4", {}, "nystrom(100)");
     auto [m_ex, s_ex, c1, d1, e1] = k_ex.predict(Xt, true, false, false);
     auto [m_ny, s_ny, c2, d2, e2] = k_ny.predict(Xt, true, false, false, "nystrom");
     INFO("exact: theta=" << k_ex.theta().t() << " sigma2=" << k_ex.sigma2() << " nugget=" << k_ex.nugget()
