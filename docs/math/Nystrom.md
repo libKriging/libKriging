@@ -169,7 +169,7 @@ x = R̂⁻¹e, v' = 0 when v is concentrated (envelope theorem), with
 All of it is O(n·k²) per evaluation, and at k = n (full rank) it
 reproduces the exact noise-model log-likelihood and gradient (tested in
 `KrigingNystromTest.cpp`). The optimizer uses the same γ
-reparametrizations and bounds as the exact noise-model fits (α in
+reparametrizations and bounds as the exact noise-model fits (−log(1 − α), α in
 [10⁻³, 1]; σ² bounds from the variogram, computed on an evenly spaced
 subsample of at most 500 points instead of all O(n²) pairs).
 

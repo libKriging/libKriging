@@ -41,6 +41,29 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
   2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
   about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
 
+- **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
+  `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
+  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the LL
+  keeps increasing as the nugget share 1 - alpha decreases, down to where R is near singular, and
+  BFGS stopped on alpha = 1 with short ranges. The optimizer now works on `-log(1 - alpha)`, with
+  the share bounded below by 3 n eps (3.3e-13 at n = 500): below ~1e-18 sqrt(n) n the rcond test
+  of the Cholesky adds its 1e-10 numerical nugget (a drop of hundreds of log-likelihood units
+  whose position depends on the rounding), and the factorization loses its accuracy at ~n eps.
+  Starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
+  LL is flat in the log share at a small share unless R is near singular). With
+  `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
+  benchmark (n = 500, replication 1, with #517 and #519):
+  - noise-free: 12 of 60 fits gain 100 to 735 log-likelihood units and get 2 to 170x more
+    accurate (FVU `dms_simple` 1.1e-10 -> 2.1e-12, `linear21` 3.9e-9 -> 2.3e-11, `oo15`
+    1.8e-4 -> 4.2e-5); none has an FVU more than 1.23x worse. Three fits whose share was 0 lose
+    up to 2.7 log-likelihood units at the bound (FVU +1 to +6 %); the others move at the rounding
+    level. Total fit time 1.04x.
+  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.4 % FVU.
+
+  At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
+  to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
+  (Migration-2.0.md §10).
+
 ### Added
 
 - `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding,
