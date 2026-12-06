@@ -69,50 +69,60 @@ directory each shifts the other's ranks: to rank one variant alone, give
 
 ## Results
 
-`results/` holds the raw `run_sim_study()` output of libKriging after #518
-and #520 (master, 2026-12-05): `libkriging` at `n_train` = 500 and 1000 and
-`libkriging_lmp` at 500, 60 functions × 2 NSR × 10 replications each, no fit
-failure. `results-rc2/` holds the same runs with 2.0.0-rc2, before these two
-fixes. CRPS mean rank among the 33 methods (32 of the paper + `libkriging`),
-from `analyze.R` on a directory holding only the `libkriging` files of each
-version:
+`results/` holds the raw `run_sim_study()` output of libKriging after #518,
+#520 and #522 (master, 2026-12-06): `libkriging` at `n_train` = 500 and 1000
+and `libkriging_lmp` at 500, 60 functions × 2 NSR × 10 replications each, no
+fit failure. `results-rc2/` holds the same runs with 2.0.0-rc2, before these
+fixes; the intermediate run after #518 and #520 only is in the git history of
+this directory. CRPS mean rank among the 33 methods (32 of the paper +
+`libkriging`), from `analyze.R` on a directory holding only the `libkriging`
+files of each version:
 
-| n_train | NSR | rgasp | libkriging 2.0.0-rc2 | libkriging (#518, #520) | next |
-|---|---|---|---|---|---|
-| 500 | 0 | 4.63 | 5.79 (2nd) | **4.24** (1st) | hetgp 7.71 |
-| 500 | 0.1 | 4.44 | 5.60 (2nd) | **4.41** (1st) | gp 7.01 |
-| 1000 | 0 | 4.51 | 5.38 (2nd) | **3.86** (1st) | hetgp 7.83 |
-| 1000 | 0.1 | 4.10 | 5.27 (2nd) | **3.83** (1st) | gp 7.19 |
+| n_train | NSR | rgasp | libkriging 2.0.0-rc2 | libkriging (#518, #520) | libkriging (#518, #520, #522) | next |
+|---|---|---|---|---|---|---|
+| 500 | 0 | 4.67 | 5.79 (2nd) | 4.24 (1st) | **4.11** (1st) | hetgp 7.71 |
+| 500 | 0.1 | 4.45 | 5.60 (2nd) | 4.41 (1st) | **4.35** (1st) | gp 7.01 |
+| 1000 | 0 | 4.59 | 5.38 (2nd) | 3.86 (1st) | **3.68** (1st) | hetgp 7.83 |
+| 1000 | 0.1 | 4.11 | 5.27 (2nd) | 3.83 (1st) | **3.82** (1st) | gp 7.19 |
 
-The rgasp column is from the run with the new results. Each method's rank
+The rgasp column is from the run with the latest results. Each method's rank
 moves a little with the other methods' results: with 2.0.0-rc2, rgasp ranked
 4.36, 4.27, 4.23 and 3.92.
 
-Scenario by scenario, libKriging's CRPS is lower than rgasp's in 56 % of the
-2400 scenarios (33 % with 2.0.0-rc2). There are 240 function × `n_train` × NSR
-cells. In 20 of them (34 with 2.0.0-rc2), libKriging's median CRPS is more
-than twice rgasp's. No cell is more than 1.2× worse than with 2.0.0-rc2. The
-largest gains are at NSR = 0:
+Scenario by scenario, libKriging's CRPS is lower than rgasp's in 59 % of the
+2400 scenarios (63 % at NSR = 0; 56 % after #518 and #520, 33 % with
+2.0.0-rc2). There are 240 function × `n_train` × NSR cells. In 10 of them (20
+after #518 and #520, 34 with 2.0.0-rc2), libKriging's median CRPS is more than
+twice rgasp's. The largest gains are at NSR = 0:
 
 | function | CRPS ratio to rgasp, 2.0.0-rc2 → now (n = 500 / 1000) |
 |---|---|
-| `linear21_s1` | 223 → 0.16 / 694 → 0.78 |
-| `linear21` | 286 → 4.8 / 137 → 6.4 |
-| `friedman20` | 11.9 → 0.43 / 15.7 → 0.39 |
-| `welch20` | 11.2 → 0.39 / 15.3 → 0.48 |
-| `moon31` | 33.4 → 1.02 / 27.0 → 0.99 |
+| `linear21_s1` | 223 → 0.09 / 694 → 0.41 |
+| `linear21` | 286 → 1.01 / 137 → 0.75 |
+| `friedman20` | 11.9 → 0.40 / 15.7 → 0.22 |
+| `welch20` | 11.2 → 0.31 / 15.3 → 0.22 |
+| `moon31` | 33.4 → 1.01 / 27.0 → 0.99 |
+| `oo15` | 4.3 → 1.11 / 6.3 → 1.22 |
 
-Ranked alone, `libkriging_lmp` is second to `rgasp` at `n_train = 500`,
-NSR = 0 (4.49 against 4.42), and first at NSR = 0.1 (3.93 against 4.52).
-Paired scenario by scenario, the CRPS ratio LMP/LL has median 1.002 (NSR = 0)
-and 1.000 (NSR = 0.1), within ±5 % on 59 of the 60 functions. The exception is
-`onehundred` (1.23, LL better). LMP's former lead on `moon31` and `onehundred`
-came from the plateau (cause 1 below). LMP fits take 1.4× the LL fit time
+#522 alone (against the run after #518 and #520) gains up to 8.5× on a cell
+(`linear21`, n = 1000), about 3× on `oo15`, `quad4`, `dms_simple`,
+`detpep_curve`, `lim_polynomial`. Three cells are more than 1.2× worse:
+`forrester1` n = 500 (CRPS ratio to rgasp 1.42 → 2.83), `grlee1` n = 1000
+(1.07 → 1.65), both d = 1 and noise-free (the lower bound on the nugget share,
+"Fixes and remaining gap" below), and `multivalley` n = 1000, NSR = 0.1
+(0.80 → 1.08). The total CPU time of the `libkriging` runs moved by −4 %.
+
+Ranked alone, `libkriging_lmp` is first at `n_train = 500`: 4.29 against
+rgasp's 4.48 at NSR = 0, 3.81 against 4.54 at NSR = 0.1. Paired scenario by
+scenario, the CRPS ratio LMP/LL has median 1.002 (NSR = 0) and 1.000
+(NSR = 0.1), within ±5 % on 59 of the 60 functions. The exception is
+`onehundred` (1.16, LL better). LMP's former lead on `moon31` and `onehundred`
+came from the plateau (cause 1 below). LMP fits take 1.36× the LL fit time
 (median).
 
 ### Caveats
 
-- The two fixes come from the analysis of this benchmark: they were designed
+- The three fixes come from the analysis of this benchmark: they were designed
   and checked on its `n_train = 500`, replication 1 data sets. The new results
   are therefore not an independent test of them. The other 9 replications and
   `n_train = 1000` were not looked at while making the fixes.
@@ -124,7 +134,9 @@ came from the plateau (cause 1 below). LMP fits take 1.4× the LL fit time
   fit time over libKriging's is about 12 at n = 500 and 26 at n = 1000 on 4
   threads (6.2 and 13 on 1 thread). With 2.0.0-rc2 it was 14 and 21, measured
   in a container. #518 and #520 make the fits they change slower
-  (`onehundred` 6 s → 37 s); those fits are much more accurate.
+  (`onehundred` 6 s → 37 s); those fits are much more accurate. That timing
+  was measured after #518 and #520 and not repeated after #522, which moved
+  the total CPU time of the benchmark runs by −4 %.
 - Reproducibility across the two machines: `piston` identical, `ishigami`
   within 0.3 % (RMSE / CRPS).
 - duqling 2.1.0 is assumed to be the version that produced the paper's
@@ -146,11 +158,11 @@ fits cached in `diagnostics/cache/`, git-ignored):
 - `diagnostics/thetaub.R`: theta at the bound (`LK_THETA_UPPER_FACTOR`).
 
 With 2.0.0-rc2, four distinct causes were found after looking at the results.
-The first three are fixed in libKriging: #518 (issue #517) for cause 1, #520
-(issue #519) for cause 2, and cause 3 for the fits concerned. These are new
-library defaults, not settings tuned for the benchmark. The rest of this
-section describes the 2.0.0-rc2 behaviour; "Remaining gap" below gives the
-state after the fixes.
+All four are fixed in libKriging: #518 (issue #517) for cause 1, #520
+(issue #519) for cause 2, and cause 3 for the fits concerned, #522 (issue #521)
+for cause 4. These are new library defaults, not settings tuned for the
+benchmark. The rest of this section describes the 2.0.0-rc2 behaviour; "Fixes
+and remaining gap" below gives the state after the fixes.
 
 1. **R ≈ I plateau of the multistart** (`onehundred` d = 100, `moon31` 31,
    `Gfunction40` 40). BFGS4's starts are drawn log-uniformly in
@@ -172,10 +184,18 @@ state after the fixes.
 3. **BFGS iteration cap** (`optim_set_max_iteration`, default 20): with a wide
    bound, 20 iterations stop short (`friedman20`, bound 1000: log-likelihood
    937 at 20 iterations, 1199 at 100). About 2× the fit time.
-4. **The objective** (`oo15`): the log-likelihood optimum next to rgasp's point
-   (BFGS from rgasp's theta, converged) predicts 6× worse than rgasp's point
-   (FVU 1.8e-4 vs 3.1e-5). rgasp maximizes a marginal posterior (jointly
-   robust prior by default), not the likelihood.
+4. **The nugget share** (`oo15`, and the smooth functions in d ≤ 4): the
+   log-likelihood optimum next to rgasp's point (BFGS from rgasp's theta,
+   converged) predicts 6× worse than rgasp's point (FVU 1.8e-4 vs 3.1e-5).
+   This was first put down to the objective (rgasp maximizes a marginal
+   posterior with the jointly robust prior), but it is not (#521):
+   libKriging's `logMargPostFun` equals rgasp's log posterior at the same
+   (theta, nugget) to 0.00 whenever nugget / sigma2 ≥ 1e-12, and rgasp's
+   optimum is also better for libKriging's own LMP; `objective = "LMP"` only
+   moved `oo15` from 3.5× to 2.4× rgasp's CRPS. rgasp's optimum sits at large
+   ranges (60–137) with nugget / sigma2 ≈ 1e-14, where R is near singular.
+   libKriging optimized the nugget share 1 − alpha on −log(1 + 1e-3 − alpha),
+   linear below 1e-3, and BFGS stopped on alpha = 1 with ranges around 30.
 
 The noise-free fit of `friedman20` being much worse than the nugget fit
 (nugget estimated at 0) is causes 1 and 3 for the single-start noise-free fit
@@ -197,20 +217,24 @@ differ slightly at the same theta (1335.00 vs 1339.86, `friedman20`, bound
   the default iteration cap are unchanged. A wider bound for every fit was
   tried and rejected: it changes the draw of the random starts, and 6 to 13
   fits that never reached the bound got more than 2× worse (#519).
+- **Cause 4, fixed by #522.** The nugget share is optimized on
+  −log(1 − alpha), bounded below by 3 n eps (3.3e-13 at n = 500). The bound
+  stays clear of the rcond test of the Cholesky: below a share of about
+  1e-18 √n n it adds a 1e-10 numerical nugget, and the log-likelihood drops by
+  hundreds of units at a point that depends on the rounding. Starting points
+  keep a share of at least 1e-3.
 
 The remaining cells where libKriging's median CRPS is more than 1.5× rgasp's
-are almost all at NSR = 0:
-
-- **Cause 4, the objective.** `oo15` is still 3.4× rgasp's CRPS. `linear21`
-  and `linear21_s10` are 2 to 6×, after up to a 1400× gain.
-- **A new cause: an accuracy floor on very smooth functions.** On `forrester1`,
-  `dms_simple`, `dms_additive`, `lim_polynomial`, `detpep_curve`, `quad4` and
-  `banana` (d ≤ 4), libKriging's FVU is around 1e-11 against 1e-13 for rgasp,
-  and its predictive intervals are about 10× wider (both cover 100 %). Their
-  CRPS ratios did not change with the fixes. A likely cause is a numerical
-  floor of the noise-free regime, from the estimated nugget or the Cholesky
-  jitter. It has not been diagnosed yet.
-
+are all noise-free smooth functions in d ≤ 4: `forrester1` (2.8 / 4.9 at
+n = 500 / 1000), `dms_simple` (3.4 / 3.6), `lim_polynomial` (3.0 / 3.2),
+`detpep_curve` (2.1 / 2.4), `dms_additive` (2.2 / 2.3), `banana`, `dms_radial`,
+`quad4`, `grlee1` (1.5 to 2). Their FVU is 1e-12 to 1e-13 where rgasp
+reaches 1e-13 to 1e-14 (both cover 100 %). The nugget fits end on the share
+bound 3 n eps, where rgasp's nugget is about 1e-14. With a bound of 1e-15
+these fits matched rgasp, but ended on the rcond cliff and were not
+reproducible across platforms (#522). Going further needs a different rule for
+the rcond test or the 1e-10 jitter of noise-free fits (#415); with both off, a
+noise-free libKriging fit beats rgasp on `oo15` (FVU 2.4e-5 vs 3.5e-5).
 
 ## Files
 
@@ -219,7 +243,7 @@ are almost all at NSR = 0:
 | `emulator.R` | libKriging fit / predict functions for `run_sim_study()` |
 | `run.R`, `analyze.R` | benchmark run, report |
 | `timing_rgasp.R`, `timing-rgasp.md`, `timing-v2/`, `timing/`, `tools/timing_table.R` | same-machine fit time, rgasp vs libKriging (after #518 / #520, and 2.0.0-rc2) |
-| `results/` | raw results (`run_sim_study()` output, one `.rds` per method, function, `n_train`), after #518 / #520 |
+| `results/` | raw results (`run_sim_study()` output, one `.rds` per method, function, `n_train`), after #518 / #520 / #522 |
 | `results-rc2/` | the same with 2.0.0-rc2 |
 | `diagnostics/` | data check and gap analysis scripts |
 | `setup.sh`, `tools/tictoc-shim/` | environment |
