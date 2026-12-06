@@ -75,8 +75,8 @@ test_that("Parallel settings are exported", {
   parallel_set_omp_min_rows(orig[[4]])
 })
 
-# docs/Settings.md (#468): set / get round trip of every user setting, and the
-# precedence rule (LK_* environment read once at load, a setter call wins)
+# docs/Settings.md (#468): set / get round trip of every user setting; the
+# former LK_* environment variables are ignored (#523)
 test_that("Every user setting round-trips", {
   settings <- list(
     list("optim_set_max_restart", "optim_get_max_restart", 3L),
@@ -114,49 +114,24 @@ test_that("Every user setting round-trips", {
   optim_set_max_restart(orig)
 })
 
-test_that("LK_* environment is read at load, a setter call wins", {
-  skip_on_cran()
-  rscript <- file.path(R.home("bin"), "Rscript")
-  script <- tempfile(fileext = ".R")
-  writeLines(c(
-    "library(rlibkriging)",
-    "stopifnot(optim_get_max_restart() == 4)",
-    "stopifnot(optim_get_max_iteration() == 33)",
-    "stopifnot(parallel_get_omp_min_rows() == 456)",
-    "stopifnot(linalg_get_chol_jitter() == 1e-8)",
-    "stopifnot(!optim_is_reparametrized())",
-    "Sys.setenv(LK_MAX_RESTART = '9')",
-    "stopifnot(optim_get_max_restart() == 4)",
-    "optim_set_max_restart(1)",
-    "stopifnot(optim_get_max_restart() == 1)",
-    "cat('OK')"), script)
-  # the child inherits the environment of this process: system2(env = ) is
-  # not supported on Windows
-  vars <- c(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep),
-            LK_MAX_RESTART = "4", LK_MAX_ITERATION = "33", LK_OMP_MIN_ROWS = "456",
-            LK_CHOL_JITTER = "1e-8", LK_REPARAMETRIZE = "0")
-  old <- Sys.getenv(names(vars), unset = NA)
-  do.call(Sys.setenv, as.list(vars))
-  on.exit({
-    for (v in names(old))
-      if (is.na(old[[v]])) Sys.unsetenv(v) else do.call(Sys.setenv, setNames(list(old[[v]]), v))
-    unlink(script)
-  })
-  out <- system2(rscript, shQuote(script), stdout = TRUE, stderr = TRUE)
-  expect_true(any(grepl("OK", out)), info = paste(out, collapse = "\n"))
-})
-
-test_that("An invalid LK_* value gives a warning line and the default", {
+test_that("LK_* environment variables are ignored", {
   skip_on_cran()
   rscript <- file.path(R.home("bin"), "Rscript")
   script <- tempfile(fileext = ".R")
   writeLines(c(
     "library(rlibkriging)",
     "stopifnot(optim_get_max_restart() == 10)",
+    "stopifnot(optim_get_max_iteration() == 20)",
     "stopifnot(parallel_get_thread_pool_size() == 0)",
+    "stopifnot(parallel_get_omp_min_rows() != 456)",
+    "stopifnot(linalg_get_chol_jitter() < 0)",
+    "stopifnot(optim_is_reparametrized())",
     "cat('OK')"), script)
+  # the child inherits the environment of this process: system2(env = ) is
+  # not supported on Windows
   vars <- c(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep),
-            LK_MAX_RESTART = "abc", LK_THREAD_POOL_SIZE = "-2")
+            LK_MAX_RESTART = "4", LK_MAX_ITERATION = "abc", LK_THREAD_POOL_SIZE = "3",
+            LK_OMP_MIN_ROWS = "456", LK_CHOL_JITTER = "1e-8", LK_REPARAMETRIZE = "0")
   old <- Sys.getenv(names(vars), unset = NA)
   do.call(Sys.setenv, as.list(vars))
   on.exit({
@@ -166,6 +141,5 @@ test_that("An invalid LK_* value gives a warning line and the default", {
   })
   out <- paste(system2(rscript, shQuote(script), stdout = TRUE, stderr = TRUE), collapse = "\n")
   expect_true(grepl("OK", out), info = out)
-  expect_true(grepl("[WARNING] LK_MAX_RESTART=", out, fixed = TRUE), info = out)
-  expect_true(grepl("[WARNING] LK_THREAD_POOL_SIZE=", out, fixed = TRUE), info = out)
+  expect_false(grepl("WARNING", out, fixed = TRUE), info = out)
 })
