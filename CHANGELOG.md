@@ -43,23 +43,26 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
 
 - **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
   `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
-  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the optimum
-  has a nugget share 1 - alpha of 1e-12..1e-15 (R near singular), and BFGS stopped on alpha = 1
-  with short ranges. The optimizer now works on `-log(1 - alpha)`, the share floored at 1e-15;
-  starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
+  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the LL
+  keeps increasing as the nugget share 1 - alpha decreases, down to where R is near singular, and
+  BFGS stopped on alpha = 1 with short ranges. The optimizer now works on `-log(1 - alpha)`, with
+  the share bounded below by 3 n eps (3.3e-13 at n = 500): below ~1e-18 sqrt(n) n the rcond test
+  of the Cholesky adds its 1e-10 numerical nugget (a drop of hundreds of log-likelihood units
+  whose position depends on the rounding), and the factorization loses its accuracy at ~n eps.
+  Starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
   LL is flat in the log share at a small share unless R is near singular). With
   `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
   benchmark (n = 500, replication 1, with #517 and #519):
-  - noise-free: 14 of 60 fits gain 100 to 1000 log-likelihood units and get 2 to 500x more
-    accurate (FVU `dms_simple` 1.1e-10 -> 2.3e-13, `linear21` 3.9e-9 -> 1.4e-11, `oo15`
-    1.8e-4 -> 3.9e-5); none has an FVU more than 1.3x worse. The others move at the rounding
-    level (log-likelihood at most 0.18 lower, where the share goes from exactly 0 to < 2e-4).
-    These 14 fits take 2 to 4x the time (all 60: 1.37x).
-  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.3 % FVU.
+  - noise-free: 12 of 60 fits gain 100 to 735 log-likelihood units and get 2 to 170x more
+    accurate (FVU `dms_simple` 1.1e-10 -> 2.1e-12, `linear21` 3.9e-9 -> 2.3e-11, `oo15`
+    1.8e-4 -> 4.2e-5); none has an FVU more than 1.23x worse. Three fits whose share was 0 lose
+    up to 2.7 log-likelihood units at the bound (FVU +1 to +6 %); the others move at the rounding
+    level. Total fit time 1.04x.
+  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.4 % FVU.
 
-  At a share of 1e-15, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha by ~10 %: pass the
-  committed `alpha()` to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting
-  gives the former fits (Migration-2.0.md §10).
+  At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
+  to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
+  (Migration-2.0.md §10).
 
 ### Added
 

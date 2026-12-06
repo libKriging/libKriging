@@ -99,7 +99,8 @@ void require_close_stdev(const arma::vec& a, const arma::vec& b, double rel) {
 arma::vec public_gamma(const Kriging& k) {
   if (k.noise_model() == NM::None)
     return k.theta();
-  const double extra = (k.noise_model() == NM::Nugget) ? k.sigma2() / (k.sigma2() + k.nugget()) : k.sigma2();
+  // the committed alpha: sigma2 / (sigma2 + nugget) rounds a small nugget share 1 - alpha
+  const double extra = (k.noise_model() == NM::Nugget) ? k.alpha() : k.sigma2();
   return arma::join_cols(k.theta(), arma::vec{extra});
 }
 

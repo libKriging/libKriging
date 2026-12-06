@@ -1228,14 +1228,29 @@ LIBKRIGING_EXPORT double Kriging::logMargPost() {
 //   gamma_alpha = -log(1 - alpha)   [alpha in [alpha_lower, 1] -> gamma_alpha in [-log(1 - alpha_lower), gamma_max]]
 //   alpha       = 1 - exp(-gamma_alpha)
 //   d(alpha)/d(gamma_alpha) = 1 - alpha
-// 1 - alpha is floored at nugget_share_min (alpha = 1 maps to gamma_max): a
-// noise-free function fitted with an estimated nugget has its optimum at a
-// nugget share of 1e-12..1e-15 (rgasp, which optimizes log(nugget), gets
-// there); the former map -log(1 + alpha_lower - alpha) was linear in alpha
+// A noise-free function fitted with an estimated nugget has its optimum at the
+// smallest nugget share R allows (rgasp, which optimizes log(nugget), gets to
+// ~1e-14); the former map -log(1 + alpha_lower - alpha) was linear in alpha
 // below 1 - alpha ~ alpha_lower and the fit stopped on alpha = 1 with short
 // ranges (bench/duqling: oo15, smooth functions in d <= 4).
+// The optimizer's upper bound is gamma_max(n) = -log(nugget_share_floor(n)):
+// below a share of ~1e-18 sqrt(n) n, safe_chol_lower's rcond test fails and
+// adds its 1e-10 numerical nugget (the LL drops by hundreds of units, a cliff
+// whose position depends on the rounding), and the Cholesky of
+// alpha C + (1 - alpha) I loses its accuracy at a share of ~n eps. The floor
+// 3 n eps (3.3e-13 at n = 500) keeps the fits clear of both: 20 to 70 times
+// the cliff for n = 100..1000 (bench/duqling, n = 500: FVU 1.5 to 4x that of
+// a fit on the cliff edge, 5 to 50x below the former fits).
+// nugget_share_min only keeps log() finite (alpha = 1 in nugget_reparam_to).
 static constexpr double nugget_alpha_lower = 1e-3;
 static constexpr double nugget_share_min = 1e-15;
+static constexpr double nugget_share_floor_factor = 3.0;
+
+static double nugget_gamma_max(arma::uword n) {
+  const double floor = std::max(nugget_share_min,
+                                nugget_share_floor_factor * static_cast<double>(n) * arma::datum::eps);
+  return -std::log(floor);
+}
 
 static double nugget_share(double alpha) {
   return std::max(1.0 - alpha, nugget_share_min);
@@ -2682,6 +2697,7 @@ void Kriging::update_nystrom(const arma::vec& y_u, const arma::mat& X_u, bool re
         gamma_start = nugget_reparam_to(gamma_start);
         gamma_lower = nugget_reparam_to(gamma_lower);
         gamma_upper = nugget_reparam_to(gamma_upper);
+        gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
       } else {
         gamma_start = Optim::reparam_to(gamma_start);
         gamma_lower = Optim::reparam_to(gamma_lower);
@@ -2768,6 +2784,7 @@ void Kriging::update_vecchia_light(const arma::vec& y_u, const arma::mat& X_u, b
         gamma_start = nugget_reparam_to(gamma_start);
         gamma_lower = nugget_reparam_to(gamma_lower);
         gamma_upper = nugget_reparam_to(gamma_upper);
+        gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
       } else {
         gamma_start = Optim::reparam_to(gamma_start);
         gamma_lower = Optim::reparam_to(gamma_lower);
@@ -4240,6 +4257,7 @@ void Kriging::fit_impl(const arma::vec& y,
           if (m_noise_model == NoiseModel::Nugget) {
             gamma_lower = nugget_reparam_to(gamma_lower);
             gamma_upper = nugget_reparam_to(gamma_upper);
+            gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
           } else {
             gamma_lower = Optim::reparam_to(gamma_lower);
             gamma_upper = Optim::reparam_to(gamma_upper);
@@ -5053,6 +5071,7 @@ LIBKRIGING_EXPORT void Kriging::update(const arma::vec& y_u, const arma::mat& X_
         gamma_start = nugget_reparam_to(gamma_start);
         gamma_lower = nugget_reparam_to(gamma_lower);
         gamma_upper = nugget_reparam_to(gamma_upper);
+        gamma_upper.at(d) = std::min(gamma_upper.at(d), nugget_gamma_max(m_X.n_rows));
       } else if (m_noise_model == NoiseModel::Heterogeneous) {
         gamma_start = Optim::reparam_to(gamma_start);
         gamma_lower = Optim::reparam_to(gamma_lower);

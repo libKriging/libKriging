@@ -311,10 +311,10 @@ No setting brings 1.2.2 back for these; they move the results of the fits concer
   This one has a setting: `Optim::set_flat_start_correlation(0)` (`LK_FLAT_START_CORRELATION=0`)
   gives back the former starts.
 - **Nugget share on a log scale** (#521): `noise = "nugget"` fits optimize `-log(1 - alpha)`
-  (the log of the nugget share nugget / (sigma2 + nugget), floored at 1e-15) instead of
+  (the log of the nugget share nugget / (sigma2 + nugget), bounded below by 3 n eps) instead of
   `-log(1 + 1e-3 - alpha)`, and start at a share of at least 1e-3. On noise-free data the
-  nugget fit no longer stops at alpha = 1 with short ranges: it reaches a share of 1e-12..1e-15,
-  with a higher likelihood and a far smaller error (2 to 500x on the duqling functions concerned).
+  nugget fit no longer stops at alpha = 1 with short ranges: it reaches that bound, with a higher
+  likelihood and a far smaller error (2 to 170x on the duqling functions concerned).
   Noisy data move at the rounding level. No setting gives the former fits
   (`Optim::use_reparametrize(false)` drops the log scale of theta too).
 - **Rounding**: theta gradients summed in one order (T1, #441), covariance / gradient loops on

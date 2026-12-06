@@ -13,13 +13,13 @@
  * @file NuggetShareTest.cpp
  * @brief Nugget share 1 - alpha of the Kriging nugget fits optimized on a log scale.
  *
- * On noise-free data the optimum of a nugget fit has a nugget share of
- * 1e-12..1e-15, where the correlation matrix is near singular. The former
+ * On noise-free data the LL of a nugget fit keeps increasing as the nugget
+ * share 1 - alpha decreases, down to where R is near singular. The former
  * reparametrization -log(1 + 1e-3 - alpha) was linear in alpha below
- * 1 - alpha ~ 1e-3: BFGS stopped on alpha = 1 with short ranges, 2 to 3
- * orders of magnitude less accurate than the noise-free fit
- * (bench/duqling: dms_simple, detpep_curve, linear21, oo15). -log(1 - alpha)
- * reaches it; noisy data keep their nugget.
+ * 1 - alpha ~ 1e-3: BFGS stopped on alpha = 1 with short ranges, up to 2
+ * orders of magnitude less accurate (bench/duqling: dms_simple, linear21,
+ * oo15). On -log(1 - alpha) it reaches the optimizer's floor 3 n eps; noisy
+ * data keep their nugget.
  */
 
 namespace {
@@ -27,10 +27,9 @@ namespace {
 struct FitResult {
   double ll;
   double fvu;
-  double share;          // nugget / (sigma2 + nugget)
-  double nugget;         // in y units
-  double ll_share_up;    // LL with the nugget share x 10 (1e-14 if it is 0)
-  double ll_share_down;  // LL with the nugget share / 10
+  double share;        // nugget / (sigma2 + nugget)
+  double nugget;       // in y units
+  double ll_share_up;  // LL with the nugget share x 10 (1e-14 if it is 0)
 };
 
 FitResult fit(const arma::mat& X,
@@ -43,14 +42,14 @@ FitResult fit(const arma::mat& X,
   const arma::vec m = std::get<0>(k.predict(Xt, false, false, false));
   const double fvu = arma::accu(arma::square(m - yt)) / arma::accu(arma::square(yt - arma::mean(yt)));
   if (noise != Kriging::NoiseModel::Nugget)
-    return {k.logLikelihood(), fvu, 0.0, 0.0, 0.0, 0.0};
+    return {k.logLikelihood(), fvu, 0.0, 0.0, 0.0};
   const double share = k.nugget() / (k.sigma2() + k.nugget());
   auto ll_at = [&k](double s) {
     arma::vec gamma = arma::join_cols(k.theta(), arma::vec{1.0 - s});
     return std::get<0>(k.logLikelihoodFun(gamma, false, false));
   };
   const double up = (share > 0) ? 10 * share : 1e-14;
-  return {k.logLikelihood(), fvu, share, k.nugget(), ll_at(up), ll_at(share / 10)};
+  return {k.logLikelihood(), fvu, share, k.nugget(), ll_at(up)};
 }
 
 // smooth, noise-free
@@ -68,14 +67,14 @@ TEST_CASE("nugget share: noise-free data, the nugget fit is as accurate as the n
   const FitResult nugget = fit(X, y, Xt, yt, Kriging::NoiseModel::Nugget);
   INFO("noise-free fit: LL " << none.ll << ", FVU " << none.fvu << "\nnugget fit: LL " << nugget.ll << ", FVU "
                              << nugget.fvu << ", nugget share " << nugget.share);
-  INFO("LL with the nugget share x 10: " << nugget.ll_share_up << ", / 10: " << nugget.ll_share_down);
-  CHECK(nugget.share < 1e-8);
-  // the former fit stopped on share 0 at short ranges: LL 780.7 (noise-free fit
-  // 690.8, with its 1e-10 jitter), FVU 9.8e-12; now LL 839.0, FVU 6.9e-12
-  CHECK(nugget.ll > none.ll + 120);
-  // an optimum in log(nugget share): moving it by a factor 10 does not increase the LL
-  CHECK(nugget.ll >= nugget.ll_share_up - 1e-6 * std::abs(nugget.ll));
-  CHECK(nugget.ll >= nugget.ll_share_down - 1e-6 * std::abs(nugget.ll));
+  INFO("LL with the nugget share x 10: " << nugget.ll_share_up);
+  // the share reaches the optimizer's floor 3 n eps (the LL keeps increasing on
+  // noise-free data); the former fit stopped on share 0 at shorter ranges
+  // (LL 780.7, FVU 9.8e-12; now LL 795.6, FVU 1.1e-11)
+  const double floor = 3.0 * static_cast<double>(X.n_rows) * arma::datum::eps;
+  CHECK(nugget.share == Approx(floor).epsilon(0.02));
+  CHECK(nugget.ll >= nugget.ll_share_up);
+  CHECK(nugget.ll > none.ll);
   CHECK(nugget.fvu < 10.0 * none.fvu);
 }
 
