@@ -51,7 +51,13 @@ where τ² is the (estimated) nugget variance and `noise_i` the
   σ²/nugget is supplied and fixed, the other is solved for from the
   fixed one and the estimated α). α is optimized jointly with θ
   (`gamma = [theta, alpha]` in the profile likelihood), with an
-  analytic gradient `∂LL/∂α` derived alongside `∂LL/∂θ`.
+  analytic gradient `∂LL/∂α` derived alongside `∂LL/∂θ`. The optimizer
+  works on `−log(1 − α)` (log of the nugget share τ²/(σ²+τ²)), α in
+  [10⁻³, 1] and the share floored at 10⁻¹⁵ (#521): on noise-free data the
+  optimum has a share of 10⁻¹²–10⁻¹⁵, where R is near singular, and a
+  scale linear in α near 1 stopped BFGS at α = 1 with short ranges.
+  Starting points have a share of at least 10⁻³ (the LL is flat in the
+  log share at a small share unless R is near singular).
 - **`heterogeneous`**: `noise_i` enters as a fixed diagonal shift, not
   as a parameter to optimize — only θ (and profiled σ², β) are fit;
   `gamma = [theta, sigma2]` couples the noise scaling into the same

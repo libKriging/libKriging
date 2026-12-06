@@ -114,6 +114,11 @@ target_link_libraries(ThetaUpperExtensionTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries ThetaUpperExtensionTest)
 catch_discover_tests(ThetaUpperExtensionTest)
 
+add_executable(NuggetShareTest NuggetShareTest.cpp)
+target_link_libraries(NuggetShareTest LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries NuggetShareTest)
+catch_discover_tests(NuggetShareTest)
+
 add_executable(LongRangeOptimumTest LongRangeOptimumTest.cpp)
 target_link_libraries(LongRangeOptimumTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries LongRangeOptimumTest)

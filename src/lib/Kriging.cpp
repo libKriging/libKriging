@@ -1224,17 +1224,38 @@ LIBKRIGING_EXPORT double Kriging::logMargPost() {
   return _logMargPostAt(m_theta, nullptr, nullptr) + lmp_offset();
 }
 
-// alpha reparametrization for Nugget mode:
-//   gamma_alpha = -log(1 + alpha_lower - alpha)   [alpha in [alpha_lower, 1] -> gamma_alpha in [0, inf)]
-//   alpha       = 1 + alpha_lower - exp(-gamma_alpha)
-//   d(alpha)/d(gamma_alpha) = 1 + alpha_lower - alpha
+// alpha reparametrization for Nugget mode (log of the nugget share 1 - alpha):
+//   gamma_alpha = -log(1 - alpha)   [alpha in [alpha_lower, 1] -> gamma_alpha in [-log(1 - alpha_lower), gamma_max]]
+//   alpha       = 1 - exp(-gamma_alpha)
+//   d(alpha)/d(gamma_alpha) = 1 - alpha
+// 1 - alpha is floored at nugget_share_min (alpha = 1 maps to gamma_max): a
+// noise-free function fitted with an estimated nugget has its optimum at a
+// nugget share of 1e-12..1e-15 (rgasp, which optimizes log(nugget), gets
+// there); the former map -log(1 + alpha_lower - alpha) was linear in alpha
+// below 1 - alpha ~ alpha_lower and the fit stopped on alpha = 1 with short
+// ranges (bench/duqling: oo15, smooth functions in d <= 4).
 static constexpr double nugget_alpha_lower = 1e-3;
+static constexpr double nugget_share_min = 1e-15;
+
+static double nugget_share(double alpha) {
+  return std::max(1.0 - alpha, nugget_share_min);
+}
+
+// Starting alpha of a nugget fit: nugget share >= nugget_start_share_min. The
+// log-likelihood is flat in log(1 - alpha) at a small share unless R is near
+// singular (d LL / d gamma_alpha = (1 - alpha) d LL / d alpha): BFGS started at
+// alpha = 1 (a given nugget = 0, a noise-free committed model) would stay there.
+static constexpr double nugget_start_share_min = 1e-3;
+
+static double nugget_start_alpha(double alpha) {
+  return Optim::reparametrize ? std::min(alpha, 1.0 - nugget_start_share_min) : alpha;
+}
 
 static arma::vec nugget_reparam_to(const arma::vec& _theta_alpha) {
   const arma::uword d = _theta_alpha.n_elem - 1;
   arma::vec gamma(_theta_alpha.n_elem);
   gamma.head(d) = Optim::reparam_to(_theta_alpha.head(d));
-  gamma.at(d) = -std::log(1.0 + nugget_alpha_lower - _theta_alpha.at(d));
+  gamma.at(d) = -std::log(nugget_share(_theta_alpha.at(d)));
   return gamma;
 }
 
@@ -1242,7 +1263,7 @@ static arma::vec nugget_reparam_from(const arma::vec& _gamma) {
   const arma::uword d = _gamma.n_elem - 1;
   arma::vec theta_alpha(_gamma.n_elem);
   theta_alpha.head(d) = Optim::reparam_from(_gamma.head(d));
-  theta_alpha.at(d) = 1.0 + nugget_alpha_lower - std::exp(-_gamma.at(d));
+  theta_alpha.at(d) = 1.0 - std::exp(-_gamma.at(d));
   return theta_alpha;
 }
 
@@ -1250,7 +1271,7 @@ static arma::vec nugget_reparam_from_deriv(const arma::vec& _theta_alpha, const 
   const arma::uword d = _theta_alpha.n_elem - 1;
   arma::vec D(_theta_alpha.n_elem);
   D.head(d) = Optim::reparam_from_deriv(_theta_alpha.head(d), _grad.head(d));
-  D.at(d) = _grad.at(d) * (1.0 + nugget_alpha_lower - _theta_alpha.at(d));
+  D.at(d) = _grad.at(d) * nugget_share(_theta_alpha.at(d));
   return D;
 }
 
@@ -2654,6 +2675,8 @@ void Kriging::update_nystrom(const arma::vec& y_u, const arma::mat& X_u, bool re
     }
 
     arma::vec gamma_start = gamma;
+    if (m_noise_model == NoiseModel::Nugget)
+      gamma_start.at(d) = nugget_start_alpha(gamma_start.at(d));
     if (Optim::reparametrize) {
       if (m_noise_model == NoiseModel::Nugget) {
         gamma_start = nugget_reparam_to(gamma_start);
@@ -2736,7 +2759,7 @@ void Kriging::update_vecchia_light(const arma::vec& y_u, const arma::mat& X_u, b
     gamma_lower.head(d) = theta_lower;
     gamma_upper.head(d) = theta_upper;
     if (is_nugget) {
-      gamma_start.at(d) = std::min(std::max(m_alpha, nugget_alpha_lower), 1.0);
+      gamma_start.at(d) = nugget_start_alpha(std::min(std::max(m_alpha, nugget_alpha_lower), 1.0));
       gamma_lower.at(d) = nugget_alpha_lower;
       gamma_upper.at(d) = 1.0;
     }
@@ -4176,6 +4199,8 @@ void Kriging::fit_impl(const arma::vec& y,
           if (!theta0_nugget_seed.is_empty())
             extra0.at(0) = 0.99;  // small nugget share for the noise-free-fit seed
         }
+        for (double& a : extra0)
+          a = nugget_start_alpha(a);
       } else if (m_noise_model == NoiseModel::Heterogeneous) {
         // sigma2 bounds from variogram (on a subsample without the O(n^2)
         // m_dX, i.e. for method "vecchia")

@@ -41,6 +41,26 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
   2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
   about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
 
+- **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
+  `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
+  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the optimum
+  has a nugget share 1 - alpha of 1e-12..1e-15 (R near singular), and BFGS stopped on alpha = 1
+  with short ranges. The optimizer now works on `-log(1 - alpha)`, the share floored at 1e-15;
+  starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
+  LL is flat in the log share at a small share unless R is near singular). With
+  `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
+  benchmark (n = 500, replication 1, with #517 and #519):
+  - noise-free: 14 of 60 fits gain 100 to 1000 log-likelihood units and get 2 to 500x more
+    accurate (FVU `dms_simple` 1.1e-10 -> 2.3e-13, `linear21` 3.9e-9 -> 1.4e-11, `oo15`
+    1.8e-4 -> 3.9e-5); none has an FVU more than 1.3x worse. The others move at the rounding
+    level (log-likelihood at most 0.18 lower, where the share goes from exactly 0 to < 2e-4).
+    These 14 fits take 2 to 4x the time (all 60: 1.37x).
+  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.3 % FVU.
+
+  At a share of 1e-15, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha by ~10 %: pass the
+  committed `alpha()` to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting
+  gives the former fits (Migration-2.0.md §10).
+
 ### Added
 
 - `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding,

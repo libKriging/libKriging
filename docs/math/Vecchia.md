@@ -204,7 +204,7 @@ $$
 (eᵢ = uᵢ − wᵢᵀβ; ∂s ≠ 0 only along α or σ² when s is not concentrated;
 in the concentrated case ∂log p̃ = −n ∂Q/(2Q) − ½ Σ ∂vᵢ/vᵢ). The
 optimizer uses the same reparametrizations as the exact noise-model
-objectives (log θ, and −log(1 + α_min − α) for α, log σ²). For m = n − 1
+objectives (log θ, and −log(1 − α) for α, log σ²). For m = n − 1
 the Vecchia likelihood equals the exact one (tested), and the committed
 θ, α, τ², σ², β follow the exact noise-model conventions without any
 exact factorization.

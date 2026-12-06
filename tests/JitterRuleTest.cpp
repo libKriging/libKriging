@@ -47,8 +47,10 @@ bool close(double a, double b, double rel) {
 
 // gamma of Kriging::logLikelihoodFun at the committed parameters
 arma::vec gamma_of(const Kriging& k, Kriging::NoiseModel noise) {
+  // the committed alpha: sigma2 / (sigma2 + nugget) rounds 1 - alpha by ~1e-16, too coarse
+  // for a nugget share of 1e-15 (noise-free data, -log(1 - alpha) reparametrization)
   if (noise == Kriging::NoiseModel::Nugget)
-    return arma::join_cols(k.theta(), arma::vec{k.sigma2() / (k.sigma2() + k.nugget())});
+    return arma::join_cols(k.theta(), arma::vec{k.alpha()});
   if (noise == Kriging::NoiseModel::Heterogeneous)
     return arma::join_cols(k.theta(), arma::vec{k.sigma2()});
   return k.theta();
