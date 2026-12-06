@@ -4,9 +4,9 @@
 #' the \code{Optim} static methods of the Python, Octave / MATLAB and Julia
 #' bindings (\code{optim_<name>} in R for \code{Optim.<name>}). Set them before
 #' fitting: changing one while a fit runs in another thread is a data race.
-#' Defaults from the \code{LK_*} environment variables, read when the package is
-#' loaded (\code{Sys.setenv} afterwards has no effect); a setter call overrides
-#' them (docs/Settings.md). The thread settings are \code{parallel_*} (moved
+#' They start at their built-in defaults and are changed by the setters only:
+#' the \code{LK_*} environment variables are ignored since 2.0
+#' (docs/Settings.md). The thread settings are \code{parallel_*} (moved
 #' from \code{optim_*} in 2.0).
 #'
 #' @name optim_settings

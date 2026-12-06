@@ -21,8 +21,8 @@ This page collects questions about libKriging development
  One setting, the thread budget, bounds all of them: by default the physical cores of the
  machine (in the process's CPU affinity, within a container's CPU quota). The starts of a
  multistart fit (`"BFGS10"`, ...) get it first, one start per thread; what remains goes to the
- BLAS and the OpenMP loops of each start. Change it with `Parallel::set_num_threads_percent(x)` or
- the environment variable `LK_NUM_THREADS_PERCENT=x` (x <= 1: a ratio, x > 1: a percentage of
+ BLAS and the OpenMP loops of each start. Change it with `Parallel::set_num_threads_percent(x)`
+ (x <= 1: a ratio, x > 1: a percentage of
  the cores, 0: 100 %); `Parallel::get_num_threads()` returns the resulting number of threads.
 
  | | set | read |
@@ -106,8 +106,7 @@ This page collects questions about libKriging development
  where `cond(R)` explodes; the model at the optimum is then factorized exactly and still
  interpolates. Across BLAS thread counts `theta` then differs only within the optimizer
  tolerance (~1e-8 relative, not bit-identical); on 240 noise-free test cases a different optimum
- was reached in 1.7 % of fits instead of 18 %. `LinearAlgebra::set_chol_jitter(0)` (or the
- environment variable `LK_CHOL_JITTER=0`) restores the former, exact objective; a fitted or
+ was reached in 1.7 % of fits instead of 18 %. `LinearAlgebra::set_chol_jitter(0)` restores the former, exact objective; a fitted or
  saved model keeps the jitter it was fitted with. See [parallel.md](parallel.md) 8.6.
 
  To get the same result on several machines, set the same BLAS thread count everywhere (e.g.

@@ -51,8 +51,8 @@ class Optim {
   // nearest-neighbour correlation is below this value (R ~ I: the objective
   // is flat there, its gradient ~ 0, and the optimizer does not move) is moved
   // along log(theta) towards the upper bound until it reaches it. 0: off
-  // (the starts of 2.0.0-rc2 and before). Default 1e-3, env
-  // LK_FLAT_START_CORRELATION. Exact (non Vecchia / Nystrom) Kriging fits.
+  // (the starts of 2.0.0-rc2 and before). Default 1e-3.
+  // Exact (non Vecchia / Nystrom) Kriging fits.
   static double flat_start_correlation;
   LIBKRIGING_EXPORT static void set_flat_start_correlation(double _flat_start_correlation);
   LIBKRIGING_EXPORT static double get_flat_start_correlation();
@@ -68,7 +68,7 @@ class Optim {
   // its bound or the bound reaches this factor times the one of
   // theta_upper_factor's. A fit with no range at the bound is unchanged.
   // A value <= theta_upper_factor: off (the fits of 2.0.0-rc2 and before).
-  // Default 1000, env LK_THETA_UPPER_LIMIT_FACTOR.
+  // Default 1000.
   static double theta_upper_limit_factor;
   LIBKRIGING_EXPORT static void set_theta_upper_limit_factor(double _theta_upper_limit_factor);
   LIBKRIGING_EXPORT static double get_theta_upper_limit_factor();
@@ -87,7 +87,7 @@ class Optim {
 
   // Restarts of one optimizer start (Kriging, WarpKriging) when it converges to
   // a bound or to a worse objective than the previous run, at most this many
-  // times (default 10, env LK_MAX_RESTART); 0 = no restart.
+  // times (default 10); 0 = no restart.
   static int max_restart;
   LIBKRIGING_EXPORT static void set_max_restart(int max_restart_val);
   LIBKRIGING_EXPORT static int get_max_restart();

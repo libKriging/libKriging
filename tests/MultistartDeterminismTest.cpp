@@ -87,8 +87,7 @@ void check_start_delay(F fit) {
 }  // namespace
 
 TEST_CASE("Start delay default is 0 ms", "[multistart]") {
-  if (std::getenv("LK_THREAD_START_DELAY_MS") == nullptr)
-    CHECK(Parallel::get_thread_start_delay_ms() == 0);
+  CHECK(Parallel::get_thread_start_delay_ms() == 0);
 }
 
 TEST_CASE("WarpKriging multistart: same fit whatever the start delay", "[multistart]") {
