@@ -1,23 +1,33 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc2** (2026-12-03) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc3** (2026-12-07) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
-rc2 is rc1 with that build fixed. The complete list of
+rc2 (2026-12-03) is rc1 with that build fixed. rc3 is rc2 with:
+- three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
+  `bench/duqling`, #516), which change fitted results: flat random starts in d >= 30 (#517),
+  ranges stopped by their upper bound (#519), the nugget share optimized on a log scale (#521);
+  see §10 below;
+- the `LK_*` environment variables no longer read: the settings are changed by their setters
+  only (#523, §15 below);
+- the Linux release jobs pinned to the AVX2 kernels of OpenBLAS 0.3.20 (its Cooperlake kernels
+  compute wrong products on some runners).
+
+The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
 ## Packages of the release candidate
 
-| Package | Version of `2.0.0-rc2` | Where |
+| Package | Version of `2.0.0-rc3` | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc2"` | archives on the GitHub pre-release `v2.0.0-rc2` |
-| Python `pylibkriging` | `2.0.0rc2` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-2` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc2_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc2_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc2` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc3"` | archives on the GitHub pre-release `v2.0.0-rc3` |
+| Python `pylibkriging` | `2.0.0rc3` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
+| R `rlibkriging` | `1.99-3` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc3_*` | GitHub pre-release |
+| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc3_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
+| Julia | `2.0.0-rc3` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
 
 Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc2` once on an index. A release candidate is for testing: rebuild
+`pip install pylibkriging==2.0.0rc3` once on an index. A release candidate is for testing: rebuild
 and reinstall with the final 2.0.0.
 
 ## Breaking changes
@@ -34,14 +44,20 @@ and reinstall with the final 2.0.0.
 - §5–§8 jitter and Cholesky: search jitter of noise-free `gauss` / `matern5_2` fits (#415), one
   jitter rule for every class (#479), exact committed `WarpKriging` model and variance floor
   (#428), committed model checked by its interpolation residual (#498).
-- §9–§10 restarts no longer cascade (#442) and other optimization-path changes.
+- §9–§10 restarts no longer cascade (#442) and other optimization-path changes, among them
+  three new in rc3: flat random starts moved (#517, back: `set_flat_start_correlation(0)`),
+  ranges at the upper bound extended up to 1000 x the input range (#519, back:
+  `set_theta_upper_limit_factor(0)`), nugget share 1 - alpha optimized on a log scale, bounded
+  below by 3 n eps (#521, no way back). On the duqling benchmark they make noise-free fits up
+  to 3 orders of magnitude more accurate in high dimension and on smooth functions; noisy fits
+  barely move.
 - §11 `sigma2` / `nugget` exactly 0 when `y` lies in the span of the trend (#450).
 - §12 thread budget, parallel multistart, budget 1 in forked children (#415, #446, #460).
 
 **API** — code that may fail or change meaning:
 
-- §13–§15 thread settings moved from `Optim` to `Parallel`, start delay 0 ms, stricter `LK_*`
-  parsing with warnings (#500).
+- §13–§15 thread settings moved from `Optim` to `Parallel`, start delay 0 ms (#500); the `LK_*`
+  environment variables are no longer read (#523): call the setters.
 - §16 removed APIs (#499), §17 explicit `method = "exact" | "vecchia(m)" | "nystrom(k)"` (#375),
   §18 `normalize = true` accessors in the original scale (#379).
 - §19–§22 Python 1-D outputs, `with_noise` takes variances, Python nugget `simulate` includes the
@@ -63,6 +79,8 @@ using them fails with 2.0 without having seen a warning:
 - `Optim.set_thread_pool_size` / `get_thread_pool_size` and `set/get_thread_start_delay_ms`
   (C++, Python, Octave; R internal `optim_*`), now in `Parallel`, with a changed meaning of
   `pool_size <= 0` — §13.
+- the `LK_*` environment variables (`LK_MAX_ITERATION`, `LK_REPARAMETRIZE`, ...), now ignored
+  silently: call the setters — §15.
 
 The Julia `get_*` / `is_normalize` aliases, also removed, did emit `Base.depwarn` in 1.2.2.
 
@@ -74,6 +92,11 @@ rlibkriging do not.
 - **Convergence defaults**: multistart `"BFGS4"` for `Kriging` and `MLPKriging`, a single
   L-BFGS-B restart policy (T2), faster vectorized theta gradients (T1), measured on the T7
   statistical benchmark base (`docs/dev/rationalization/T7-benchmark-base.md`).
+- **Accuracy on an external benchmark** (rc3): on the 60 functions of the emulator comparison of
+  Rumsey et al. (2025) (`bench/duqling`, #516), `Kriging(noise = "nugget")` with default settings
+  ranks first of 33 methods on CRPS at n = 500 and 1000, noise-free and noisy, ahead of
+  RobustGaSP's `rgasp` (rc2: second). The three fixes behind it (#517, #519, #521) are general
+  defaults, not settings tuned for the benchmark.
 - **Numerical robustness**: one Cholesky-jitter rule for `Kriging`, `WarpKriging` / `MLPKriging`
   and `NestedKriging`, with `logLikelihood()` always the fit objective; the noise-free committed
   model is accepted only if its interpolation residual is small; `sigma2` / `nugget` exactly 0 on
@@ -87,8 +110,8 @@ rlibkriging do not.
   multistart fits ×1.4–1.9 faster); OpenBLAS, MKL and Accelerate run in CI (`blas-backends.yml`);
   safe `fork()` with a budget of 1 in the child; the Python GIL released during fit / predict /
   simulate / update. See `docs/dev/parallel.md`.
-- **Settings**: one table of the settings and of the `LK_*` variables, the same setters in every
-  binding, invalid values reported (`docs/Settings.md`).
+- **Settings**: one table of the settings, the same setters in every binding, set by the setters
+  only (`docs/Settings.md`).
 - **Memory and thread checks in CI**: Valgrind Memcheck with a zero-error threshold, ASan / LSan,
   TSan with GCC and with Clang + Archer (OpenMP regions checked), coverage.
 - **Packaging**: MATLAB package back in the releases (Linux x86-64, #497), Python sdist, CMake
@@ -109,6 +132,10 @@ rlibkriging do not.
   R on Windows) was not measured and keeps `kOmpMinRows` = 800 and the default BLAS rule; MKL on
   Windows was not measured; the R binding on Windows was not run in that session. `fork()` tests do
   not exist on Windows.
+- **OpenBLAS 0.3.20** (Ubuntu 22.04): on some recent Xeon CPUs (seen on 6973P-C) its Cooperlake
+  kernels compute wrong matrix products, so fits fail or give wrong results whatever the binding
+  (fixed in OpenBLAS 0.3.21, #429). Check with `linearalgebra_check()` (R; `LinearAlgebra::check()`
+  in C++, docs/dev/FAQ.md) and, if it fails, set `OPENBLAS_CORETYPE=Haswell` or use a newer OpenBLAS.
 - **MKL**: a fork child no longer hangs in its first fit (#509), but `fork()` while other threads run MKL still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed. FlexiBLAS and BLIS
   thread counts are not driven.
 - **Deferred to 2.x**: the iterative (matrix-free) method and the GPU backends (#494, maintainer

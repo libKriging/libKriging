@@ -25,7 +25,6 @@ class LinearAlgebra {
   //   x < 0: automatic (default): kernel_chol_jitter(kernel)
   //   x = 0: disabled (former behaviour)
   //   x > 0: this value for every kernel
-  // Default from LK_CHOL_JITTER.
   static double chol_jitter;
   LIBKRIGING_EXPORT static void set_chol_jitter(double x);
   LIBKRIGING_EXPORT static double get_chol_jitter();

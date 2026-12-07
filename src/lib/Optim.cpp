@@ -9,15 +9,11 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
-#include "EnvSettings.hpp"
 #include "libKriging/utils/lk_armadillo.hpp"
 
-// Defaults from the LK_* environment variables, read at load (EnvSettings.hpp)
-using libKriging::detail::env_bool;
-using libKriging::detail::env_double;
-using libKriging::detail::env_int;
+// Built-in defaults; changed by the setters only (no environment variable since 2.0, #523)
 
-bool Optim::reparametrize = env_bool("LK_REPARAMETRIZE", true);
+bool Optim::reparametrize = true;
 
 LIBKRIGING_EXPORT void Optim::use_reparametrize(bool do_reparametrize) {
   Optim::reparametrize = do_reparametrize;
@@ -38,7 +34,7 @@ std::function<arma::vec(const arma::vec&)> Optim::reparam_from
 std::function<arma::vec(const arma::vec&, const arma::vec&)> Optim::reparam_from_deriv
     = [](const arma::vec& _theta, const arma::vec& _grad) { return arma::conv_to<arma::colvec>::from(_grad % _theta); };
 
-double Optim::theta_lower_factor = env_double("LK_THETA_LOWER_FACTOR", 0.02, 0.0);
+double Optim::theta_lower_factor = 0.02;
 
 LIBKRIGING_EXPORT void Optim::set_theta_lower_factor(double _theta_lower_factor) {
   Optim::theta_lower_factor = _theta_lower_factor;
@@ -48,7 +44,7 @@ LIBKRIGING_EXPORT double Optim::get_theta_lower_factor() {
   return Optim::theta_lower_factor;
 };
 
-double Optim::theta_upper_factor = env_double("LK_THETA_UPPER_FACTOR", 10.0, 0.0);
+double Optim::theta_upper_factor = 10.0;
 
 LIBKRIGING_EXPORT void Optim::set_theta_upper_factor(double _theta_upper_factor) {
   Optim::theta_upper_factor = _theta_upper_factor;
@@ -58,7 +54,7 @@ LIBKRIGING_EXPORT double Optim::get_theta_upper_factor() {
   return Optim::theta_upper_factor;
 };
 
-double Optim::flat_start_correlation = env_double("LK_FLAT_START_CORRELATION", 1e-3, 0.0);
+double Optim::flat_start_correlation = 1e-3;
 
 LIBKRIGING_EXPORT void Optim::set_flat_start_correlation(double _flat_start_correlation) {
   if (!(_flat_start_correlation >= 0.0 && _flat_start_correlation < 1.0))
@@ -71,7 +67,7 @@ LIBKRIGING_EXPORT double Optim::get_flat_start_correlation() {
   return Optim::flat_start_correlation;
 };
 
-bool Optim::variogram_bounds_heuristic = env_bool("LK_VARIOGRAM_BOUNDS_HEURISTIC", true);
+bool Optim::variogram_bounds_heuristic = true;
 
 LIBKRIGING_EXPORT void Optim::use_variogram_bounds_heuristic(bool _variogram_bounds_heuristic) {
   Optim::variogram_bounds_heuristic = _variogram_bounds_heuristic;
@@ -81,7 +77,7 @@ LIBKRIGING_EXPORT bool Optim::variogram_bounds_heuristic_used() {
   return Optim::variogram_bounds_heuristic;
 };
 
-double Optim::theta_upper_limit_factor = env_double("LK_THETA_UPPER_LIMIT_FACTOR", 1000.0, 0.0);
+double Optim::theta_upper_limit_factor = 1000.0;
 
 LIBKRIGING_EXPORT void Optim::set_theta_upper_limit_factor(double _theta_upper_limit_factor) {
   if (!(_theta_upper_limit_factor >= 0.0 && std::isfinite(_theta_upper_limit_factor)))
@@ -94,7 +90,7 @@ LIBKRIGING_EXPORT double Optim::get_theta_upper_limit_factor() {
   return Optim::theta_upper_limit_factor;
 };
 
-int Optim::log_level = env_int("LK_LOG_LEVEL", 0, 0);
+int Optim::log_level = 0;
 
 LIBKRIGING_EXPORT void Optim::set_log_level(int l) {
   Optim::log_level = l;
@@ -104,7 +100,7 @@ LIBKRIGING_EXPORT int Optim::get_log_level() {
   return Optim::log_level;
 };
 
-int Optim::max_restart = env_int("LK_MAX_RESTART", 10, 0);
+int Optim::max_restart = 10;
 
 LIBKRIGING_EXPORT void Optim::set_max_restart(int max_restart_val) {
   if (max_restart_val < 0)
@@ -116,7 +112,7 @@ LIBKRIGING_EXPORT int Optim::get_max_restart() {
   return Optim::max_restart;
 };
 
-int Optim::max_iteration = env_int("LK_MAX_ITERATION", 20, 0);
+int Optim::max_iteration = 20;
 
 LIBKRIGING_EXPORT void Optim::set_max_iteration(int max_iteration_val) {
   Optim::max_iteration = max_iteration_val;
@@ -126,7 +122,7 @@ LIBKRIGING_EXPORT int Optim::get_max_iteration() {
   return Optim::max_iteration;
 };
 
-double Optim::gradient_tolerance = env_double("LK_GRADIENT_TOLERANCE", 0.001, 0.0);
+double Optim::gradient_tolerance = 0.001;
 
 LIBKRIGING_EXPORT void Optim::set_gradient_tolerance(double gradient_tolerance_val) {
   Optim::gradient_tolerance = gradient_tolerance_val;
@@ -136,7 +132,7 @@ LIBKRIGING_EXPORT double Optim::get_gradient_tolerance() {
   return Optim::gradient_tolerance;
 };
 
-double Optim::objective_rel_tolerance = env_double("LK_OBJECTIVE_REL_TOLERANCE", 0.001, 0.0);
+double Optim::objective_rel_tolerance = 0.001;
 
 LIBKRIGING_EXPORT void Optim::set_objective_rel_tolerance(double objective_rel_tolerance_val) {
   Optim::objective_rel_tolerance = objective_rel_tolerance_val;

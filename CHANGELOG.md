@@ -11,65 +11,8 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
-
-### Breaking changes
-
-*Defaults and fitted results*
-
-- **`Kriging` multistart: flat random starts are moved** (#517). With the product kernels, a
-  log-uniform random start has, in d >= 30, a short range in some input almost surely: every
-  off-diagonal correlation ~ 0, R ~ I, the objective is constant (its gradient 0) and BFGS stopped
-  at the start, so the fit was the constant predictor (duqling benchmark, n = 500: FVU
-  `onehundred` 0.81 -> 0.015, `moon31` 0.99 -> 0.006, `Gfunction40` 0.46 -> 0.33). A random start
-  whose mean nearest-neighbour correlation is below `Optim::set_flat_start_correlation` (default
-  1e-3, `LK_FLAT_START_CORRELATION`) is now moved along log(theta) towards the upper bound until it
-  reaches it. Exact fits only; given starting points are not moved. On the 60 benchmark functions
-  (n = 500, NSR 0 and 0.1) 15 of 120 fits change, all in d >= 18, none with a lower likelihood.
-  Back: `set_flat_start_correlation(0)` (Migration-2.0.md §10).
-
-- **`Kriging` fit: ranges at the upper bound are extended** (#519). The range parameters are
-  bounded by `Optim::theta_upper_factor` (10) times the input range; inputs with no or a linear
-  effect want larger ranges (the likelihood keeps increasing) and the BFGS runs ended on the
-  bound. When a run ends with ranges at their bound, their bound is now multiplied by 10 and BFGS
-  continues from there (a new iteration budget), up to `Optim::set_theta_upper_limit_factor`
-  (default 1000, `LK_THETA_UPPER_LIMIT_FACTOR`) times the input range. The starts and the other
-  bounds are unchanged: a fit with no range at the bound is unchanged. Exact fits only. duqling
-  benchmark (n = 500, NSR 0 and 0.1, with #517): 68 of 120 fits change, none with a lower
-  likelihood, none with an FVU more than 2x worse, 12 better by more than 2x (FVU `friedman20`
-  2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
-  about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
-
-- **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
-  `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
-  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the LL
-  keeps increasing as the nugget share 1 - alpha decreases, down to where R is near singular, and
-  BFGS stopped on alpha = 1 with short ranges. The optimizer now works on `-log(1 - alpha)`, with
-  the share bounded below by 3 n eps (3.3e-13 at n = 500): below ~1e-18 sqrt(n) n the rcond test
-  of the Cholesky adds its 1e-10 numerical nugget (a drop of hundreds of log-likelihood units
-  whose position depends on the rounding), and the factorization loses its accuracy at ~n eps.
-  Starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
-  LL is flat in the log share at a small share unless R is near singular). With
-  `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
-  benchmark (n = 500, replication 1, with #517 and #519):
-  - noise-free: 12 of 60 fits gain 100 to 735 log-likelihood units and get 2 to 170x more
-    accurate (FVU `dms_simple` 1.1e-10 -> 2.1e-12, `linear21` 3.9e-9 -> 2.3e-11, `oo15`
-    1.8e-4 -> 4.2e-5); none has an FVU more than 1.23x worse. Three fits whose share was 0 lose
-    up to 2.7 log-likelihood units at the bound (FVU +1 to +6 %); the others move at the rounding
-    level. Total fit time 1.04x.
-  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.4 % FVU.
-
-  At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
-  to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
-  (Migration-2.0.md §10).
-
-### Added
-
-- `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding,
-  environment variable `LK_FLAT_START_CORRELATION` (#517, docs/Settings.md).
-- `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding,
-  environment variable `LK_THETA_UPPER_LIMIT_FACTOR` (#519, docs/Settings.md).
 
 ### Development (CI, tests, benchmarks, studies)
 
@@ -85,7 +28,7 @@ Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are m
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-and **2.0.0-rc2** (2026-12-03) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03) and **2.0.0-rc3** (2026-12-07) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -122,7 +65,7 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
   `calibration_folds = "0"`. (1.2.2 had no calibration: "5 folds" is not "the 1.x value".) (§4)
 - **Search jitter of noise-free `gauss` / `matern5_2` fits** (#415): 1e-9 / 1e-10 on the
   correlation diagonal during the optimization; theta, predictions and `logLikelihood()` move.
-  Back: `LinearAlgebra.set_chol_jitter(0)` / `LK_CHOL_JITTER=0` (§5).
+  Back: `LinearAlgebra.set_chol_jitter(0)` (§5).
 - **One jitter rule** (#465, #479): `logLikelihood()` of a `WarpKriging` / `MLPKriging` after
   `update(refit = false)`, or loaded from a file without `objective_ll`, is the fit objective,
   not the committed exact model's log-likelihood (up to 907 units apart). No way back (§6).
@@ -147,6 +90,49 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
   `parallel::mclapply`) gets a budget of 1 thread until `Parallel.set_num_threads_percent` is
   called in it. Times change; results may move in the last bits with the BLAS thread count, as
   for the reordered sums of the gradients and OpenMP loops (T1, #441) (§12).
+- **`Kriging` multistart: flat random starts are moved** (#517). With the product kernels, a
+  log-uniform random start has, in d >= 30, a short range in some input almost surely: every
+  off-diagonal correlation ~ 0, R ~ I, the objective is constant (its gradient 0) and BFGS stopped
+  at the start, so the fit was the constant predictor (duqling benchmark, n = 500: FVU
+  `onehundred` 0.81 -> 0.015, `moon31` 0.99 -> 0.006, `Gfunction40` 0.46 -> 0.33). A random start
+  whose mean nearest-neighbour correlation is below `Optim::set_flat_start_correlation` (default
+  1e-3) is now moved along log(theta) towards the upper bound until it
+  reaches it. Exact fits only; given starting points are not moved. On the 60 benchmark functions
+  (n = 500, NSR 0 and 0.1) 15 of 120 fits change, all in d >= 18, none with a lower likelihood.
+  Back: `set_flat_start_correlation(0)` (Migration-2.0.md §10).
+- **`Kriging` fit: ranges at the upper bound are extended** (#519). The range parameters are
+  bounded by `Optim::theta_upper_factor` (10) times the input range; inputs with no or a linear
+  effect want larger ranges (the likelihood keeps increasing) and the BFGS runs ended on the
+  bound. When a run ends with ranges at their bound, their bound is now multiplied by 10 and BFGS
+  continues from there (a new iteration budget), up to `Optim::set_theta_upper_limit_factor`
+  (default 1000) times the input range. The starts and the other
+  bounds are unchanged: a fit with no range at the bound is unchanged. Exact fits only. duqling
+  benchmark (n = 500, NSR 0 and 0.1, with #517): 68 of 120 fits change, none with a lower
+  likelihood, none with an FVU more than 2x worse, 12 better by more than 2x (FVU `friedman20`
+  2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
+  about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
+- **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
+  `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
+  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the LL
+  keeps increasing as the nugget share 1 - alpha decreases, down to where R is near singular, and
+  BFGS stopped on alpha = 1 with short ranges. The optimizer now works on `-log(1 - alpha)`, with
+  the share bounded below by 3 n eps (3.3e-13 at n = 500): below ~1e-18 sqrt(n) n the rcond test
+  of the Cholesky adds its 1e-10 numerical nugget (a drop of hundreds of log-likelihood units
+  whose position depends on the rounding), and the factorization loses its accuracy at ~n eps.
+  Starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
+  LL is flat in the log share at a small share unless R is near singular). With
+  `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
+  benchmark (n = 500, replication 1, with #517 and #519):
+  - noise-free: 12 of 60 fits gain 100 to 735 log-likelihood units and get 2 to 170x more
+    accurate (FVU `dms_simple` 1.1e-10 -> 2.1e-12, `linear21` 3.9e-9 -> 2.3e-11, `oo15`
+    1.8e-4 -> 4.2e-5); none has an FVU more than 1.23x worse. Three fits whose share was 0 lose
+    up to 2.7 log-likelihood units at the bound (FVU +1 to +6 %); the others move at the rounding
+    level. Total fit time 1.04x.
+  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.4 % FVU.
+
+  At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
+  to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
+  (Migration-2.0.md §10).
 
 *API*
 
@@ -157,10 +143,11 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
   the logical CPUs; now 0 means the thread budget). *No deprecation in 1.2.x* (§13).
 - **Multistart start delay 0 ms by default** (was 10 ms; #468, #500): results unchanged, small
   multistart fits faster. Back: `Parallel.set_thread_start_delay_ms(10)` (§14).
-- **`LK_*` environment variables** (#468, #500): an invalid value is ignored with a `[WARNING]`
-  line (1.2.2: silently ignored, or a prefix taken: `LK_MAX_ITERATION=3.7` gave 3); booleans are
-  `1/true/yes/on` and `0/false/no/off` (1.2.2: `LK_REPARAMETRIZE=yes` turned it off). They are
-  read once, when the library is loaded, and a setter wins; `docs/Settings.md` lists them (§15).
+- **`LK_*` environment variables removed** (#523; #500 had kept them as defaults read at
+  load): the library reads no environment variable, a variable left set (`LK_MAX_ITERATION`,
+  `LK_REPARAMETRIZE`, `LK_NUM_THREADS_PERCENT`, ...) is silently ignored. Each setting has a
+  setter and a getter in C++ and every binding (`docs/Settings.md`). Back: none, call the setters
+  (§15).
 - **Removed, *no deprecation in 1.2.x*** (#469, #499): `objective = "LLVecchia(m)"` /
   `"LLNystrom(k)"` (use `objective = "LL", method = "vecchia(m)"` / `"nystrom(k)"`; a fit with the
   old spelling raises), C++ `Kriging::set_vecchia_exact_commit` / `vecchia_exact_commit`, and R
@@ -201,22 +188,24 @@ of a single start (added by #426, removed by #466 / #485 before any release: `"B
 cycle, #448, #489) and the `Optim` thread settings other than the four named above.
 
 ### Added
-- **Settings: one table, one rule, the same setters in every binding** (#468): `docs/Settings.md`
-  lists the 15 `LK_*` environment variables read by the library, with the setter / getter of
-  each in C++, Python, R, Julia and Octave / MATLAB, its default and its kind (result /
-  performance / output). Rule: each setting belongs to one class by domain (`Optim` optimizer,
-  `Parallel` threads, `LinearAlgebra` Cholesky), never duplicated; an environment variable only
-  gives the default, read once when the library is loaded (changing it afterwards has no
-  effect), and a setter call overrides it. The `LK_*` rows of `docs/dev/parallel.md` section 9
-  moved there.
+- `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding
+  (#517, docs/Settings.md).
+- `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding
+  (#519, docs/Settings.md).
+- **Settings: one table, one rule, the same setters in every binding** (#468, #523):
+  `docs/Settings.md` lists the 17 process-wide settings, with the setter / getter of each in
+  C++, Python, R, Julia and Octave / MATLAB, its default and its kind (result / performance /
+  output). Rule: each setting belongs to one class by domain (`Optim` optimizer, `Parallel`
+  threads, `LinearAlgebra` Cholesky), never duplicated, and is changed by its setter only (no
+  environment variable, #523).
 - **`Optim::set_max_restart` / `get_max_restart`** in C++ and every binding (Python / Octave
   `Optim.set_max_restart`, R `optim_set_max_restart`, Julia `jlibkriging.Optim.set_max_restart`):
-  the restarts of one optimizer start were set by `LK_MAX_RESTART` only (default 10 unchanged;
-  0: no restart; a negative value is an error). Migration: none, `LK_MAX_RESTART` still sets the
-  default.
+  the restarts of one optimizer start were set by `LK_MAX_RESTART` only in 1.2.2 (default 10
+  unchanged; 0: no restart; a negative value is an error). Migration: `LK_MAX_RESTART` is ignored
+  since #523, call the setter.
 - **Thread budget and `Parallel`** (#415, #480, #483): one setting bounds the threads of the multistart pool, the OpenMP loops
   and the BLAS together: `Parallel::set_num_threads_percent(x)` (x <= 1 a ratio, x > 1 a
-  percentage of the physical cores, 0 = 100 %) or `LK_NUM_THREADS_PERCENT`;
+  percentage of the physical cores, 0 = 100 %);
   `Parallel::get_num_threads()` returns the resolved number of threads. The starts of a multistart
   get the budget first, each start's BLAS / OpenMP the rest; an explicit `OMP_NUM_THREADS` or
   `OPENBLAS_NUM_THREADS` is never exceeded. All the thread settings are in one
@@ -226,8 +215,8 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   `set_blas_threads_min_n`, `set_omp_min_rows`) and the state of each level, read only
   (`blas_backend`, `blas_num_threads`, `omp_enabled`). No separate OpenMP / BLAS thread count.
   See [docs/dev/parallel.md](docs/dev/parallel.md) and [docs/Settings.md](docs/Settings.md).
-- **OpenMP threshold at run time**: `kOmpMinRows` stays the build default; `LK_OMP_MIN_ROWS` in
-  the environment or `Parallel::set_omp_min_rows` set it without recompiling (a performance
+- **OpenMP threshold at run time**: `kOmpMinRows` stays the build default;
+  `Parallel::set_omp_min_rows` sets it without recompiling (a performance
   setting: the results do not depend on it, #441).
 - **Small-problem BLAS rule** (OpenBLAS only): `fit`, `predict` and `update` of `Kriging`,
   `WarpKriging` and `MLPKriging` on fewer than 500 training observations run OpenBLAS on
@@ -236,7 +225,7 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   There the idle OpenBLAS threads spin next to the OpenMP team of the covariance / gradient
   loops: on a 4-vCPU VM, fits at n = 200 are 1.7-3.6x faster (all classes), n = 400 up to 1.8x
   (MLP warping / MLPKriging), with 1.5-5x less CPU time; from n ~ 500-700 on the BLAS threads pay
-  off again and are kept. `Parallel::set_blas_threads_min_n(n)` / `LK_BLAS_THREADS_MIN_N`: -1
+  off again and are kept. `Parallel::set_blas_threads_min_n(n)`: -1
   automatic (default), 0 off, n > 0 explicit threshold. Every binding: `Parallel.set_blas_threads_min_n`
   (R `parallel_set_blas_threads_min_n`). Not measured on a machine with SMT, where the rule stays off. See
   [REPORT-blas-threads.md](REPORT-blas-threads.md).
@@ -515,12 +504,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   `model_chol_jitter`; older files load unchanged). Fitted `theta`, predictions and
   log-likelihoods of these fits change; accuracy is within a few % of the former fits, except
   on very smooth functions (Branin, n = 50: median test RMSE 5e-4 → 0.058).
-  `LinearAlgebra::set_chol_jitter(0)` or `LK_CHOL_JITTER=0` restores the former behaviour
+  `LinearAlgebra::set_chol_jitter(0)` restores the former behaviour
   (Python / Octave `LinearAlgebra.set_chol_jitter`, Julia `set_chol_jitter`, R
   `linalg_set_chol_jitter`). See [docs/dev/parallel.md](docs/dev/parallel.md) 8.6.
 - **One jitter rule for Kriging, WarpKriging / MLPKriging and NestedKriging** (#465, part of #464):
   the search and the objective accessors (`logLikelihood()`, `leaveOneOut()`, `logMargPost()`) use
-  the search diagonal 1 + J (`LinearAlgebra::kernel_chol_jitter`, `LK_CHOL_JITTER`), the committed
+  the search diagonal 1 + J (`LinearAlgebra::kernel_chol_jitter`), the committed
   model (`predict`, `simulate`, `update`) is exact, and an accessor always equals its objective
   function at the committed parameters (`logLikelihood() == logLikelihoodFun(theta())`). Kriging
   and NestedKriging already did (no change of their results). WarpKriging / MLPKriging: after
@@ -606,7 +595,7 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   (`#include "libKriging/Parallel.hpp"`), Python / Octave / MATLAB `Parallel.<name>`, Julia
   `jlibkriging.Parallel.<name>`, R `parallel_<name>` instead of `optim_<name>`.
 - **Start delay of the multistart workers: 0 ms by default (was 10 ms)** (#468,
-  `Parallel::set_thread_start_delay_ms`, `LK_THREAD_START_DELAY_MS`). The first start of
+  `Parallel::set_thread_start_delay_ms`). The first start of
   WarpKriging / MLPKriging worker k waited k × 10 ms, against start-up races that no longer
   exist: with reentrant tasks and a deterministic choice of the best start, 800 multistart fits
   (WarpKriging kumaraswamy n 60 / 150, `BFGS8` and `BFGS4+Adam`, MLPKriging `BFGS8`; delays 0 to
@@ -616,16 +605,11 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   does depend on the pool size, through the BLAS thread count of each start). Results unchanged; small multistart fits faster (WarpKriging n 60 `BFGS8`: 26
   instead of 42 ms, 28 instead of 81 ms with 8 workers). Migration: none;
   `set_thread_start_delay_ms(10)` restores the former stagger.
-- **Invalid `LK_*` values: a warning instead of silence, and stricter parsing** (#468). A value
-  that is not entirely a valid number or boolean, or below the minimum of the setting, is
-  ignored with a line `[WARNING] LK_X="..." ignored (expected ...), default ... used` when the
-  library is loaded; before, it was silently ignored, and a prefix was accepted (`LK_MAX_ITERATION=3.7`
-  gave 3, `"12abc"` gave 12: now the default and a warning). Booleans accept `1/true/yes/on` and
-  `0/false/no/off` in any case (before: `1`, `true`, `TRUE`, `True` true, anything else false,
-  so `LK_REPARAMETRIZE=yes` turned it off). The thread setters reject invalid values with an
-  error: `set_thread_pool_size(n < 0)`, `set_thread_start_delay_ms(ms < 0)`,
-  `set_blas_threads_min_n(n < -1)` (before: accepted, a negative pool size meaning automatic).
-  Migration: pass 0 for an automatic pool size.
+- **Thread setters reject invalid values** (#468) with an error: `set_thread_pool_size(n < 0)`,
+  `set_thread_start_delay_ms(ms < 0)`, `set_blas_threads_min_n(n < -1)` (before: accepted, a
+  negative pool size meaning automatic). Migration: pass 0 for an automatic pool size. (#468 also
+  made the parsing of the `LK_*` variables strict, with warnings; they are no longer read since
+  #523.)
 - **Kriging (breaking): exact / Vecchia / Nystrom methods are explicit at
   every step, fit included, never inferred.**
   - `fit` (and the fitting constructors) take a `method`: `"exact"` (the
@@ -874,7 +858,7 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   on an i9-10900K (10 cores / 20 threads, OpenBLAS 0.3.33): full fits at n = 200 / 300 / 400 ×1.59 /
   ×1.51 / ×1.21 faster with `BFGS`, ×1.10 / ×1.08 / ×1.08 with `BFGS4`, with less CPU time and the
   same optimum (to 1e-9 in LL, except one `BFGS` path at n = 200); per evaluation ×1.4–1.5 at
-  n = 200–400. Migration: `Parallel::set_blas_threads_min_n(0)` or `LK_BLAS_THREADS_MIN_N=0` restores
+  n = 200–400. Migration: `Parallel::set_blas_threads_min_n(0)` restores
   the former behaviour; results may change in the last bits (the BLAS count changes).
 - **Thread budget under a CPU affinity mask on Windows** (#473): the physical cores are counted
   among the CPUs of the process affinity mask (`start /affinity`, job objects,
@@ -1225,6 +1209,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Release workflows and OpenBLAS 0.3.20** (#471): the Linux jobs of `release-r`, `-octave`,
+  `-cpp`, `-matlab` and `-julia` now set `OPENBLAS_CORETYPE=Haswell`, as the CI workflows do
+  since #429: Ubuntu 22.04's OpenBLAS 0.3.20 picks its Cooperlake kernels on Xeon 6973P-C
+  runners and computes wrong products (the R Linux job of the v2.0.0-rc2 release failed 101
+  tests, base R `chol()` included, and passed on a rerun on another runner). They also print the
+  CPU and the OpenBLAS kernel before the tests (step "runner diagnostics", as in `main.yml`).
 - **CI timing** (#505): the Memcheck job gets 240 min (was 180; the 300 tests take 2 h 20 to
   2 h 55 and were cut at test 231 twice); `BlasThreadsTest` starts the measured fit once its
   OpenBLAS monitor thread samples and repeats the small fit (a 60-point fit could set and restore
@@ -1513,6 +1503,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-07 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux. |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
@@ -1542,8 +1533,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc3]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0-rc1
 [1.2.2]: https://github.com/libKriging/libKriging/compare/v1.2.1...v1.2.2

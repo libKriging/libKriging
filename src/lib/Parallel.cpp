@@ -3,22 +3,21 @@
 #include <stdexcept>
 
 #include "BlasThreads.hpp"
-#include "EnvSettings.hpp"
 #include "OmpLoops.hpp"
 #include "ThreadBudget.hpp"
 
 // The thread settings of the library, stored here since 2.0 (they were in
 // Optim before, #468); the OpenMP threshold in ThreadBudget.cpp (OmpLoops.hpp).
-// Defaults from the environment, read when the library is loaded (the
-// initializer below), whatever the order of the static initializers: the
-// storage is a function-local static, also safe for an earlier first use.
+// Built-in defaults, changed by the setters only (no environment variable
+// since 2.0, #523). The storage is a function-local static, safe whatever the
+// order of the static initializers.
 
 namespace {
 struct ThreadSettings {
-  double num_threads_percent = libKriging::detail::env_double("LK_NUM_THREADS_PERCENT", 0.0, 0.0);  // 0: 100 %
-  int thread_pool_size = libKriging::detail::env_int("LK_THREAD_POOL_SIZE", 0, 0);            // 0: the thread budget
-  int thread_start_delay_ms = libKriging::detail::env_int("LK_THREAD_START_DELAY_MS", 0, 0);  // 0: no stagger (#468)
-  int blas_threads_min_n = libKriging::detail::env_int("LK_BLAS_THREADS_MIN_N", -1, -1);      // -1: automatic
+  double num_threads_percent = 0.0;  // 0: 100 %
+  int thread_pool_size = 0;          // 0: the thread budget
+  int thread_start_delay_ms = 0;     // 0: no stagger (#468)
+  int blas_threads_min_n = -1;       // -1: automatic
 };
 
 ThreadSettings& settings() {
@@ -26,7 +25,6 @@ ThreadSettings& settings() {
   return s;
 }
 
-const bool settings_read_at_load = (settings(), true);
 }  // namespace
 
 LIBKRIGING_EXPORT void Parallel::set_num_threads_percent(double x) {
