@@ -30,6 +30,12 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
   `KrigingWarmRestartTest`'s "warm < 0.8 cold" timing check is reported, not failed, in an
   instrumented build (it failed twice on the coverage job, #516 and #526).
 
+- `BlasThreadsTest`: with Apple Accelerate on several threads, the objective, gradient and
+  update are compared across OpenMP thread counts to 1e-8, as with OpenBLAS or MKL on several
+  threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
+  with `VECLIB_MAXIMUM_THREADS=1`. Two identical calls of multithreaded Accelerate may round
+  differently: the gradient failed bit-identity intermittently on the macOS Debug job.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
