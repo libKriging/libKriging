@@ -262,7 +262,7 @@ TEST_CASE("Branin BFGS") {
       Kriging::Parameters parameters{std::nullopt, true, std::nullopt, true, std::nullopt, true};
       ok10.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS10", "LL", parameters);
       auto end10 = high_resolution_clock::now();
-      double time10 = duration_cast<milliseconds>(end10 - start10).count();
+      double time10 = duration<double, std::milli>(end10 - start10).count();  // sub-millisecond resolution
       times10.push_back(time10);
 
       // Time BFGS20
@@ -270,7 +270,7 @@ TEST_CASE("Branin BFGS") {
       Kriging ok20 = Kriging("gauss");
       ok20.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS20", "LL", parameters);
       auto end20 = high_resolution_clock::now();
-      double time20 = duration_cast<milliseconds>(end20 - start20).count();
+      double time20 = duration<double, std::milli>(end20 - start20).count();  // sub-millisecond resolution
       times20.push_back(time20);
 
       INFO("Run " << (run + 1) << ": BFGS10=" << time10 << "ms, BFGS20=" << time20 << "ms");
