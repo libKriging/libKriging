@@ -16,6 +16,14 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
 
 ### Development (CI, tests, benchmarks, studies)
 
+- **`bench/duqling/`: the emulator benchmark of Rumsey et al. (2025)**, arXiv:2512.09060 (R
+  package `duqling`, 60 test functions, n = 500 and 1000, NSR 0 and 0.1, 10 replications):
+  rlibkriging `Kriging(noise = "nugget")` with default settings ranks first of 33 on CRPS in
+  all four settings, ahead of RobustGaSP's `rgasp`. With 2.0.0-rc2, before #518, #520 and #522
+  which came out of this benchmark's analysis, it ranked second. Scripts, raw results of both versions,
+  same-machine timing against `rgasp` (rgasp's fit time / libKriging's: about 12 at n = 500,
+  26 at n = 1000, on 4 threads), and an analysis of the gap to `rgasp`.
+
 - `BlasThreadsTest`: with Apple Accelerate on several threads, the objective, gradient and
   update are compared across OpenMP thread counts to 1e-8, as with OpenBLAS or MKL on several
   threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
