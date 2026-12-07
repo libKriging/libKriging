@@ -71,7 +71,8 @@ directory each shifts the other's ranks: to rank one variant alone, give
 ## Results
 
 `results/` holds the raw `run_sim_study()` output of libKriging after #518,
-#520 and #522 (master, 2026-12-06): `libkriging` at `n_train` = 500 and 1000
+#520 and #522 (master, 2026-12-06, the fitting code of 2.0.0-rc3): `libkriging` at
+`n_train` = 500 and 1000
 and `libkriging_lmp` at 500, 60 functions × 2 NSR × 10 replications each, no
 fit failure. `results-rc2/` holds the same runs with 2.0.0-rc2, before these
 fixes; the intermediate run after #518 and #520 only is in the git history of
