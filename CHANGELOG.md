@@ -14,6 +14,14 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Development (CI, tests, benchmarks, studies)
+
+- `BlasThreadsTest`: with Apple Accelerate on several threads, the objective, gradient and
+  update are compared across OpenMP thread counts to 1e-8, as with OpenBLAS or MKL on several
+  threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
+  with `VECLIB_MAXIMUM_THREADS=1`. Two identical calls of multithreaded Accelerate may round
+  differently: the gradient failed bit-identity intermittently on the macOS Debug job.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
