@@ -108,6 +108,10 @@ jobs:
           sudo apt update
           sudo apt install liblapack-dev python3-pip
           sudo apt install -qy intel-mkl
+          # Ubuntu 22.04's OpenBLAS 0.3.20 gives wrong results with its Cooperlake
+          # kernels on Xeon 6973P-C runners (docs/dev/parallel.md 4, #429; 101 R tests
+          # failed on the v2.0.0-rc2 release): use its AVX2 kernels, as main.yml.
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
 
       - name: Setup Matlab
         uses: matlab-actions/setup-matlab@v3
@@ -130,6 +134,38 @@ jobs:
       - name: script
         shell: bash
         run: tools/${BUILD_NAME}/build.sh
+
+      - name: runner diagnostics
+        # CPU model / instruction sets and the OpenBLAS kernel picked at run
+        # time: some runners give numerically wrong results (e.g. 101 R tests
+        # failing on one R Linux runner of PR #404, passing on rerun with the
+        # same image; also the v2.0.0-rc2 R release job), which these logs make
+        # it possible to attribute.
+        shell: bash
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            LC_ALL=C lscpu | grep -E "^(Model name|Vendor ID|CPU\(s\)|Thread|Core|Socket|L3)" || true
+            echo "SIMD: $(grep -o -w -E 'avx512[a-z_0-9]*|avx2|fma' /proc/cpuinfo | sort -u | tr '\n' ' ')"
+          else
+            sysctl -n machdep.cpu.brand_string hw.ncpu 2>/dev/null || true
+          fi
+          python3 - <<'PYEOF'
+          import ctypes
+          for name in ("libopenblas.so.0", "libopenblas.dylib"):
+              try:
+                  lib = ctypes.CDLL(name)
+              except OSError:
+                  continue
+              lib.openblas_get_config.restype = ctypes.c_char_p
+              lib.openblas_get_corename.restype = ctypes.c_char_p
+              print(f"{name}: {lib.openblas_get_config().decode()} | core: {lib.openblas_get_corename().decode()}"
+                    f" | threads: {lib.openblas_get_num_threads()}")
+              break
+          else:
+              print("system OpenBLAS: not found")
+          PYEOF
+        if: runner.os != 'Windows'
 
       - name: test
         shell: bash

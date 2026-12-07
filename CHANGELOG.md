@@ -11,77 +11,14 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc2. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
-
-### Breaking changes
-
-*Defaults and fitted results*
-
-- **`Kriging` multistart: flat random starts are moved** (#517). With the product kernels, a
-  log-uniform random start has, in d >= 30, a short range in some input almost surely: every
-  off-diagonal correlation ~ 0, R ~ I, the objective is constant (its gradient 0) and BFGS stopped
-  at the start, so the fit was the constant predictor (duqling benchmark, n = 500: FVU
-  `onehundred` 0.81 -> 0.015, `moon31` 0.99 -> 0.006, `Gfunction40` 0.46 -> 0.33). A random start
-  whose mean nearest-neighbour correlation is below `Optim::set_flat_start_correlation` (default
-  1e-3) is now moved along log(theta) towards the upper bound until it
-  reaches it. Exact fits only; given starting points are not moved. On the 60 benchmark functions
-  (n = 500, NSR 0 and 0.1) 15 of 120 fits change, all in d >= 18, none with a lower likelihood.
-  Back: `set_flat_start_correlation(0)` (Migration-2.0.md §10).
-
-- **`Kriging` fit: ranges at the upper bound are extended** (#519). The range parameters are
-  bounded by `Optim::theta_upper_factor` (10) times the input range; inputs with no or a linear
-  effect want larger ranges (the likelihood keeps increasing) and the BFGS runs ended on the
-  bound. When a run ends with ranges at their bound, their bound is now multiplied by 10 and BFGS
-  continues from there (a new iteration budget), up to `Optim::set_theta_upper_limit_factor`
-  (default 1000) times the input range. The starts and the other
-  bounds are unchanged: a fit with no range at the bound is unchanged. Exact fits only. duqling
-  benchmark (n = 500, NSR 0 and 0.1, with #517): 68 of 120 fits change, none with a lower
-  likelihood, none with an FVU more than 2x worse, 12 better by more than 2x (FVU `friedman20`
-  2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
-  about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
-
-- **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
-  `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
-  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the LL
-  keeps increasing as the nugget share 1 - alpha decreases, down to where R is near singular, and
-  BFGS stopped on alpha = 1 with short ranges. The optimizer now works on `-log(1 - alpha)`, with
-  the share bounded below by 3 n eps (3.3e-13 at n = 500): below ~1e-18 sqrt(n) n the rcond test
-  of the Cholesky adds its 1e-10 numerical nugget (a drop of hundreds of log-likelihood units
-  whose position depends on the rounding), and the factorization loses its accuracy at ~n eps.
-  Starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
-  LL is flat in the log share at a small share unless R is near singular). With
-  `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
-  benchmark (n = 500, replication 1, with #517 and #519):
-  - noise-free: 12 of 60 fits gain 100 to 735 log-likelihood units and get 2 to 170x more
-    accurate (FVU `dms_simple` 1.1e-10 -> 2.1e-12, `linear21` 3.9e-9 -> 2.3e-11, `oo15`
-    1.8e-4 -> 4.2e-5); none has an FVU more than 1.23x worse. Three fits whose share was 0 lose
-    up to 2.7 log-likelihood units at the bound (FVU +1 to +6 %); the others move at the rounding
-    level. Total fit time 1.04x.
-  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.4 % FVU.
-
-  At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
-  to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
-  (Migration-2.0.md §10).
-
-*API*
-
-- **`LK_*` environment variables removed** (#523): the library reads no environment variable; the
-  17 settings are changed by their setters only. Entry of the 2.0.0 section rewritten in place
-  (API, Migration-2.0.md §15).
-
-### Added
-
-- `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding
-  (#517, docs/Settings.md).
-- `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding
-  (#519, docs/Settings.md).
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-and **2.0.0-rc2** (2026-12-03) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03) and **2.0.0-rc3** (2026-12-07) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -143,6 +80,49 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
   `parallel::mclapply`) gets a budget of 1 thread until `Parallel.set_num_threads_percent` is
   called in it. Times change; results may move in the last bits with the BLAS thread count, as
   for the reordered sums of the gradients and OpenMP loops (T1, #441) (§12).
+- **`Kriging` multistart: flat random starts are moved** (#517). With the product kernels, a
+  log-uniform random start has, in d >= 30, a short range in some input almost surely: every
+  off-diagonal correlation ~ 0, R ~ I, the objective is constant (its gradient 0) and BFGS stopped
+  at the start, so the fit was the constant predictor (duqling benchmark, n = 500: FVU
+  `onehundred` 0.81 -> 0.015, `moon31` 0.99 -> 0.006, `Gfunction40` 0.46 -> 0.33). A random start
+  whose mean nearest-neighbour correlation is below `Optim::set_flat_start_correlation` (default
+  1e-3) is now moved along log(theta) towards the upper bound until it
+  reaches it. Exact fits only; given starting points are not moved. On the 60 benchmark functions
+  (n = 500, NSR 0 and 0.1) 15 of 120 fits change, all in d >= 18, none with a lower likelihood.
+  Back: `set_flat_start_correlation(0)` (Migration-2.0.md §10).
+- **`Kriging` fit: ranges at the upper bound are extended** (#519). The range parameters are
+  bounded by `Optim::theta_upper_factor` (10) times the input range; inputs with no or a linear
+  effect want larger ranges (the likelihood keeps increasing) and the BFGS runs ended on the
+  bound. When a run ends with ranges at their bound, their bound is now multiplied by 10 and BFGS
+  continues from there (a new iteration budget), up to `Optim::set_theta_upper_limit_factor`
+  (default 1000) times the input range. The starts and the other
+  bounds are unchanged: a fit with no range at the bound is unchanged. Exact fits only. duqling
+  benchmark (n = 500, NSR 0 and 0.1, with #517): 68 of 120 fits change, none with a lower
+  likelihood, none with an FVU more than 2x worse, 12 better by more than 2x (FVU `friedman20`
+  2.1e-4 -> 3.2e-7, `welch20` 1.1e-3 -> 1.7e-6, `linear21` 1.2e-5 -> 3.9e-9); these fits take
+  about 1.9x the time. Back: `set_theta_upper_limit_factor(0)` (Migration-2.0.md §10).
+- **`Kriging` nugget fits: the nugget share is optimized on a log scale** (#521). With
+  `noise = "nugget"`, alpha = sigma2 / (sigma2 + nugget) was optimized on
+  `-log(1 + 1e-3 - alpha)`, linear in alpha below 1 - alpha ~ 1e-3. On noise-free data the LL
+  keeps increasing as the nugget share 1 - alpha decreases, down to where R is near singular, and
+  BFGS stopped on alpha = 1 with short ranges. The optimizer now works on `-log(1 - alpha)`, with
+  the share bounded below by 3 n eps (3.3e-13 at n = 500): below ~1e-18 sqrt(n) n the rcond test
+  of the Cholesky adds its 1e-10 numerical nugget (a drop of hundreds of log-likelihood units
+  whose position depends on the rounding), and the factorization loses its accuracy at ~n eps.
+  Starting points (random, given, warm) have a share of at least 1e-3, from where BFGS moves (the
+  LL is flat in the log share at a small share unless R is near singular). With
+  `Optim::use_reparametrize(false)` nothing changes. Exact, Vecchia and Nystrom fits. duqling
+  benchmark (n = 500, replication 1, with #517 and #519):
+  - noise-free: 12 of 60 fits gain 100 to 735 log-likelihood units and get 2 to 170x more
+    accurate (FVU `dms_simple` 1.1e-10 -> 2.1e-12, `linear21` 3.9e-9 -> 2.3e-11, `oo15`
+    1.8e-4 -> 4.2e-5); none has an FVU more than 1.23x worse. Three fits whose share was 0 lose
+    up to 2.7 log-likelihood units at the bound (FVU +1 to +6 %); the others move at the rounding
+    level. Total fit time 1.04x.
+  - NSR 0.1: no fit changes by more than 0.09 log-likelihood unit or 0.4 % FVU.
+
+  At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
+  to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
+  (Migration-2.0.md §10).
 
 *API*
 
@@ -198,6 +178,10 @@ of a single start (added by #426, removed by #466 / #485 before any release: `"B
 cycle, #448, #489) and the `Optim` thread settings other than the four named above.
 
 ### Added
+- `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding
+  (#517, docs/Settings.md).
+- `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding
+  (#519, docs/Settings.md).
 - **Settings: one table, one rule, the same setters in every binding** (#468, #523):
   `docs/Settings.md` lists the 17 process-wide settings, with the setter / getter of each in
   C++, Python, R, Julia and Octave / MATLAB, its default and its kind (result / performance /
@@ -1215,6 +1199,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Release workflows and OpenBLAS 0.3.20** (#471): the Linux jobs of `release-r`, `-octave`,
+  `-cpp`, `-matlab` and `-julia` now set `OPENBLAS_CORETYPE=Haswell`, as the CI workflows do
+  since #429: Ubuntu 22.04's OpenBLAS 0.3.20 picks its Cooperlake kernels on Xeon 6973P-C
+  runners and computes wrong products (the R Linux job of the v2.0.0-rc2 release failed 101
+  tests, base R `chol()` included, and passed on a rerun on another runner). They also print the
+  CPU and the OpenBLAS kernel before the tests (step "runner diagnostics", as in `main.yml`).
 - **CI timing** (#505): the Memcheck job gets 240 min (was 180; the 300 tests take 2 h 20 to
   2 h 55 and were cut at test 231 twice); `BlasThreadsTest` starts the measured fit once its
   OpenBLAS monitor thread samples and repeats the small fit (a 60-point fit could set and restore
@@ -1503,6 +1493,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-07 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux. |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
@@ -1532,8 +1523,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc3]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0-rc1
 [1.2.2]: https://github.com/libKriging/libKriging/compare/v1.2.1...v1.2.2
