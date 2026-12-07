@@ -70,6 +70,10 @@ directory each shifts the other's ranks: to rank one variant alone, give
 
 ## Results
 
+**[RESULTS.md](RESULTS.md)**: the results presented as in the paper (CRPS rank
+tables of the 33 methods, rank plots and per-function heatmaps for each `n_train` and
+NSR), generated from `results/` and `results-rc2/` by `results_page.R`.
+
 `results/` holds the raw `run_sim_study()` output of libKriging after #518,
 #520 and #522 (master, 2026-12-06, the fitting code of 2.0.0-rc3): `libkriging` at
 `n_train` = 500 and 1000
@@ -247,5 +251,6 @@ noise-free libKriging fit beats rgasp on `oo15` (FVU 2.4e-5 vs 3.5e-5).
 | `timing_rgasp.R`, `timing-rgasp.md`, `timing-v2/`, `timing/`, `tools/timing_table.R` | same-machine fit time, rgasp vs libKriging (after #518 / #520, and 2.0.0-rc2) |
 | `results/` | raw results (`run_sim_study()` output, one `.rds` per method, function, `n_train`), after #518 / #520 / #522 |
 | `results-rc2/` | the same with 2.0.0-rc2 |
+| `RESULTS.md`, `results-page/`, `results_page.R` | the results page (tables, rank plots, heatmaps, TSV) and the script that generates it |
 | `diagnostics/` | data check and gap analysis scripts |
 | `setup.sh`, `tools/tictoc-shim/` | environment |
