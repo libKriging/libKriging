@@ -162,19 +162,19 @@ TEST_CASE("NoiseKriging multistart and parallel tests", "[multistart]") {
     INFO("Average BFGS20 time: " << avg20 << " ms");
     INFO("Average ratio (time20/time10): " << ratio);
 
-    if (ratio < 1.3) {
-      INFO("Ratio < 1.3: Parallelization is working effectively!");
-    } else if (ratio < 2.0) {
-      INFO("Ratio < 2.0: Parallelization is working but could be better");
-    } else {
-      WARN("Ratio >= 2.0: Parallelization may not be working correctly (expected with very fast optimizations)");
-    }
+    // The note and the checks below are straight-line code: the lines run do not depend on the
+    // timings, so the coverage does not move with the runner's load (coveralls fails on any decrease).
+    static const char* const notes[]
+        = {"Ratio < 1.3: Parallelization is working effectively!",
+           "Ratio < 2.0: Parallelization is working but could be better",
+           "Ratio >= 2.0: Parallelization may not be working correctly (expected with very fast optimizations)"};
+    INFO(notes[(ratio >= 1.3) + (ratio >= 2.0)]);
+    CHECK_NOFAIL(ratio < 2.0);  // reported, not failed
 
 #ifdef LK_INSTRUMENTED_BUILD
     // coverage / sanitizer instrumentation distorts the timings of short fits
-    // (coverage: BFGS10 32 ms, BFGS20 195 ms, ratio 6.0 on a shared runner)
-    if (!(ratio < 4.0))
-      WARN("ratio " << ratio << " >= 4.0, not checked in an instrumented build");
+    // (coverage: BFGS10 32 ms, BFGS20 195 ms, ratio 6.0 on a shared runner): reported, not failed
+    CHECK_NOFAIL(ratio < 4.0);
 #else
     CHECK(ratio < 4.0);
 #endif

@@ -166,20 +166,19 @@ TEST_CASE("NuggetKriging multistart and parallel tests", "[multistart]") {
     INFO("Average BFGS20 time: " << avg20 << " ms");
     INFO("Average ratio (time20/time10): " << ratio);
 
-    if (ratio < 1.5) {
-      INFO("Ratio < 1.5: Good parallelization despite L-BFGS-B serialization");
-    } else if (ratio < 2.0) {
-      INFO("Ratio < 2.0: Acceptable parallelization with L-BFGS-B serialization");
-    } else {
-      WARN("Ratio >= 2.0: Limited parallelization due to L-BFGS-B serialization");
-    }
+    // The note and the checks below are straight-line code: the lines run do not depend on the
+    // timings, so the coverage does not move with the runner's load (coveralls fails on any decrease).
+    static const char* const notes[] = {"Ratio < 1.5: Good parallelization despite L-BFGS-B serialization",
+                                        "Ratio < 2.0: Acceptable parallelization with L-BFGS-B serialization",
+                                        "Ratio >= 2.0: Limited parallelization due to L-BFGS-B serialization"};
+    INFO(notes[(ratio >= 1.5) + (ratio >= 2.0)]);
+    CHECK_NOFAIL(ratio < 2.0);  // reported, not failed
 
     // Accept ratio < 4.0 since L-BFGS-B must be serialized (thread-safety requirement)
 #ifdef LK_INSTRUMENTED_BUILD
     // coverage / sanitizer instrumentation distorts the timings of short fits
-    // (coverage: BFGS10 32 ms, BFGS20 195 ms, ratio 6.0 on a shared runner)
-    if (!(ratio < 4.0))
-      WARN("ratio " << ratio << " >= 4.0, not checked in an instrumented build");
+    // (coverage: BFGS10 32 ms, BFGS20 195 ms, ratio 6.0 on a shared runner): reported, not failed
+    CHECK_NOFAIL(ratio < 4.0);
 #else
     CHECK(ratio < 4.0);
 #endif
