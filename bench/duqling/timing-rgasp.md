@@ -90,7 +90,7 @@ n = 1000: geometric mean of rgasp/lk4 = 21.1 (range 5.0 to 53.0), of rgasp/lk1 =
 
 ### Accuracy gap at NSR = 0, high d (2.0.0-rc2, diagnostic, a posteriori)
 
-With the default `LK_THETA_UPPER_FACTOR = 10`, many range parameters sit at
+With the default `optim_set_theta_upper_factor(10)`, many range parameters sit at
 their upper bound when inputs are inactive (`friedman20`: 15 of 20). rgasp's
 bounds are much wider (about 5500 here). One fit per function, n = 500, NSR = 0:
 

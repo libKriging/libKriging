@@ -20,6 +20,10 @@ if (nzchar(Sys.getenv("DUQ_SHARD"))) {
   sh <- as.integer(strsplit(Sys.getenv("DUQ_SHARD"), "/")[[1]])
   fnames <- fnames[seq_along(fnames) %% sh[2] == sh[1] %% sh[2]]
 }
+# Optional: DUQ_THREADS_PERCENT=p sets libKriging's thread budget per process (fraction of the
+# cores, parallel_set_num_threads_percent; libKriging reads no LK_* variable since 2.0, #523).
+if (nzchar(Sys.getenv("DUQ_THREADS_PERCENT")))
+  parallel_set_num_threads_percent(as.numeric(Sys.getenv("DUQ_THREADS_PERCENT")))
 
 for (n in n_train) for (fn in fnames) {
   f <- file.path(outdir, sprintf("%s__%s__n%d.rds", mname, fn, n))

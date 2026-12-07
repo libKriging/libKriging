@@ -59,7 +59,8 @@ the same.
 `run.R` writes one `.rds` per (method, function, `n_train`) and skips the
 existing ones, so an interrupted run resumes. `DUQ_FNAMES=f1,f2` restricts the
 functions and `DUQ_SHARD=i/k` keeps every k-th one, so that k processes share a
-run (libKriging threads per process: `LK_NUM_THREADS_PERCENT`).
+run (libKriging threads per process: `DUQ_THREADS_PERCENT`, passed to
+`parallel_set_num_threads_percent`).
 
 `analyze.R` keeps the paper's results on the same scenarios only, ranks every
 method present per scenario, and writes `summary.md`, TSV tables, rank plots
@@ -155,7 +156,7 @@ fits cached in `diagnostics/cache/`, git-ignored):
   libKriging, and a refit started from rgasp's optimum;
 - `diagnostics/bound_maxit.R`: theta upper bound × BFGS iteration cap grid;
 - `diagnostics/plateau.R`: the start-point plateau below;
-- `diagnostics/thetaub.R`: theta at the bound (`LK_THETA_UPPER_FACTOR`).
+- `diagnostics/thetaub.R`: theta at the bound (`optim_set_theta_upper_factor`).
 
 With 2.0.0-rc2, four distinct causes were found after looking at the results.
 All four are fixed in libKriging: #518 (issue #517) for cause 1, #520
@@ -175,7 +176,7 @@ and remaining gap" below gives the state after the fixes.
    dimension), all else default, fix it: `moon31` FVU 0.988 → 0.0057 (rgasp
    0.0056), `onehundred` 0.81 → 0.015 (rgasp 0.20), `Gfunction40` 0.46 → 0.32
    (rgasp 0.34), likewise at NSR = 0.1.
-2. **Theta upper bound** (`LK_THETA_UPPER_FACTOR = 10`; `friedman20`,
+2. **Theta upper bound** (`optim_set_theta_upper_factor`, default 10; `friedman20`,
    `welch20`, `linear21*`, `wingweight`): inactive or linear inputs want very
    large ranges and the log-likelihood keeps increasing with them. On
    `friedman20` libKriging's own log-likelihood is 1042 at rgasp's optimum

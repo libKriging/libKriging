@@ -2,7 +2,7 @@
 # on the same machine and the same duqling data sets (paper seeds).
 # Usage: Rscript timing_rgasp.R <outdir>
 # One .rds per (config, function, n, NSR, replication); resumes if interrupted.
-# libKriging threads: "lk4" = default budget, "lk1" = LK_NUM_THREADS_PERCENT
+# libKriging threads: "lk4" = default budget, "lk1" = thread budget
 # set to one core through parallel_set_num_threads_percent().
 suppressMessages({ library(duqling); library(rlibkriging); library(RobustGaSP) })
 here <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)))

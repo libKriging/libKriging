@@ -1,7 +1,7 @@
 # Gap to rgasp (README.md, "Gap to rgasp"): NSR = 0 accuracy gap to rgasp in high dimension.
 # For each function (n = 500, NSR = 0, replication 1, the benchmark's data set):
 #   - rgasp fit as in the paper (nugget.est = TRUE), cached in diagnostics/cache/
-#   - libKriging fit as in the benchmark (emulator.R; LK_THETA_UPPER_FACTOR default 10)
+#   - libKriging fit as in the benchmark (emulator.R; theta upper factor default 10)
 #   - libKriging log-likelihood (LL) and log-marginal-posterior (LMP) at both optima,
 #     rgasp's optimum mapped to libKriging's parametrization:
 #     theta = 1 / beta_hat (same Matern 5/2 form), alpha = sigma2 / (sigma2 + nugget) = 1 / (1 + eta)
