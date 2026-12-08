@@ -38,6 +38,10 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
   threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
   with `VECLIB_MAXIMUM_THREADS=1`. Two identical calls of multithreaded Accelerate may round
   differently: the gradient failed bit-identity intermittently on the macOS Debug job.
+- `bench/duqling/RESULTS.md`: the benchmark results presented as in the paper (CRPS rank
+  tables of the 33 methods, rank plots, per-function heatmaps, for n = 500 and 1000 and
+  NSR 0 and 0.1, current version vs 2.0.0-rc2, LMP objective), generated from the raw results
+  by `bench/duqling/results_page.R`.
 
 ## [2.0.0] - unreleased
 
