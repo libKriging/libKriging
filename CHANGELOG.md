@@ -43,6 +43,10 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
   NSR 0 and 0.1, current version vs 2.0.0-rc2, LMP objective), generated from the raw results
   by `bench/duqling/results_page.R`.
 
+- `BlasThreadsTest/BLAS_NUM_THREADS=1` is registered only when OpenMP is found, and fails if
+  its spec matches no test case (`--warn NoTests`). Its case is compiled only with OpenMP:
+  without it the variant reported Passed after running nothing, on the macOS jobs without libomp.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
