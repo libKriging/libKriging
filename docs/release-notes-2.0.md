@@ -1,6 +1,6 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc3** (2026-12-07) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc3** (2026-12-08) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
 rc2 (2026-12-03) is rc1 with that build fixed. rc3 is rc2 with:
 - three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
