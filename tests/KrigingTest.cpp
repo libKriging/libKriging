@@ -262,7 +262,7 @@ TEST_CASE("Branin BFGS") {
       Kriging::Parameters parameters{std::nullopt, true, std::nullopt, true, std::nullopt, true};
       ok10.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS10", "LL", parameters);
       auto end10 = high_resolution_clock::now();
-      double time10 = duration_cast<milliseconds>(end10 - start10).count();
+      double time10 = duration<double, std::milli>(end10 - start10).count();  // sub-millisecond resolution
       times10.push_back(time10);
 
       // Time BFGS20
@@ -270,7 +270,7 @@ TEST_CASE("Branin BFGS") {
       Kriging ok20 = Kriging("gauss");
       ok20.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS20", "LL", parameters);
       auto end20 = high_resolution_clock::now();
-      double time20 = duration_cast<milliseconds>(end20 - start20).count();
+      double time20 = duration<double, std::milli>(end20 - start20).count();  // sub-millisecond resolution
       times20.push_back(time20);
 
       INFO("Run " << (run + 1) << ": BFGS10=" << time10 << "ms, BFGS20=" << time20 << "ms");
@@ -294,13 +294,12 @@ TEST_CASE("Branin BFGS") {
     // With effective parallelization, BFGS20 should take similar time to BFGS10
     // The ratio should be close to 1.0, certainly less than 1.5
     // Without parallelization, the ratio would be close to 2.0
-    if (ratio < 1.3) {
-      INFO("Ratio < 1.3: Parallelization is working effectively!");
-    } else if (ratio < 1.7) {
-      INFO("Ratio between 1.3-1.7: Partial parallelization or overhead");
-    } else {
-      INFO("Ratio >= 1.7: Likely sequential execution (no parallelization)");
-    }
+    // The note and the checks below are straight-line code: the lines run do not depend on the
+    // timings, so the coverage does not move with the runner's load (coveralls fails on any decrease).
+    static const char* const notes[] = {"Ratio < 1.3: Parallelization is working effectively!",
+                                        "Ratio between 1.3-1.7: Partial parallelization or overhead",
+                                        "Ratio >= 1.7: Likely sequential execution (no parallelization)"};
+    INFO(notes[(ratio >= 1.3) + (ratio >= 1.7)]);
 
     // Basic sanity checks
     CHECK(avg10 > 0);
