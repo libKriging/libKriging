@@ -9,8 +9,15 @@
 // count the library sets can change between the runs: OpenBLAS and MKL may then
 // round differently (MKL: T9 log; OpenBLAS 0.3.33 on Windows: #473), and only a
 // tolerance can be required. Bit-identity is checked by the ctest variants that
-// load the BLAS with 1 thread (OPENBLAS_NUM_THREADS=1, MKL_NUM_THREADS=1).
+// load the BLAS with 1 thread (OPENBLAS_NUM_THREADS=1, MKL_NUM_THREADS=1,
+// VECLIB_MAXIMUM_THREADS=1).
+//
+// Apple Accelerate has no count the library sets: in its default mode its large
+// calls run on its own threads, and two identical calls may round differently
+// (GradientThreadsTest, macOS CI). Only VECLIB_MAXIMUM_THREADS=1 makes it
+// single-threaded in the whole process.
 
+#include <cstdlib>
 #include <initializer_list>
 
 #if defined(_WIN32)
@@ -71,6 +78,18 @@ inline int mkl_threads() {
   const count_fn f = nullptr;
 #endif
   return f ? f() : 0;
+}
+
+/// True when the BLAS is Apple Accelerate (macOS, neither OpenBLAS nor MKL
+/// loaded) and may run on several threads: VECLIB_MAXIMUM_THREADS is not 1.
+inline bool accelerate_multithreaded() {
+#if defined(__APPLE__)
+  if (openblas_threads() == 0 && mkl_threads() == 0) {
+    const char* v = std::getenv("VECLIB_MAXIMUM_THREADS");
+    return !(v && std::atoi(v) == 1);
+  }
+#endif
+  return false;
 }
 
 /// True when the library may run the BLAS with different counts for different

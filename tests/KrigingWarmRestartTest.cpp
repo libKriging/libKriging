@@ -103,8 +103,14 @@ TEST_CASE("KrigingWarmRestartTest - Warm restart is faster than cold fit", "[upd
 
     Parallel::set_thread_pool_size(saved_pool_size);
 
-    // Warm restart should be noticeably faster (at most 80% of cold fit time)
+    // Warm restart should be noticeably faster (at most 80% of cold fit time). Coverage / sanitizer
+    // instrumentation distorts these short timings (coverage CI: warm 17.8 / 35.9 ms vs cold 18.4 /
+    // 27.9 ms on #516 / #526): reported, not failed, in an instrumented build.
+#ifdef LK_INSTRUMENTED_BUILD
+    CHECK_NOFAIL(warm_ms < cold_ms * 0.8);
+#else
     CHECK(warm_ms < cold_ms * 0.8);
+#endif
 
     // And predictions should still be close
     arma::mat X_test(10, d, arma::fill::randu);

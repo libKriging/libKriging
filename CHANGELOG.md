@@ -23,6 +23,21 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
   which came out of this benchmark's analysis, it ranked second. Scripts, raw results of both versions,
   same-machine timing against `rgasp` (rgasp's fit time / libKriging's: about 12 at n = 500,
   26 at n = 1000, on 4 threads), and an analysis of the gap to `rgasp`.
+- Timing tests stable under coverage: the notes of `KrigingTest`, `NuggetKrigingTest` and
+  `NoiseKrigingTest` on the BFGS10 / BFGS20 time ratio no longer branch on it (the covered
+  lines moved with the runner's load, and coveralls fails on any decrease: −0.002 % and −0.007 %
+  on #525 and #526), the ratio checks report without failing in an instrumented build, and
+  `KrigingWarmRestartTest`'s "warm < 0.8 cold" timing check is reported, not failed, in an
+  instrumented build (it failed twice on the coverage job, #516 and #526). These timings are
+  taken with sub-millisecond resolution (they were whole milliseconds: a sub-millisecond fit
+  read 0 or 1 ms), and the "ratio < 4" check is skipped when BFGS10 takes less than 5 ms
+  (Octave macOS job without OpenMP: 0.33 vs 1.67 ms, ratio 5).
+
+- `BlasThreadsTest`: with Apple Accelerate on several threads, the objective, gradient and
+  update are compared across OpenMP thread counts to 1e-8, as with OpenBLAS or MKL on several
+  threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
+  with `VECLIB_MAXIMUM_THREADS=1`. Two identical calls of multithreaded Accelerate may round
+  differently: the gradient failed bit-identity intermittently on the macOS Debug job.
 - `bench/duqling/RESULTS.md`: the benchmark results presented as in the paper (CRPS rank
   tables of the 33 methods, rank plots, per-function heatmaps, for n = 500 and 1000 and
   NSR 0 and 0.1, current version vs 2.0.0-rc2, LMP objective), generated from the raw results

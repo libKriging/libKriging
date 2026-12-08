@@ -450,9 +450,10 @@ catch_discover_tests(BlasThreadsTest)
 add_test(NAME BlasThreadsTest/OPENBLAS_NUM_THREADS COMMAND BlasThreadsTest "[.openblas_env]")
 set_tests_properties(BlasThreadsTest/OPENBLAS_NUM_THREADS PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1")
 # bit-identical objective / gradient / update whatever the OpenMP count when the
-# BLAS count cannot change (MKL's results depend on its count: T9)
+# BLAS count cannot change (MKL's results depend on its count: T9; multithreaded
+# Accelerate's may change from one call to the next)
 add_test(NAME BlasThreadsTest/BLAS_NUM_THREADS=1 COMMAND BlasThreadsTest "*do not depend on the OpenMP thread count")
-set_tests_properties(BlasThreadsTest/BLAS_NUM_THREADS=1 PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
+set_tests_properties(BlasThreadsTest/BLAS_NUM_THREADS=1 PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
 
 add_executable(ConcurrentCallsTest ConcurrentCallsTest.cpp)
 target_link_libraries(ConcurrentCallsTest LINK_PUBLIC Kriging Catch2)

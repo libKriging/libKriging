@@ -317,13 +317,16 @@ TEST_CASE("Objective, gradient and update do not depend on the OpenMP thread cou
   // 6.3e-10; #473). With a BLAS loaded with more than 1 thread only the rounding
   // is compared, bit-identity is required by BlasThreadsTest/BLAS_NUM_THREADS=1
   // (MKL and OpenBLAS loaded with 1 thread: the BLAS count cannot change).
-  const bool blas_count_changes = lk_test::blas_count_can_change();
+  // Multithreaded Accelerate may round differently from one call to the next
+  // (failed intermittently on the macOS Debug job, gradient): bit-identity on
+  // macOS with VECLIB_MAXIMUM_THREADS=1 (same ctest variant).
+  const bool blas_count_changes = lk_test::blas_count_can_change() || lk_test::accelerate_multithreaded();
   const auto [ll1, grad1, llu1] = run(1);
   const auto [ll4, grad4, llu4] = run(4);
   omp_set_num_threads(initial);
 
   if (blas_count_changes) {
-    WARN("BLAS loaded with more than 1 thread: its results may depend on its thread count, compared to 1e-8");
+    WARN("BLAS on several threads: its results may depend on its count or the run, compared to 1e-8");
     CHECK(std::abs(ll1 - ll4) <= 1e-8 * std::abs(ll4));
     CHECK(arma::norm(grad1 - grad4, "inf") <= 1e-8 * arma::norm(grad4, "inf"));
     CHECK(std::abs(llu1 - llu4) <= 1e-8 * std::abs(llu4));
