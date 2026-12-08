@@ -90,6 +90,7 @@ tests/KSTestValidation
 bench# Generated test/simulation CSV files at root level
 *.csv
 dump.json
+dump_jitter*.json
 wget-log
 tocontinue.md
 sims*.csv

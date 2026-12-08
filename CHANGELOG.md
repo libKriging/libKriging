@@ -14,44 +14,12 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
-### Development (CI, tests, benchmarks, studies)
-
-- **`bench/duqling/`: the emulator benchmark of Rumsey et al. (2025)**, arXiv:2512.09060 (R
-  package `duqling`, 60 test functions, n = 500 and 1000, NSR 0 and 0.1, 10 replications):
-  rlibkriging `Kriging(noise = "nugget")` with default settings ranks first of 33 on CRPS in
-  all four settings, ahead of RobustGaSP's `rgasp`. With 2.0.0-rc2, before #518, #520 and #522
-  which came out of this benchmark's analysis, it ranked second. Scripts, raw results of both versions,
-  same-machine timing against `rgasp` (rgasp's fit time / libKriging's: about 12 at n = 500,
-  26 at n = 1000, on 4 threads), and an analysis of the gap to `rgasp`.
-- Timing tests stable under coverage: the notes of `KrigingTest`, `NuggetKrigingTest` and
-  `NoiseKrigingTest` on the BFGS10 / BFGS20 time ratio no longer branch on it (the covered
-  lines moved with the runner's load, and coveralls fails on any decrease: −0.002 % and −0.007 %
-  on #525 and #526), the ratio checks report without failing in an instrumented build, and
-  `KrigingWarmRestartTest`'s "warm < 0.8 cold" timing check is reported, not failed, in an
-  instrumented build (it failed twice on the coverage job, #516 and #526). These timings are
-  taken with sub-millisecond resolution (they were whole milliseconds: a sub-millisecond fit
-  read 0 or 1 ms), and the "ratio < 4" check is skipped when BFGS10 takes less than 5 ms
-  (Octave macOS job without OpenMP: 0.33 vs 1.67 ms, ratio 5).
-
-- `BlasThreadsTest`: with Apple Accelerate on several threads, the objective, gradient and
-  update are compared across OpenMP thread counts to 1e-8, as with OpenBLAS or MKL on several
-  threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
-  with `VECLIB_MAXIMUM_THREADS=1`. Two identical calls of multithreaded Accelerate may round
-  differently: the gradient failed bit-identity intermittently on the macOS Debug job.
-- `bench/duqling/RESULTS.md`: the benchmark results presented as in the paper (CRPS rank
-  tables of the 33 methods, rank plots, per-function heatmaps, for n = 500 and 1000 and
-  NSR 0 and 0.1, current version vs 2.0.0-rc2, LMP objective), generated from the raw results
-  by `bench/duqling/results_page.R`.
-
-- `BlasThreadsTest/BLAS_NUM_THREADS=1` is registered only when OpenMP is found, and fails if
-  its spec matches no test case (`--warn NoTests`). Its case is compiled only with OpenMP:
-  without it the variant reported Passed after running nothing, on the macOS jobs without libomp.
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03) and **2.0.0-rc3** (2026-12-07) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03) and **2.0.0-rc3** (2026-12-08) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -1283,6 +1251,34 @@ Not visible to users of the library; summarized, see the pull requests for detai
 - **Internal refactors**: one `parallel_for` for the OpenMP loops (#456, #462); one restart
   policy component `RestartPolicy.hpp` (T2, `AdamBFGS::max_restart` removed); KModel buffers per
   running start (T4).
+- **`bench/duqling/`: the emulator benchmark of Rumsey et al. (2025)**, arXiv:2512.09060 (R
+  package `duqling`, 60 test functions, n = 500 and 1000, NSR 0 and 0.1, 10 replications):
+  rlibkriging `Kriging(noise = "nugget")` with default settings ranks first of 33 on CRPS in
+  all four settings, ahead of RobustGaSP's `rgasp`. With 2.0.0-rc2, before #518, #520 and #522
+  which came out of this benchmark's analysis, it ranked second. Scripts, raw results of both versions,
+  same-machine timing against `rgasp` (rgasp's fit time / libKriging's: about 12 at n = 500,
+  26 at n = 1000, on 4 threads), and an analysis of the gap to `rgasp`.
+- Timing tests stable under coverage: the notes of `KrigingTest`, `NuggetKrigingTest` and
+  `NoiseKrigingTest` on the BFGS10 / BFGS20 time ratio no longer branch on it (the covered
+  lines moved with the runner's load, and coveralls fails on any decrease: −0.002 % and −0.007 %
+  on #525 and #526), the ratio checks report without failing in an instrumented build, and
+  `KrigingWarmRestartTest`'s "warm < 0.8 cold" timing check is reported, not failed, in an
+  instrumented build (it failed twice on the coverage job, #516 and #526). These timings are
+  taken with sub-millisecond resolution (they were whole milliseconds: a sub-millisecond fit
+  read 0 or 1 ms), and the "ratio < 4" check is skipped when BFGS10 takes less than 5 ms
+  (Octave macOS job without OpenMP: 0.33 vs 1.67 ms, ratio 5).
+- `BlasThreadsTest`: with Apple Accelerate on several threads, the objective, gradient and
+  update are compared across OpenMP thread counts to 1e-8, as with OpenBLAS or MKL on several
+  threads; bit-identity is checked on macOS by the `BLAS_NUM_THREADS=1` variant, now also run
+  with `VECLIB_MAXIMUM_THREADS=1`. Two identical calls of multithreaded Accelerate may round
+  differently: the gradient failed bit-identity intermittently on the macOS Debug job.
+- `bench/duqling/RESULTS.md`: the benchmark results presented as in the paper (CRPS rank
+  tables of the 33 methods, rank plots, per-function heatmaps, for n = 500 and 1000 and
+  NSR 0 and 0.1, current version vs 2.0.0-rc2, LMP objective), generated from the raw results
+  by `bench/duqling/results_page.R`.
+- `BlasThreadsTest/BLAS_NUM_THREADS=1` is registered only when OpenMP is found, and fails if
+  its spec matches no test case (`--warn NoTests`). Its case is compiled only with OpenMP:
+  without it the variant reported Passed after running nothing, on the macOS jobs without libomp.
 
 ## [1.2.2] - 2026-09-22
 
@@ -1526,7 +1522,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
-| [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-07 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux. |
+| [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
 | [1.2.2](https://github.com/libKriging/libKriging/releases/tag/v1.2.2) | 2026-09-22 | Julia installs through JLibKriging.jl; documentation, PyPI page and release-process consolidation (version consistency check, `RELEASE.md`); no API or numerical change. |
