@@ -10,6 +10,28 @@
 #' from \code{optim_*} in 2.0).
 #'
 #' @name optim_settings
+#' @param reparametrize \code{TRUE} to optimize the ranges on the
+#'   reparametrized (log) scale.
+#' @param theta_lower_factor Factor of the data-driven lower bound of the
+#'   ranges.
+#' @param theta_upper_factor Factor of the data-driven upper bound of the
+#'   ranges.
+#' @param flat_start_correlation Mean nearest-neighbour correlation below
+#'   which a random start (flat objective) is moved along \code{log(theta)}
+#'   towards the upper bound; \code{0} off.
+#' @param variogram_bounds_heuristic \code{TRUE} to use the variogram-slope
+#'   heuristic for the range bounds.
+#' @param theta_upper_limit_factor Limit, as a factor of
+#'   \code{theta_upper_factor}'s bound, up to which a range stuck at its upper
+#'   bound gets that bound extended; a value \code{<= theta_upper_factor} is
+#'   off.
+#' @param l Log level of the optimizer (\code{0} none to \code{5} trace).
+#' @param max_restart Restarts of one optimizer start converging to a bound or
+#'   to a worse objective; \code{0} no restart.
+#' @param max_iteration Maximum number of iterations of the optimizer.
+#' @param gradient_tolerance Convergence tolerance on the gradient.
+#' @param objective_rel_tolerance Convergence tolerance on the relative change
+#'   of the objective.
 #' @return The getters return the current value; the setters return
 #'   \code{NULL} invisibly.
 #' @examples
@@ -31,6 +53,12 @@ NULL
 #' factorizations.
 #'
 #' @name linalg_settings
+#' @param nugget Numerical nugget added by the fallback factorization.
+#' @param jitter Fixed jitter of noise-free fits: \code{< 0} automatic per
+#'   kernel, \code{0} disabled, \code{> 0} this value.
+#' @param cr \code{TRUE} to check the reciprocal condition number of the
+#'   factorizations.
+#' @param warn \code{TRUE} to warn when the fallback adds the numerical nugget.
 #' @return The getters return the current value; the setters return
 #'   \code{NULL} invisibly.
 #' @examples
@@ -62,6 +90,15 @@ NULL
 #' one thread.
 #'
 #' @name parallel_settings
+#' @param percent Share of the physical cores: \code{<= 1} a ratio,
+#'   \code{> 1} a percentage, \code{0} automatic.
+#' @param pool_size Number of multistart workers, \code{0} automatic.
+#' @param delay_ms Stagger of the multistart workers: the first start of
+#'   worker k waits k times this, in milliseconds (\code{>= 0}).
+#' @param min_n Small-problem BLAS rule: \code{-1} automatic, \code{0} off,
+#'   \code{n > 0} threshold.
+#' @param n Number of rows from which the covariance / gradient loops run on
+#'   OpenMP threads.
 #' @return The getters return the current value; the setters return
 #'   \code{NULL} invisibly.
 #' @examples
