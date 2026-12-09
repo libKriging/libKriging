@@ -14,6 +14,15 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Fixed
+
+- **Headers usable from a MinGW (GCC) Windows client**: three member functions defined in the
+  public headers carried `LIBKRIGING_EXPORT` (`Kriging::simulate(..., const char* method, ...)`,
+  `NestedKriging::set_predict_chunk`, `set_warp_subsample`; since #375). In a client the macro is
+  `dllimport`, and GCC refuses a `dllimport` definition: the Windows build of JLibKriging.jl
+  (`deps/build.jl`, MinGW) failed since 2026-10-13. They are no longer exported (inline, defined
+  in the header).
+
 
 ## [2.0.0] - unreleased
 

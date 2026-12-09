@@ -477,12 +477,10 @@ class Kriging : public KrigingImpl {
                                        const bool will_update,
                                        const std::string& method);
   // const char* overload: without it, a string literal method would bind to
-  // the (with_nugget) bool overload above through the pointer->bool conversion
-  LIBKRIGING_EXPORT arma::mat simulate(int nsim,
-                                       int seed,
-                                       const arma::mat& X_n,
-                                       const char* method,
-                                       const bool will_update = false) {
+  // the (with_nugget) bool overload above through the pointer->bool conversion.
+  // Defined here, so not exported: the export macro is dllimport in a client, and
+  // GCC / MinGW refuses a dllimport definition.
+  arma::mat simulate(int nsim, int seed, const arma::mat& X_n, const char* method, const bool will_update = false) {
     return simulate(nsim, seed, X_n, std::string(method), will_update);
   }
 

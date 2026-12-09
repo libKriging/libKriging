@@ -132,12 +132,12 @@ class NestedKriging {
 
   /// Prediction chunk size for the NK path (memory / speed trade-off:
   /// peak extra memory is ~ n * chunk doubles for the whitened weights).
-  LIBKRIGING_EXPORT void set_predict_chunk(arma::uword chunk) { m_chunk = chunk; }
+  void set_predict_chunk(arma::uword chunk) { m_chunk = chunk; }
 
   /// Size of the global subsample used to estimate the warped-prior
   /// hyperparameters (theta, warp). Call before fit(); the reference fit
   /// costs O(min(n, m)^3) per likelihood evaluation.
-  LIBKRIGING_EXPORT void set_warp_subsample(arma::uword m) { m_warp_subsample = m; }
+  void set_warp_subsample(arma::uword m) { m_warp_subsample = m; }
   [[nodiscard]] arma::uword warp_subsample() const { return m_warp_subsample; }
 
   LIBKRIGING_EXPORT std::string summary() const;
