@@ -73,7 +73,7 @@ test_that("save/load roundtrip (plain and generic load)", {
     k <- NestedKriging(y, X, kernel = "matern5_2", nb_groups = 4, aggregation = agg)
     outfile <- tempfile(fileext = ".json")
     save(k, outfile)
-    for (k2 in list(load(outfile), load.NestedKriging(outfile))) {
+    for (k2 in list(load(outfile), rlibkriging:::load.NestedKriging(outfile))) {
       expect_s3_class(k2, "NestedKriging")
       expect_equal(k2$aggregation(), agg)
       expect_equal(k2$nb_groups(), k$nb_groups())
