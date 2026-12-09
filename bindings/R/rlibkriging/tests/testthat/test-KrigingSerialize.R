@@ -97,7 +97,7 @@ test_that("a Kriging is shipped to a PSOCK worker", {
   libs <- .libPaths()
   parallel::clusterCall(cl, function(l) .libPaths(l), libs)
   res <- parallel::clusterCall(cl, function(m, xx) {
-    library(rlibkriging)
+    library("rlibkriging")  # quoted: rlibkriging tools/setup.sh comments out library(rlibkriging
     predict(m, xx)$mean
   }, k, x)[[1]]
   expect_equal(res, predict(k, x)$mean)

@@ -119,7 +119,7 @@ test_that("LK_* environment variables are ignored", {
   rscript <- file.path(R.home("bin"), "Rscript")
   script <- tempfile(fileext = ".R")
   writeLines(c(
-    "library(rlibkriging)",
+    "library(\"rlibkriging\")",  # quoted: rlibkriging tools/setup.sh comments out library(rlibkriging
     "stopifnot(optim_get_max_restart() == 10)",
     "stopifnot(optim_get_max_iteration() == 20)",
     "stopifnot(parallel_get_thread_pool_size() == 0)",
