@@ -80,6 +80,48 @@ erratic tail used to send them back through the restart criteria. Hence (#418):
   per-variable warps (LL never worse on 20 sets x 4 configurations), uniform for the joint MLP
   (log-uniform lost 124 LL units, median, on a projected Branin d 5: `warp_start_study.cpp`).
 
+Log-uniform against uniform on small designs (#533). The gallery case `six_hump_camel`, n 30
+(LHS seed 1), `matern5_2`, LL: `"BFGS4"` and `"BFGS10"` end at LL -127.23, theta (0.316, 0.464),
+test Q2 0.834, where the best optimum is LL -125.31, theta (2.55, 5.45), Q2 0.9975 (dense grid,
+`"BFGS20"`); 1.2.2 reached it (-125.29, its jitter differs). Bisected (first parent) to #415,
+the log-uniform draw: with the uniform draw on master the same random numbers give -125.31.
+A map of the single-start basins (25 x 25 log-grid of starts) gives the probability that k
+starts all miss the best optimum on this data set: log-uniform 35 % (k 4) / 7 % (k 10), uniform
+18 % / 1.4 %; the rc3 fit is a 7 % event. Over 840 fits (the 21 gallery functions, n of the
+gallery notebook or 10 d, 20 designs, gauss and matern5_2; a miss is LL more than 1 below the
+best of every variant run, BFGS50 included) the log-uniform draw misses less:
+
+| draw | BFGS4 miss % | BFGS10 miss % | BFGS50 miss % |
+|---|---|---|---|
+| log-uniform (2.0) | 9.4 | 4.5 | 1.3 |
+| uniform (1.2.2) | 16.0 | 10.5 | 2.4 |
+| alternate log-uniform / uniform | 11.0 | 4.5 | |
+| log-uniform, Latin hypercube strata | 10.6 | 4.0 | |
+
+(welch, d 20, n 200, has 27-31 of the BFGS10 misses; without it, BFGS10 1.4 / 7.1 / 1.0 /
+0.8 %). Uniform is better on few functions (`robot_arm`), log-uniform on most (`branin` 1 / 15,
+`gramacy_lee_2012` 0 / 17 BFGS10 misses out of 40). 1.2.2 itself on the same 840 fits (each
+version against the best of its own BFGS / BFGS4 / BFGS10 / BFGS50): without welch, BFGS4 47 /
+800 misses (master 48), BFGS10 11 (11), BFGS50 0 (1); on welch master misses more against its
+own best but that best is far higher (mean LL 138 against -96, BFGS10 test Q2 0.9994 against
+0.9924); six_hump_camel BFGS10 mean Q2 0.881 (1.2.2: 0.868). The gallery failure is the draw of
+one data set, not a regression of the distribution. The Latin hypercube strata (which happen to
+fix the #533 case with BFGS10, not with BFGS4) on the T7 base (`bench/fit-protocol`, n 100 every
+noise / objective, n 200 noise-free LL and LOO, 30 sets; 1680 data sets): BFGS10 misses 27 / 1200
+noise-free (35 / 1170 with strata) and 8 / 480 nugget (17 / 480), BFGS4 92 / 1200 (105 / 1170)
+and 28 / 480 (28 / 480): worse. No change of the draw.
+
+Why a start close to the optimum misses it: the theta bounds make the problem fully boxed, and
+L-BFGS-B's first step is then the full projected-gradient step with a unit Hessian (`stp = 1`,
+`lnsrlb`), of length |gradient| in log(theta) units, i.e. O(n): a start at (5.19, 4.11), next to
+the optimum (2.55, 5.45), jumps to the corner (theta_lower_1, theta_upper_2) and ends at
+(0.047, 4.30), LL -128.26. The basins are thus set by the corners the first step reaches, not by
+the neighbourhood of the start. Scaling the objective by 1 / n (pgtol with it) keeps the first
+step local (the same start then converges to the optimum, and the map's basins become
+neighbourhoods), but on the 840 fits it is no better (BFGS1 23.7 % against 28.3 % misses,
+BFGS4 10.5 % against 9.4 %, BFGS10 5.5 % against 4.5 %, mean Q2 lower): not changed; a lead for
+the 2.x calibration of the optimizer settings.
+
 A single start still misses the optimum often, with or without jitter (gauss 40 % vs 44 %,
 matern5_2 10 % vs 12 % of 800 data sets: `jitter_multistart_study.cpp`); the jitter changes which
 data sets miss. `unstableLLTest` checks the failover with the jitter off and, with it on, that
