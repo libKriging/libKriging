@@ -23,12 +23,20 @@ GPy and GPyTorch also get a few optimizer restarts (`n_restarts_optimizer=0`,
 sklearn's own default, is a well-known trap for multimodal likelihoods).
 
 Each fit runs in a subprocess with a wall-clock budget (--budget, default
-300 s); failures and timeouts are recorded, never fatal.
+300 s); failures and timeouts are recorded, never fatal. After
+--max-timeouts (default 2) consecutive timeouts of a package on a
+(function, n), its remaining repetitions are not run and are recorded as
+"skipped": SMT timed out on all 10 repetitions of borehole and hartmann6
+at n = 1000, 100 of its ~250 minutes. What a package prints (SMT prints
+the eigenvalues of every correlation matrix whose Cholesky fails, ~800k
+lines per CI job) is discarded; tracebacks (stderr) are kept. Rows are
+written to the CSV as they come, so that a job cut short keeps them.
 
 Output: results/python.csv with columns
   func,d,n,rep,package,fit_time,pred_time,rmse,q2,nlpd,status
 """
 import argparse
+import contextlib
 import glob
 import multiprocessing as mp
 import os
@@ -239,10 +247,12 @@ def one_task(pkg, paths, queue):
         Xt = np.loadtxt(paths["X_test"], delimiter=",", ndmin=2)
         yt = np.loadtxt(paths["y_test"], delimiter=",")
         fit, pred = PACKAGES[pkg]
-        model, fit_time = fit(X, y)
-        t0 = time.perf_counter()
-        mu, sd = pred(model, Xt)
-        pred_time = time.perf_counter() - t0
+        with open(os.devnull, "w") as devnull, \
+                contextlib.redirect_stdout(devnull):
+            model, fit_time = fit(X, y)
+            t0 = time.perf_counter()
+            mu, sd = pred(model, Xt)
+            pred_time = time.perf_counter() - t0
         rmse, q2, nlpd = metrics(yt, mu, sd)
         queue.put((fit_time, pred_time, rmse, q2, nlpd, "ok"))
     except Exception:
@@ -267,11 +277,17 @@ def main():
     ap.add_argument("--data", default="data")
     ap.add_argument("--out", default="results/python.csv")
     ap.add_argument("--budget", type=float, default=300.0)
+    ap.add_argument("--max-timeouts", type=int, default=2,
+                    help="consecutive timeouts of a package on a (func, n) "
+                         "after which its other repetitions are skipped "
+                         "(0: never skip)")
     ap.add_argument("--packages", default=",".join(k for k in PACKAGES if k != "pylibkriging-ref"))
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    rows = ["func,d,n,rep,package,fit_time,pred_time,rmse,q2,nlpd,status"]
+    out = open(args.out, "w")
+    out.write("func,d,n,rep,package,fit_time,pred_time,rmse,q2,nlpd,status\n")
+    timeouts = {}  # (func, n, pkg) -> consecutive timeouts
     for xtr in sorted(glob.glob(
             os.path.join(args.data, "*", "n*", "rep*", "X_train.csv"))):
         rdir = os.path.dirname(xtr)
@@ -286,12 +302,18 @@ def main():
                  "y_test": os.path.join(fdir, "y_test.csv")}
         d = np.loadtxt(xtr, delimiter=",", ndmin=2).shape[1]
         for pkg in args.packages.split(","):
-            res = run_with_budget(pkg, paths, args.budget)
-            rows.append(f"{func},{d},{n},{rep},{pkg},"
-                        + ",".join(str(v) for v in res))
-            print(rows[-1], flush=True)
-    with open(args.out, "w") as fh:
-        fh.write("\n".join(rows) + "\n")
+            key = (func, n, pkg)
+            if 0 < args.max_timeouts <= timeouts.get(key, 0):
+                res = (np.nan,) * 5 + ("skipped",)
+            else:
+                res = run_with_budget(pkg, paths, args.budget)
+                timeouts[key] = timeouts.get(key, 0) + 1 \
+                    if res[-1] == "timeout" else 0
+            row = f"{func},{d},{n},{rep},{pkg}," + ",".join(str(v) for v in res)
+            out.write(row + "\n")
+            out.flush()
+            print(row, flush=True)
+    out.close()
 
 
 if __name__ == "__main__":

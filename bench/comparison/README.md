@@ -29,7 +29,9 @@ default-optimizer change of 2.0 (`"BFGS4"`) is not what this benchmark measures.
 - Model: Matern 5/2 anisotropic kernel, constant trend, interpolation
   (no nugget), hyperparameters by MLE with each package's default optimizer.
 - Metrics: fit time, prediction time, RMSE, Q², NLPD on the test set;
-  per-fit wall-clock budget (default 300 s), timeouts/errors recorded.
+  per-fit wall-clock budget (default 300 s), timeouts/errors recorded; in
+  Python, after 2 consecutive timeouts on a (function, n) (`--max-timeouts`),
+  the package's other repetitions of it are recorded as `skipped`.
 - Report: median [q25; q75] over repetitions, per (function, n), written to
   the GitHub Actions step summary and uploaded as an artifact.
 
