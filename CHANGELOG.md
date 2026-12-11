@@ -23,6 +23,14 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
   (`deps/build.jl`, MinGW) failed since 2026-10-13. They are no longer exported (inline, defined
   in the header).
 
+### Development (CI, tests, benchmarks, studies)
+
+- **Comparison benchmark, GPyTorch**: every GPyTorch fit ended in `error` (its column of the
+  report was empty, at least since 2026-12-01): the noise was set to the jitter 1e-10, below
+  `GaussianLikelihood`'s default constraint `GreaterThan(1e-4)`, which raised a `RuntimeError`.
+  The noise constraint is now `GreaterThan(0)`, the model is in float64 like the data, and the
+  outputs are standardized as with scikit-learn's `normalize_y=True` (the outputscale starts at 1
+  and 100 Adam steps did not reach the scale of raw outputs: branin Q2 0.95-0.97, now 0.997).
 
 ## [2.0.0] - unreleased
 
