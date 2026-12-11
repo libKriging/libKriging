@@ -95,6 +95,11 @@ target_link_libraries(ThetaUpperExtensionTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries ThetaUpperExtensionTest)
 catch_discover_tests(ThetaUpperExtensionTest)
 
+add_executable(PrematureConvergenceTest PrematureConvergenceTest.cpp)
+target_link_libraries(PrematureConvergenceTest LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries PrematureConvergenceTest)
+catch_discover_tests(PrematureConvergenceTest)
+
 add_executable(NuggetShareTest NuggetShareTest.cpp)
 target_link_libraries(NuggetShareTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries NuggetShareTest)

@@ -27,7 +27,8 @@
 #'   off.
 #' @param l Log level of the optimizer (\code{0} none to \code{5} trace).
 #' @param max_restart Restarts of one optimizer start converging to a bound or
-#'   to a worse objective; \code{0} no restart.
+#'   to a worse objective, and resumes of a start stopped with a large
+#'   gradient; \code{0} no restart.
 #' @param max_iteration Maximum number of iterations of the optimizer.
 #' @param gradient_tolerance Convergence tolerance on the gradient.
 #' @param objective_rel_tolerance Convergence tolerance on the relative change

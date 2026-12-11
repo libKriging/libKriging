@@ -4395,16 +4395,23 @@ void Kriging::fit_impl(const arma::vec& y,
           using libKriging::detail::RestartPolicy;
           RestartPolicy restarts({Optim::max_restart, optimizer.factr, /*worse_criterion=*/true});
           arma::vec best_gamma = gamma_tmp;
+          std::string best_task;
+          // Last evaluated point of the optimizer, with its value and gradient:
+          // where L-BFGS-B stops (a converged run ends on an accepted point)
+          arma::vec last_x, last_grad;
+          double last_f = arma::datum::inf;
+          auto ofn_track
+              = [&m, &fit_ofn, &last_x, &last_grad, &last_f](const arma::vec& vals_inp, arma::vec& grad_out) -> double {
+            const double f = fit_ofn(vals_inp, &grad_out, &m);
+            last_x = vals_inp;
+            last_grad = grad_out;
+            last_f = f;
+            return f;
+          };
 
           while (true) {
             auto opt_result = optimizer.minimize(
-                [&m, &fit_ofn](const arma::vec& vals_inp, arma::vec& grad_out) -> double {
-                  return fit_ofn(vals_inp, &grad_out, &m);
-                },
-                gamma_tmp,
-                gamma_lower_local.memptr(),
-                gamma_upper_local.memptr(),
-                bounds_type.memptr());
+                ofn_track, gamma_tmp, gamma_lower_local.memptr(), gamma_upper_local.memptr(), bounds_type.memptr());
 
             if (Optim::log_level > Optim::log_info) {
               std::lock_guard<std::mutex> log_lock(log_mutex);
@@ -4413,8 +4420,10 @@ void Kriging::fit_impl(const arma::vec& y,
                          << ", task=" << opt_result.task << arma::endl;
             }
 
-            if (restarts.record(opt_result.f_opt))
+            if (restarts.record(opt_result.f_opt)) {
               best_gamma = gamma_tmp;
+              best_task = opt_result.task;
+            }
 
             // check theta part for distance to bounds
             arma::vec theta_part = (m_noise_model != NoiseModel::None && Optim::reparametrize)
@@ -4450,6 +4459,68 @@ void Kriging::fit_impl(const arma::vec& y,
 
             gamma_lower_local = arma::min(gamma_tmp, gamma_lower_local);
             gamma_upper_local = arma::max(gamma_tmp, gamma_upper_local);
+          }
+
+          // Premature stop on the relative reduction of the objective (#534):
+          // L-BFGS-B stops when an iteration lowers the objective by less than
+          // factr * epsmch relative to it. In a valley that is flat along one
+          // direction (e.g. a range that barely changes the objective) the
+          // limited-memory Hessian takes small steps along it and the test
+          // fires while the projected gradient is still large in the other
+          // directions. The run is then resumed from the point reached with a
+          // fresh memory (its first step is along the projected gradient),
+          // while the projected gradient g predicts, at unit curvature in the
+          // optimizer's (log) variables, a decrease 0.5 |g|^2 above that
+          // same tolerance, and while the resumed run improves on it; at most
+          // Optim::max_restart resumes (0: off).
+          {
+            // Not after the iteration cap (Optim::max_iteration bounds the cost)
+            // nor after a line search failure (RestartPolicy)
+            auto resumable
+                = [](const std::string& task) { return task.rfind("CONVERGENCE: REL_REDUCTION_OF_F", 0) == 0; };
+            // Value and gradient at best_gamma: those of the optimizer's last
+            // evaluation when it is there (a converged run), else evaluated
+            arma::vec grad(gd);
+            auto value_grad_at_best = [&]() -> double {
+              if (last_x.n_elem == best_gamma.n_elem && arma::approx_equal(last_x, best_gamma, "absdiff", 0.0)) {
+                grad = last_grad;
+                return last_f;
+              }
+              return fit_ofn(best_gamma, &grad, &m);
+            };
+            int resumes = 0;
+            if (resumable(best_task) && Optim::max_restart > 0) {
+              double f_best = value_grad_at_best();
+              while (resumes < Optim::max_restart) {
+                arma::vec pg = grad;  // projected gradient (bounds of the last run)
+                for (arma::uword i = 0; i < gd; ++i)
+                  if ((best_gamma.at(i) <= gamma_lower_local.at(i) && pg.at(i) > 0.0)
+                      || (best_gamma.at(i) >= gamma_upper_local.at(i) && pg.at(i) < 0.0))
+                    pg.at(i) = 0.0;
+                const double f_tol = optimizer.factr * arma::datum::eps * std::max(1.0, std::abs(f_best));
+                if (!(0.5 * arma::dot(pg, pg) > f_tol))
+                  break;
+                gamma_tmp = best_gamma;
+                auto opt_result = optimizer.minimize(
+                    ofn_track, gamma_tmp, gamma_lower_local.memptr(), gamma_upper_local.memptr(), bounds_type.memptr());
+                resumes++;
+                if (Optim::log_level > Optim::log_info) {
+                  std::lock_guard<std::mutex> log_lock(log_mutex);
+                  arma::cout << "  Start " << (start_idx + 1) << ", resume " << resumes << " (projected gradient norm "
+                             << arma::norm(pg) << "): f_opt=" << opt_result.f_opt
+                             << ", num_iters=" << opt_result.num_iters << ", task=" << opt_result.task << arma::endl;
+                }
+                if (!(opt_result.f_opt < f_best))
+                  break;
+                const bool improved = opt_result.f_opt < f_best - f_tol;
+                best_gamma = gamma_tmp;
+                f_best = opt_result.f_opt;
+                if (!improved || !resumable(opt_result.task))
+                  break;
+                f_best = value_grad_at_best();
+              }
+              restarts.record(f_best);
+            }
           }
 
           // Ranges at their upper bound (#519): inactive or linear inputs,
