@@ -18,7 +18,7 @@ Changes after 2.0.0-rc4. At the 2.0.0 release, the entries of this section are m
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08) and **2.0.0-rc4** (2026-12-11) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08) and **2.0.0-rc4** (2026-12-12) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -1566,7 +1566,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
-| [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-11 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535). |
+| [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539). |
 | [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
