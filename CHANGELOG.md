@@ -1238,6 +1238,12 @@ Not visible to users of the library; summarized, see the pull requests for detai
   The noise constraint is now `GreaterThan(0)`, the model is in float64 like the data, and the
   outputs are standardized as with scikit-learn's `normalize_y=True` (the outputscale starts at 1
   and 100 Adam steps did not reach the scale of raw outputs: branin Q2 0.95-0.97, now 0.997).
+- **Comparison benchmark, Python jobs** (#538): after 2 consecutive timeouts of a package on a (function, n)
+  its other repetitions are recorded as `skipped` (`--max-timeouts`; SMT spent 100 of its ~250 min
+  on 20 timeouts, borehole and Hartmann-6 at n = 1000); what the packages print is discarded (SMT
+  printed ~800k lines of eigenvalues per job); rows are written as they come and uploaded even if
+  the job fails. The SMT job of the #535 merge was lost with its runner after 53 min ("The hosted
+  runner lost communication with the server"), a first in 122 runs.
 - **Release workflows and OpenBLAS 0.3.20** (#471): the Linux jobs of `release-r`, `-octave`,
   `-cpp`, `-matlab` and `-julia` now set `OPENBLAS_CORETYPE=Haswell`, as the CI workflows do
   since #429: Ubuntu 22.04's OpenBLAS 0.3.20 picks its Cooperlake kernels on Xeon 6973P-C

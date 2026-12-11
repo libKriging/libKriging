@@ -98,6 +98,7 @@ jobs:
             --packages "${{ matrix.package }}" \
             --out "results/python-${{ matrix.package }}.csv"
       - uses: actions/upload-artifact@v4
+        if: always()  # rows are written as they come: keep them if the job is cut short
         with:
           name: bench-results-python-${{ matrix.package }}
           path: bench/comparison/results
