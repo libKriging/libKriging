@@ -159,7 +159,10 @@ def fit_gpytorch(X, y):
 
     init, lo, hi = _length_scale_init(X)
     train_x = torch.tensor(X, dtype=torch.float64)
-    train_y = torch.tensor(y, dtype=torch.float64)
+    # standardized like sklearn's normalize_y=True: the outputscale starts at 1
+    # and Adam's 100 steps cannot reach the scale of raw outputs (branin: variance ~ 1e4)
+    y_mean, y_std = float(np.mean(y)), float(np.std(y)) or 1.0
+    train_y = torch.tensor((y - y_mean) / y_std, dtype=torch.float64)
 
     class ExactGPModel(gpytorch.models.ExactGP):
         def __init__(self, train_x, train_y, likelihood):
@@ -173,10 +176,17 @@ def fit_gpytorch(X, y):
             return gpytorch.distributions.MultivariateNormal(
                 self.mean_module(x), self.covar_module(x))
 
-    likelihood = gpytorch.likelihoods.GaussianLikelihood()
+    # GaussianLikelihood's default noise constraint is GreaterThan(1e-4): setting
+    # the JITTER (1e-10) noise below it raised a RuntimeError, so every GPyTorch
+    # fit ended in "error". Lower the bound to 0 to fix the noise at JITTER.
+    likelihood = gpytorch.likelihoods.GaussianLikelihood(
+        noise_constraint=gpytorch.constraints.GreaterThan(0.0))
     likelihood.noise = JITTER
     likelihood.noise_covar.raw_noise.requires_grad_(False)
     model = ExactGPModel(train_x, train_y, likelihood)
+    # the data are float64: the modules' parameters default to float32
+    model.double()
+    likelihood.double()
     mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model)
 
     t0 = time.perf_counter()
@@ -202,19 +212,20 @@ def fit_gpytorch(X, y):
             best_loss = loss.item()
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
     model.load_state_dict(best_state)
-    return (model, likelihood), time.perf_counter() - t0
+    return (model, likelihood, y_mean, y_std), time.perf_counter() - t0
 
 
 def pred_gpytorch(m, Xt):
     import torch
     import gpytorch
-    model, likelihood = m
+    model, likelihood, y_mean, y_std = m
     model.eval()
     likelihood.eval()
     test_x = torch.tensor(Xt, dtype=torch.float64)
     with torch.no_grad(), gpytorch.settings.fast_pred_var():
         pred = likelihood(model(test_x))
-    return pred.mean.numpy(), pred.stddev.numpy()
+    return (pred.mean.numpy() * y_std + y_mean,
+            pred.stddev.numpy() * y_std)
 
 
 PACKAGES = {
