@@ -39,6 +39,19 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
   (`deps/build.jl`, MinGW) failed since 2026-10-13. They are no longer exported (inline, defined
   in the header).
 
+### Documentation
+
+- **A multistart can end in another local optimum than 1.2.2** (#533): the gallery case
+  `six_hump_camel` (n = 30, `matern5_2`, seed 1) fits LL -127.23 / test Q2 0.83 with `"BFGS4"`
+  and `"BFGS10"`, where 1.2.2 reached -125.29 / 0.998. Bisected to the log-uniform theta starts
+  of #415 / #418 (the uniform draw of 1.2.2 on the same random numbers finds the optimum); on this
+  data set 10 log-uniform starts all miss it with probability ~7 %. Not a regression of the
+  distribution: on 840 small-n fits 2.0 and 1.2.2 miss as often (welch aside, where 2.0 is far
+  better), and on 2.0 uniform starts would miss more. No change of the fits;
+  docs/Migration-2.0.md §10 gives the workarounds (`"BFGS20"`, given starts),
+  docs/dev/CholJitter.md the measurements, and why a start next to the optimum can miss it
+  (L-BFGS-B's first step on the boxed problem jumps to a corner of the bounds).
+
 
 ## [2.0.0] - unreleased
 
