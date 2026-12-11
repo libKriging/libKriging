@@ -1246,6 +1246,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Comparison benchmark, Python jobs**: after 2 consecutive timeouts of a package on a (function, n)
+  its other repetitions are recorded as `skipped` (`--max-timeouts`; SMT spent 100 of its ~250 min
+  on 20 timeouts, borehole and Hartmann-6 at n = 1000); what the packages print is discarded (SMT
+  printed ~800k lines of eigenvalues per job); rows are written as they come and uploaded even if
+  the job fails. The SMT job of the #535 merge was lost with its runner after 53 min ("The hosted
+  runner lost communication with the server"), a first in 122 runs.
 - **Release workflows and OpenBLAS 0.3.20** (#471): the Linux jobs of `release-r`, `-octave`,
   `-cpp`, `-matlab` and `-julia` now set `OPENBLAS_CORETYPE=Haswell`, as the CI workflows do
   since #429: Ubuntu 22.04's OpenBLAS 0.3.20 picks its Cooperlake kernels on Xeon 6973P-C
