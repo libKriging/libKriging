@@ -87,7 +87,9 @@ class Optim {
 
   // Restarts of one optimizer start (Kriging, WarpKriging) when it converges to
   // a bound or to a worse objective than the previous run, at most this many
-  // times (default 10); 0 = no restart.
+  // times (default 10); 0 = no restart. Also the maximum number of resumes of
+  // a Kriging start that stopped on the relative reduction of the objective
+  // with a projected gradient still large (#534).
   static int max_restart;
   LIBKRIGING_EXPORT static void set_max_restart(int max_restart_val);
   LIBKRIGING_EXPORT static int get_max_restart();
