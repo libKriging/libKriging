@@ -11,61 +11,14 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc4. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
-
-### Fixed
-
-- **Kriging fit stopped before convergence on the relative reduction test of L-BFGS-B** (#534):
-  L-BFGS-B stops when an iteration lowers the objective by less than `factr * epsmch` relative
-  to it (`Optim::objective_rel_tolerance`, 1e-3: 2.2e-6 relative). In a valley flat along one
-  range, the limited-memory Hessian takes small steps along it and this test fired with a large
-  projected gradient in the other ranges: on ishigami (n = 60, matern5_2, LMP, the gallery
-  notebook `objectives-LL-LOO-LMP-gradients_Kriging_python`) the default `BFGS4` fit stopped
-  after 9 iterations at theta = (0.132, 0.072, 2.45), LMP = -196.09, gradient (24.4, 39.2,
-  -0.04), instead of (0.186, 0.130, 0.813), LMP = -193.98. Not the iteration cap (20): the run
-  used 9 iterations. A start that stops on this test is now resumed from the point reached
-  (fresh L-BFGS-B memory) while the projected gradient g predicts a decrease 0.5 |g|^2 above the
-  same tolerance and the resumed run improves, at most `Optim::max_restart` times (0: off).
-  Fitted results change where a start stopped this way; T7 base (n 100 and 200, every objective,
-  2400 data sets): `BFGS4` better by more than 1 log-density unit on 5 sets, worse on none, miss
-  rates unchanged within 1 set, CPU time +0.6 %; `BFGS` (single start) better on 39 sets, worse on
-  3, misses 23.8 % -> 20.0 % (noise-free LL, n 200) and 17.9 % -> 15.4 % (noise-free LMP, n 200).
-
-- **Headers usable from a MinGW (GCC) Windows client**: three member functions defined in the
-  public headers carried `LIBKRIGING_EXPORT` (`Kriging::simulate(..., const char* method, ...)`,
-  `NestedKriging::set_predict_chunk`, `set_warp_subsample`; since #375). In a client the macro is
-  `dllimport`, and GCC refuses a `dllimport` definition: the Windows build of JLibKriging.jl
-  (`deps/build.jl`, MinGW) failed since 2026-10-13. They are no longer exported (inline, defined
-  in the header).
-
-### Documentation
-
-- **A multistart can end in another local optimum than 1.2.2** (#533): the gallery case
-  `six_hump_camel` (n = 30, `matern5_2`, seed 1) fits LL -127.23 / test Q2 0.83 with `"BFGS4"`
-  and `"BFGS10"`, where 1.2.2 reached -125.29 / 0.998. Bisected to the log-uniform theta starts
-  of #415 / #418 (the uniform draw of 1.2.2 on the same random numbers finds the optimum); on this
-  data set 10 log-uniform starts all miss it with probability ~7 %. Not a regression of the
-  distribution: on 840 small-n fits 2.0 and 1.2.2 miss as often (welch aside, where 2.0 is far
-  better), and on 2.0 uniform starts would miss more. No change of the fits;
-  docs/Migration-2.0.md §10 gives the workarounds (`"BFGS20"`, given starts),
-  docs/dev/CholJitter.md the measurements, and why a start next to the optimum can miss it
-  (L-BFGS-B's first step on the boxed problem jumps to a corner of the bounds).
-
-### Development (CI, tests, benchmarks, studies)
-
-- **Comparison benchmark, GPyTorch**: every GPyTorch fit ended in `error` (its column of the
-  report was empty, at least since 2026-12-01): the noise was set to the jitter 1e-10, below
-  `GaussianLikelihood`'s default constraint `GreaterThan(1e-4)`, which raised a `RuntimeError`.
-  The noise constraint is now `GreaterThan(0)`, the model is in float64 like the data, and the
-  outputs are standardized as with scikit-learn's `normalize_y=True` (the outputscale starts at 1
-  and 100 Adam steps did not reach the scale of raw outputs: branin Q2 0.95-0.97, now 0.997).
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03) and **2.0.0-rc3** (2026-12-08) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08) and **2.0.0-rc4** (2026-12-11) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -115,7 +68,8 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
 - **Restarts no longer cascade** (T2, #442): a restart started because the previous run was
   worse does not trigger another one. A few fits end at a slightly different point (§9).
 - **Other changes of the optimization path** (results move, no setting brings 1.2.2 back
-  exactly): log-uniform `theta` starts and the `Random` generator for `WarpKriging` (#418), nugget
+  exactly): log-uniform `theta` starts and the `Random` generator for `WarpKriging` (#418; a
+  multistart can end in another local optimum than 1.2.2, better or worse, measured in #533), nugget
   fits warm-started from the noise-free fit (#383), bounded `kumaraswamy` and the input-collapse
   penalty of monotone warps (#406), a fixed `theta` (`is_theta_estim = false`) kept fixed with
   `"BFGS*"` (#388), the stable Nystrom factorization (#410) (§10).
@@ -170,6 +124,23 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
   At a small share, `sigma2 / (sigma2 + nugget)` rounds 1 - alpha: pass the committed `alpha()`
   to `logLikelihoodFun` to get `logLikelihood()` back exactly. No setting gives the former fits
   (Migration-2.0.md §10).
+- **`Kriging` fit: a start stopped early on the relative reduction test of L-BFGS-B is resumed** (#534):
+  L-BFGS-B stops when an iteration lowers the objective by less than `factr * epsmch` relative
+  to it (`Optim::objective_rel_tolerance`, 1e-3: 2.2e-6 relative). In a valley flat along one
+  range, the limited-memory Hessian takes small steps along it and this test fired with a large
+  projected gradient in the other ranges: on ishigami (n = 60, matern5_2, LMP, the gallery
+  notebook `objectives-LL-LOO-LMP-gradients_Kriging_python`) the default `BFGS4` fit stopped
+  after 9 iterations at theta = (0.132, 0.072, 2.45), LMP = -196.09, gradient (24.4, 39.2,
+  -0.04), instead of (0.186, 0.130, 0.813), LMP = -193.98. Not the iteration cap (20): the run
+  used 9 iterations. A start that stops on this test is now resumed from the point reached
+  (fresh L-BFGS-B memory) while the projected gradient g predicts a decrease 0.5 |g|^2 above the
+  same tolerance and the resumed run improves, at most `Optim::max_restart` times (0: off).
+  Fitted results change where a start stopped this way; T7 base (n 100 and 200, every objective,
+  2400 data sets): `BFGS4` better by more than 1 log-density unit on 5 sets, worse on none, miss
+  rates unchanged within 1 set, CPU time +0.6 %; `BFGS` (single start) better on 39 sets, worse on
+  3, misses 23.8 % -> 20.0 % (noise-free LL, n 200) and 17.9 % -> 15.4 % (noise-free LMP, n 200).
+  No setting gives exactly the former fits: `Optim::set_max_restart(0)` turns these resumes off,
+  and the restarts of §9 with them (Migration-2.0.md §10).
 
 *API*
 
@@ -964,6 +935,21 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- **Headers usable from a MinGW (GCC) Windows client** (#531): three member functions defined in the
+  public headers carried `LIBKRIGING_EXPORT` (`Kriging::simulate(..., const char* method, ...)`,
+  `NestedKriging::set_predict_chunk`, `set_warp_subsample`; since #375). In a client the macro is
+  `dllimport`, and GCC refuses a `dllimport` definition: the Windows build of JLibKriging.jl
+  (`deps/build.jl`, MinGW) failed since 2026-10-13. They are no longer exported (inline, defined
+  in the header).
+- **R: every argument of the settings functions documented** (#535): the 20 arguments of the
+  `optim_*`, `linalg_*` and `parallel_*` settings functions had no `@param`, and `R CMD check` of
+  rlibkriging gave a WARNING ("Undocumented arguments in Rd file").
+- **R tests runnable from the CRAN package built by rlibkriging** (#532): its `tools/setup.sh`
+  comments out every `library(rlibkriging` call of the copied tests, which removed the library
+  call of an Rscript subprocess (`test-SettingsExports.R`) and of a PSOCK worker
+  (`test-KrigingSerialize.R`); `test-NestedKriging.R` called the unexported
+  `load.NestedKriging`. The calls are now `library("rlibkriging")` and
+  `rlibkriging:::load.NestedKriging`.
 - **Python wheels for Windows built without LAPACK** (#471, already in 1.2.2): the wheel build
   (`setup.py`, run by `tools/release/python-release.sh`) did not give CMake the OpenBLAS / LAPACK
   of Miniconda, as `tools/windows/build.sh` does, so Armadillo was configured with
@@ -1246,6 +1232,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Comparison benchmark, GPyTorch** (#539): every GPyTorch fit ended in `error` (its column of the
+  report was empty, at least since 2026-12-01): the noise was set to the jitter 1e-10, below
+  `GaussianLikelihood`'s default constraint `GreaterThan(1e-4)`, which raised a `RuntimeError`.
+  The noise constraint is now `GreaterThan(0)`, the model is in float64 like the data, and the
+  outputs are standardized as with scikit-learn's `normalize_y=True` (the outputscale starts at 1
+  and 100 Adam steps did not reach the scale of raw outputs: branin Q2 0.95-0.97, now 0.997).
 - **Release workflows and OpenBLAS 0.3.20** (#471): the Linux jobs of `release-r`, `-octave`,
   `-cpp`, `-matlab` and `-julia` now set `OPENBLAS_CORETYPE=Haswell`, as the CI workflows do
   since #429: Ubuntu 22.04's OpenBLAS 0.3.20 picks its Cooperlake kernels on Xeon 6973P-C
@@ -1568,6 +1560,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-11 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535). |
 | [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
@@ -1598,8 +1591,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc4...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc4]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...v2.0.0-rc4
 [2.0.0-rc3]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0-rc1

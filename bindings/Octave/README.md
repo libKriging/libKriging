@@ -13,7 +13,7 @@ Download the archive from [libKriging releases](https://github.com/libKriging/li
 
 ```shell
 # see the releases page for the latest version and your platform
-VERSION=1.2.1
+VERSION=1.2.2
 curl -LO https://github.com/libKriging/libKriging/releases/download/v${VERSION}/mLibKriging_${VERSION}_Linux-x86_64.tgz
 tar xzf mLibKriging_${VERSION}_Linux-x86_64.tgz
 octave --path /path/to/mLibKriging
