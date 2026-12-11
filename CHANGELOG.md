@@ -16,6 +16,22 @@ Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are m
 
 ### Fixed
 
+- **Kriging fit stopped before convergence on the relative reduction test of L-BFGS-B** (#534):
+  L-BFGS-B stops when an iteration lowers the objective by less than `factr * epsmch` relative
+  to it (`Optim::objective_rel_tolerance`, 1e-3: 2.2e-6 relative). In a valley flat along one
+  range, the limited-memory Hessian takes small steps along it and this test fired with a large
+  projected gradient in the other ranges: on ishigami (n = 60, matern5_2, LMP, the gallery
+  notebook `objectives-LL-LOO-LMP-gradients_Kriging_python`) the default `BFGS4` fit stopped
+  after 9 iterations at theta = (0.132, 0.072, 2.45), LMP = -196.09, gradient (24.4, 39.2,
+  -0.04), instead of (0.186, 0.130, 0.813), LMP = -193.98. Not the iteration cap (20): the run
+  used 9 iterations. A start that stops on this test is now resumed from the point reached
+  (fresh L-BFGS-B memory) while the projected gradient g predicts a decrease 0.5 |g|^2 above the
+  same tolerance and the resumed run improves, at most `Optim::max_restart` times (0: off).
+  Fitted results change where a start stopped this way; T7 base (n 100 and 200, every objective,
+  2400 data sets): `BFGS4` better by more than 1 log-density unit on 5 sets, worse on none, miss
+  rates unchanged within 1 set, CPU time +0.6 %; `BFGS` (single start) better on 39 sets, worse on
+  3, misses 23.8 % -> 20.0 % (noise-free LL, n 200) and 17.9 % -> 15.4 % (noise-free LMP, n 200).
+
 - **Headers usable from a MinGW (GCC) Windows client**: three member functions defined in the
   public headers carried `LIBKRIGING_EXPORT` (`Kriging::simulate(..., const char* method, ...)`,
   `NestedKriging::set_predict_chunk`, `set_warp_subsample`; since #375). In a client the macro is

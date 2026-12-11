@@ -49,7 +49,7 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 
 | Setter / getter | Default | Kind | Effect | Former variable (ignored) |
 |---|---|---|---|---|
-| `Optim::set_max_restart` / `get_max_restart` | 10 | result | restarts of one optimizer start (Kriging, WarpKriging, MLPKriging) that converged to a bound or to a worse objective than the previous run; 0: none. Setter and getter new in 2.0 (environment variable only in 1.2.2) | `LK_MAX_RESTART` |
+| `Optim::set_max_restart` / `get_max_restart` | 10 | result | restarts of one optimizer start (Kriging, WarpKriging, MLPKriging) that converged to a bound or to a worse objective than the previous run, and resumes of a Kriging start stopped on the relative reduction of the objective with a large projected gradient (#534); 0: none. Setter and getter new in 2.0 (environment variable only in 1.2.2) | `LK_MAX_RESTART` |
 | `Optim::set_max_iteration` / `get_max_iteration` | 20 | result | iterations of each optimizer run | `LK_MAX_ITERATION` |
 | `Optim::set_gradient_tolerance` / `get_gradient_tolerance` | 0.001 | result | stopping tolerance on the projected gradient | `LK_GRADIENT_TOLERANCE` |
 | `Optim::set_objective_rel_tolerance` / `get_objective_rel_tolerance` | 0.001 | result | stopping tolerance on the relative change of the objective | `LK_OBJECTIVE_REL_TOLERANCE` |
