@@ -289,6 +289,15 @@ No setting brings 1.2.2 back for these; they move the results of the fits concer
   (#418), not uniformly (90 % of the uniform starts were in the flat long-range region);
   `WarpKriging` draws from the `Random` generator (`Random::reset_seed` / the `seed` applies), not
   Armadillo's. The joint MLP keeps the uniform draw.
+  On a given data set a multistart can therefore end in another local optimum than with 1.2.2,
+  better or worse: #533 (`six_hump_camel`, n = 30, `matern5_2`, the gallery's seed 1), where
+  `"BFGS10"` ends at LL -127.23 (test Q2 0.83) while 1.2.2 reached -125.29 (Q2 0.998), is a
+  worse one (a 7 % event on that data set). It is not a trend: over 840 small-n fits (21 test
+  functions x 20 designs x 2 kernels, docs/dev/CholJitter.md) 2.0 and 1.2.2 miss their best
+  optimum as often outside `welch` (`"BFGS10"` 11 / 800 each, `"BFGS4"` 48 against 47), and 2.0
+  fits `welch` far better; on 2.0, uniform starts would miss more (`"BFGS10"` 10.5 % against
+  4.5 %). On such a case: more starts (`"BFGS20"`) or given starting points (a `theta` matrix
+  with `is_theta_estim = true`, one row per start).
 - **Nugget fits** (`noise = "nugget"`) warm-start their first BFGS start from the noise-free fit
   (alpha = 0.99) instead of a random start (#383).
 - **Monotone warps** (`boxcox`, `kumaraswamy`, `neural_mono`, `knots`): `kumaraswamy` a, b in
