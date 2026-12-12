@@ -326,6 +326,14 @@ No setting brings 1.2.2 back for these; they move the results of the fits concer
   likelihood and a far smaller error (2 to 170x on the duqling functions concerned).
   Noisy data move at the rounding level. No setting gives the former fits
   (`Optim::use_reparametrize(false)` drops the log scale of theta too).
+- **Starts stopped early by L-BFGS-B resumed** (#534): a `Kriging` start that L-BFGS-B stops on
+  its relative reduction test (`factr`) while the projected gradient still predicts a decrease
+  above that tolerance is resumed from the point reached, at most `Optim::max_restart` times. In a
+  valley flat along one range the start stopped far from the optimum (ishigami, n = 60, LMP:
+  -196.09 instead of -193.98). It changes the fits where a start stopped this way, with a better
+  objective (T7 base, 2400 data sets: `"BFGS4"` better on 5, worse on none; `"BFGS"` better on 39,
+  worse on 3); CPU time +0.6 %. `Optim::set_max_restart(0)` turns these resumes off, and the
+  restarts of §9 with them.
 - **Rounding**: theta gradients summed in one order (T1, #441), covariance / gradient loops on
   OpenMP threads from n = 200 (Linux, MSVC) or 800, objective evaluations at the thread budget
   (#473): last-bit differences, which an ill-conditioned problem can amplify into another optimum.

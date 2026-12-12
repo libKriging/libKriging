@@ -1,8 +1,8 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc3** (2026-12-08) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc4** (2026-12-12) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
-rc2 (2026-12-03) is rc1 with that build fixed. rc3 is rc2 with:
+rc2 (2026-12-03) is rc1 with that build fixed. rc3 (2026-12-08) is rc2 with:
 - three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
   `bench/duqling`, #516), which change fitted results: flat random starts in d >= 30 (#517),
   ranges stopped by their upper bound (#519), the nugget share optimized on a log scale (#521);
@@ -12,22 +12,30 @@ rc2 (2026-12-03) is rc1 with that build fixed. rc3 is rc2 with:
 - the Linux release jobs pinned to the AVX2 kernels of OpenBLAS 0.3.20 (its Cooperlake kernels
   compute wrong products on some runners).
 
+rc4 is rc3 with:
+- a `Kriging` start that L-BFGS-B stopped early on its relative reduction test is resumed
+  (#534), which changes fitted results where a start stopped this way (§10 below);
+- the C++ headers usable from a MinGW (GCC) Windows client (#531: the Windows build of
+  JLibKriging.jl);
+- R: the settings functions fully documented (#535) and the tests runnable from the CRAN package
+  (#532).
+
 The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
 ## Packages of the release candidate
 
-| Package | Version of `2.0.0-rc3` | Where |
+| Package | Version of `2.0.0-rc4` | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc3"` | archives on the GitHub pre-release `v2.0.0-rc3` |
-| Python `pylibkriging` | `2.0.0rc3` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-3` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc3_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc3_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc3` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc4"` | archives on the GitHub pre-release `v2.0.0-rc4` |
+| Python `pylibkriging` | `2.0.0rc4` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
+| R `rlibkriging` | `1.99-4` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc4_*` | GitHub pre-release |
+| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc4_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
+| Julia | `2.0.0-rc4` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
 
 Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc3` once on an index. A release candidate is for testing: rebuild
+`pip install pylibkriging==2.0.0rc4` once on an index. A release candidate is for testing: rebuild
 and reinstall with the final 2.0.0.
 
 ## Breaking changes
@@ -51,6 +59,8 @@ and reinstall with the final 2.0.0.
   below by 3 n eps (#521, no way back). On the duqling benchmark they make noise-free fits up
   to 3 orders of magnitude more accurate in high dimension and on smooth functions; noisy fits
   barely move.
+  New in rc4: a start that L-BFGS-B stopped early on its relative reduction test is resumed
+  (#534; `set_max_restart(0)` turns it off, with the restarts of §9).
 - §11 `sigma2` / `nugget` exactly 0 when `y` lies in the span of the trend (#450).
 - §12 thread budget, parallel multistart, budget 1 in forked children (#415, #446, #460).
 
