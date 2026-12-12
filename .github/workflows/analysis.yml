@@ -105,7 +105,10 @@ jobs:
             # valgrind run: 1h28 (pull_request) to > 2h (push, cancelled at
             # the former 120 min) on #445, 2026-11-05; 300 tests since 2.0:
             # 2h22 to 2h52 on master, cut at 180 min at test 231/300 twice on
-            # #505 (2026-12-01, 2026-12-02)
+            # #505 (2026-12-01, 2026-12-02); 2h05 to > 4h (cancelled) on
+            # #536 to #539, the tests on one core of 4. Since then the tests run
+            # in parallel and the slowest ones are not run under valgrind
+            # (tools/linux-macos/test.sh, tests/memcheck-exclude.txt)
             timeout_minutes: 240
           - name: "Address Sanitizer"
             os: ubuntu-22.04
