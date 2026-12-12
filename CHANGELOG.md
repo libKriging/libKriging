@@ -14,6 +14,17 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Development (CI, tests, benchmarks, studies)
+
+- **Memcheck job: tests in parallel, the slowest ones not under valgrind**: the job took 2 h 05
+  to more than 4 h (cancelled at its 240 min limit on #538), the 303 tests running one after the
+  other while valgrind runs the threads of a process one at a time: one core of the runner's 4.
+  `ctest -T memcheck` now runs `--parallel $(nproc)`; the tests that count or sample threads
+  (`AffinityTest`, `ParallelTest`, `BlasThreadsTest`, `ConcurrentCallsTest`) are `RUN_SERIAL`.
+  The 9 tests of `tests/memcheck-exclude.txt` (fitted results and determinism with large or
+  repeated fits: 50 of the 114 min under valgrind) are not run under valgrind; they still run in
+  every other job, and a name of the list that no longer names a test fails the job.
+
 ### Fixed
 
 - **Kriging fit stopped before convergence on the relative reduction test of L-BFGS-B** (#534):

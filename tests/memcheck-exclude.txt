@@ -1,0 +1,18 @@
+# Tests not run under valgrind in the Memcheck job (tools/linux-macos/test.sh).
+# One exact CTest name per line; '#' starts a comment.
+#
+# They check fitted results and determinism with large or repeated fits, and
+# take 50 of the 114 min of the tests under valgrind (Memcheck of #539,
+# 2026-12-11). Under valgrind they run the code paths of the shorter tests that
+# stay (multistart pool, Kriging / MLPKriging / WarpKriging fits, BLAS
+# backend), with more iterations. They still run in every other job: Release /
+# Debug builds, Coverage, Address / Leak / Thread Sanitizer.
+flat starts: d = 40, the fit is no longer the constant predictor
+MLPKriging multistart: same fit whatever the start delay
+Fitted theta for 200 <= n < 800 matches the shared reference
+MLPKriging predictive variance is calibrated (#407)
+MLPKriging: two fits of the same noisy data are bit-identical
+MLPKriging default optimizer is the multistart BFGS4 (#467)
+BFGS4 with 1 or 4 workers reaches the same optimum
+Multistart fits do not depend on an earlier simulate(seed)
+WarpKriging multistart: same fit whatever the start delay

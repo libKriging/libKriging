@@ -440,20 +440,22 @@ set_tests_properties(GradientThreadsTest/BLAS_NUM_THREADS=1 PROPERTIES ENVIRONME
 add_executable(AffinityTest AffinityTest.cpp)
 target_link_libraries(AffinityTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries AffinityTest)
-catch_discover_tests(AffinityTest)
+catch_discover_tests(AffinityTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(ParallelTest ParallelTest.cpp)
 target_link_libraries(ParallelTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries ParallelTest)
-catch_discover_tests(ParallelTest)
+catch_discover_tests(ParallelTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(BlasThreadsTest BlasThreadsTest.cpp)
 target_link_libraries(BlasThreadsTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries BlasThreadsTest)
-catch_discover_tests(BlasThreadsTest)
+# RUN_SERIAL: these tests count and sample threads; with ctest --parallel (Memcheck
+# job) the other tests would load the cores they measure (#505)
+catch_discover_tests(BlasThreadsTest PROPERTIES RUN_SERIAL TRUE)
 # the hidden [.openblas_env] case needs OPENBLAS_NUM_THREADS at load time
 add_test(NAME BlasThreadsTest/OPENBLAS_NUM_THREADS COMMAND BlasThreadsTest "[.openblas_env]")
-set_tests_properties(BlasThreadsTest/OPENBLAS_NUM_THREADS PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1")
+set_tests_properties(BlasThreadsTest/OPENBLAS_NUM_THREADS PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1" RUN_SERIAL TRUE)
 # bit-identical objective / gradient / update whatever the OpenMP count when the
 # BLAS count cannot change (MKL's results depend on its count: T9; multithreaded
 # Accelerate's may change from one call to the next). The case exists only with
@@ -461,7 +463,7 @@ set_tests_properties(BlasThreadsTest/OPENBLAS_NUM_THREADS PROPERTIES ENVIRONMENT
 # no case (a renamed case, or a comma, which separates names in a Catch2 spec)
 if (OpenMP_CXX_FOUND)
   add_test(NAME BlasThreadsTest/BLAS_NUM_THREADS=1 COMMAND BlasThreadsTest --warn NoTests "*do not depend on the OpenMP thread count")
-  set_tests_properties(BlasThreadsTest/BLAS_NUM_THREADS=1 PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+  set_tests_properties(BlasThreadsTest/BLAS_NUM_THREADS=1 PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1" RUN_SERIAL TRUE)
 endif ()
 
 add_executable(ConcurrentCallsTest ConcurrentCallsTest.cpp)
@@ -480,10 +482,10 @@ else ()
   set(CONCURRENT_CALLS_SPEC "")
   set(CONCURRENT_CALLS_VARIANT_SPEC "[concurrent]")
 endif ()
-catch_discover_tests(ConcurrentCallsTest TEST_SPEC ${CONCURRENT_CALLS_SPEC})
+catch_discover_tests(ConcurrentCallsTest TEST_SPEC ${CONCURRENT_CALLS_SPEC} PROPERTIES RUN_SERIAL TRUE)
 # bit-identical to the sequential results when the OpenBLAS count cannot change
 add_test(NAME ConcurrentCallsTest/OPENBLAS_NUM_THREADS=1 COMMAND ConcurrentCallsTest "${CONCURRENT_CALLS_VARIANT_SPEC}")
-set_tests_properties(ConcurrentCallsTest/OPENBLAS_NUM_THREADS=1 PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1")
+set_tests_properties(ConcurrentCallsTest/OPENBLAS_NUM_THREADS=1 PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1" RUN_SERIAL TRUE)
 
 # BLAS backends (T9): [backend] cases check the backend actually loaded (OpenBLAS,
 # MKL linked or preloaded, Accelerate) and skip the others. On Linux the probe

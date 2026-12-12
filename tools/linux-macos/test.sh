@@ -78,7 +78,21 @@ if [[ "$ENABLE_COVERAGE" == "on" ]]; then
     cmake --build . --target coverage --config "${MODE}"
 elif [[ "$ENABLE_MEMCHECK" == "on" ]]; then
     rc=0
-    ctest -C "${MODE}" ${CTEST_FLAGS} -T memcheck || rc=$?
+    # Tests in parallel, one per core: valgrind runs the threads of a process
+    # one at a time, so a serial run used one core of the runner's 4 (114 min
+    # of tests on #539). The tests that measure threads run alone (RUN_SERIAL,
+    # tests/CMakeLists.txt). The tests of tests/memcheck-exclude.txt are not run
+    # under valgrind (reasons there); their names, anchored, with every regex
+    # character replaced by '.' (any character).
+    MEMCHECK_EXCLUDE=$(grep -v -e '^#' -e '^[[:space:]]*$' "${ROOT_DIR}/tests/memcheck-exclude.txt" \
+      | sed -e 's/[][\\.*^$()+?{}|]/./g' -e 's/^/^/' -e 's/$/$/' | paste -sd '|' -)
+    ctest -C "${MODE}" ${CTEST_FLAGS} -T memcheck --parallel "$(nproc)" -E "${MEMCHECK_EXCLUDE}" || rc=$?
+    # every excluded name must still name a test (a renamed test would run again
+    # under valgrind without notice, or the list would rot)
+    while IFS= read -r name; do
+      ctest -C "${MODE}" -N -R "^$(printf '%s' "$name" | sed 's/[][\\.*^$()+?{}|]/./g')\$" | grep -q "Total Tests: 1$" \
+        || { echo "tests/memcheck-exclude.txt: no test named '$name'"; rc=1; }
+    done < <(grep -v -e '^#' -e '^[[:space:]]*$' "${ROOT_DIR}/tests/memcheck-exclude.txt")
     # The records behind the "Defects" counts of the summary (which only counts
     # them), printed whether the tests pass or not: leak records of every kind
     # CTest counts and valgrind errors, each up to the blank line ending it.
