@@ -1232,6 +1232,24 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- **Memcheck job: tests in parallel, the slowest ones not under valgrind** (#541): the job took 2 h 05
+  to more than 4 h (cancelled at its 240 min limit on #538), the 303 tests running one after the
+  other while valgrind runs the threads of a process one at a time: one core of the runner's 4.
+  `ctest -T memcheck` now runs `--parallel $(nproc)`; the tests that count or sample threads
+  (`AffinityTest`, `ParallelTest`, `BlasThreadsTest`, `ConcurrentCallsTest`) are `RUN_SERIAL`.
+  The 9 tests of `tests/memcheck-exclude.txt` (fitted results and determinism with large or
+  repeated fits: 50 of the 114 min under valgrind) are not run under valgrind; they still run in
+  every other job, and a name of the list that no longer names a test fails the job.
+
+- **CI of the pull requests scoped** (#542): a pull request that changes only documentation (`*.md`,
+  `docs/`) or the benchmark scripts and results (`bench/comparison/`, `bench/duqling/`,
+  `bench/fit-protocol/`, `bench/rationalization/`, `bench/thread-budget/`) no longer runs the
+  `main`, `analysis`, `compat-r`, `binding-api` and `bench-cpp` workflows (about 24 runner hours
+  for #537, #538 and #539 each); `main` still runs on a change of `CHANGELOG.md` (its
+  guideline-checks job runs `check_versions.py`). The R comparison with v0.9.3 (`compat-r`) runs
+  on Linux only in a pull request: its macOS arm64 job compares the same code, and was cancelled
+  for want of a runner on #538 and #539; it still runs on master, weekly and on demand.
+
 - **Comparison benchmark, GPyTorch** (#539): every GPyTorch fit ended in `error` (its column of the
   report was empty, at least since 2026-12-01): the noise was set to the jitter 1e-10, below
   `GaussianLikelihood`'s default constraint `GreaterThan(1e-4)`, which raised a `RuntimeError`.
@@ -1566,7 +1584,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
-| [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539). |
+| [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539), shorter CI (#541, #542). |
 | [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
 | [2.0.0-rc1](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc1) | 2026-12-02 | Release candidate of 2.0.0 (pre-release; R `1.99-1`; no Python package: the Windows wheels did not build, fixed in rc2): see the 2.0.0 section and [docs/release-notes-2.0.md](docs/release-notes-2.0.md). |
