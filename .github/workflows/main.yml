@@ -12,6 +12,20 @@ on:
   pull_request:
     branches:
       - '**'
+    # a pull request that changes only documentation or the benchmark
+    # scripts and results (not built nor tested here) does not run this workflow
+    # (CHANGELOG.md and CITATION.cff still do: guideline-checks runs
+    # tools/release/check_versions.py on them)
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!bench/comparison/**'
+      - '!bench/duqling/**'
+      - '!bench/fit-protocol/**'
+      - '!bench/rationalization/**'
+      - '!bench/thread-budget/**'
+      - 'CHANGELOG.md'
   workflow_dispatch: # test a branch without a pull request
   schedule:
     - cron: '0 2 * * SAT'

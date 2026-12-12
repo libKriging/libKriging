@@ -14,6 +14,17 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc3. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Development (CI, tests, benchmarks, studies)
+
+- **CI of the pull requests scoped**: a pull request that changes only documentation (`*.md`,
+  `docs/`) or the benchmark scripts and results (`bench/comparison/`, `bench/duqling/`,
+  `bench/fit-protocol/`, `bench/rationalization/`, `bench/thread-budget/`) no longer runs the
+  `main`, `analysis`, `compat-r`, `binding-api` and `bench-cpp` workflows (about 24 runner hours
+  for #537, #538 and #539 each); `main` still runs on a change of `CHANGELOG.md` (its
+  guideline-checks job runs `check_versions.py`). The R comparison with v0.9.3 (`compat-r`) runs
+  on Linux only in a pull request: its macOS arm64 job compares the same code, and was cancelled
+  for want of a runner on #538 and #539; it still runs on master, weekly and on demand.
+
 ### Fixed
 
 - **Kriging fit stopped before convergence on the relative reduction test of L-BFGS-B** (#534):

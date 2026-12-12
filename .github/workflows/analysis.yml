@@ -12,6 +12,16 @@ on:
   pull_request:
     branches:
       - '**'
+    # a pull request that changes only documentation or the benchmark
+    # scripts and results (not built nor tested here) does not run this workflow
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'bench/comparison/**'
+      - 'bench/duqling/**'
+      - 'bench/fit-protocol/**'
+      - 'bench/rationalization/**'
+      - 'bench/thread-budget/**'
   workflow_dispatch: # test a branch without a pull request
   schedule:
     - cron: '0 2 * * SAT'
