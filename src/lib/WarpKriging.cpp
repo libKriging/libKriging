@@ -3643,10 +3643,17 @@ void WarpKriging::load_from_json(const nlohmann::json& j) {
   if (j.contains("start_warp_params"))
     m_start_warp_params = colvec_from_json(j["start_warp_params"]);
   m_fitted = j["fitted"].template get<bool>();
-  if (m_is_joint)
+  // An unfitted model has no design (m_X_raw is 0x0) and, for the joint MLP,
+  // no network yet: its input dimension comes from X at fit time (#543).
+  if (m_is_joint && m_X_raw.n_cols > 0)
     ensure_joint_warp(m_X_raw.n_cols);
   arma::vec wp = colvec_from_json(j["warp_params"]);
-  unpack_warp_params(wp);
+  const arma::uword n_expected = total_warp_params();
+  if (wp.n_elem != n_expected)
+    throw std::runtime_error(
+        asString("WarpKriging::load: ", wp.n_elem, " warp parameters found, ", n_expected, " expected by the warping"));
+  if (wp.n_elem > 0)
+    unpack_warp_params(wp);
   // Domain-bounded warps (Knots) carry no serialised state of their own; the
   // input range is recovered deterministically from the restored m_X_raw.
   calibrate_warps();
