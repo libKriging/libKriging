@@ -67,6 +67,29 @@ def test_generic_load_dispatches_classes():
                 os.remove(filename)
 
 
+def test_load_unfitted_models():
+    # An unfitted model saves and loads back (the unfitted MLPKriging used to
+    # crash load() with a segfault, #543), then fits like a new one.
+    X = np.linspace(0.01, 0.99, 8).reshape(-1, 1)
+    y = 1 - 0.5 * (np.sin(12 * X[:, 0]) / (1 + X[:, 0]) + 2 * np.cos(7 * X[:, 0]) * X[:, 0] ** 5 + 0.7)
+    filename = "loading_test_unfitted.json"
+    models = [(m.Kriging, m.Kriging("gauss")),
+              (m.WarpKriging, m.WarpKriging(["kumaraswamy"], "gauss")),
+              (m.MLPKriging, m.MLPKriging(hidden_dims=[8, 4], d_out=2, kernel="gauss"))]
+    try:
+        for cls, model in models:
+            model.save(filename)
+            for loaded in (m.load(filename), cls.load(filename)):
+                assert isinstance(loaded, cls)
+                if hasattr(loaded, "is_fitted"):
+                    assert not loaded.is_fitted()
+            loaded.fit(y, X)
+            assert np.all(np.isfinite(loaded.predict(X, return_stdev=True)[0]))
+    finally:
+        if os.path.exists(filename):
+            os.remove(filename)
+
+
 def test_pickle_roundtrip_all_classes():
     import pickle
 

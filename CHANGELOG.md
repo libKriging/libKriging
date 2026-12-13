@@ -14,6 +14,18 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc4. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Fixed
+- **`load()` of an unfitted `MLPKriging` no longer crashes** (#543): the joint MLP is built at fit
+  time from the input dimension of `X`, but `load()` built a 0-input network and read its weights
+  from the empty `warp_params` of the file (segfault of the Python process, and of any C++ caller).
+  An unfitted model now loads unfitted and fits like a new one; a `warp_params` whose size does
+  not match the warping raises an error instead of reading out of bounds.
+- **R: `predict`, `simulate` and `update` exported again** (#544): the generics of `stats` are
+  re-exported, so that `rlibkriging::predict(k, ...)` works as in 1.x (where the DiceKriging-compat
+  classes exported them through `exportMethods()`, removed from this package with these classes).
+  DiceView 4.0 calls `rlibkriging::predict`: `sectionview()`, `sectionview3d()`,
+  `contourview()`... of a libKriging model failed with the R package of the libKriging release.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates

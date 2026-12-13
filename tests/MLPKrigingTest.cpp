@@ -202,6 +202,41 @@ static void test_save_load_dispatch() {
 }
 
 // ==========================================================================
+//  Test: save/load of an unfitted MLPKriging (issue #543)
+//
+//  The joint MLP is built at fit time from the input dimension of X: an
+//  unfitted model has no network and no warp parameters. load() used to build
+//  a 0-input network and read its parameters out of an empty vector (segfault).
+// ==========================================================================
+static void test_save_load_unfitted() {
+  std::cout << "=== Test: save/load of an unfitted MLPKriging (issue #543) ===" << std::endl;
+
+  MLPKriging model({8, 4}, 2, "selu", "gauss");
+  const std::string filename = "mlp_unfitted_test.json";
+  model.save(filename);
+  assert(KrigingLoader::describe(filename) == KrigingLoader::KrigingType::MLPKriging);
+
+  MLPKriging loaded = MLPKriging::load(filename);
+  std::remove(filename.c_str());
+  if (loaded.is_fitted())
+    throw std::runtime_error("unfitted MLPKriging reloaded as fitted");
+
+  // The reloaded model fits and predicts like a new one.
+  arma::vec X_train = arma::linspace(0.01, 0.99, 8);
+  arma::mat X_mat(X_train.n_elem, 1);
+  X_mat.col(0) = X_train;
+  arma::vec y(X_train.n_elem);
+  for (arma::uword i = 0; i < X_train.n_elem; ++i)
+    y(i) = f1d(X_train(i));
+  loaded.fit(y, X_mat, Trend::RegressionModel::Constant, false, "Adam", "LL", {{"max_iter_adam", "50"}});
+  auto [mean, _stdev, _cov, _mean_deriv, _stdev_deriv] = loaded.predict(X_mat, true, false);
+  if (!(mean.n_elem == X_mat.n_rows && mean.is_finite()))
+    throw std::runtime_error("reloaded unfitted MLPKriging: bad prediction after fit");
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
+// ==========================================================================
 //  Test: default single-start optimiser actually optimises (issue #382)
 //
 //  The default fit used to stop after a few ms at a poor optimum: the joint
@@ -270,6 +305,7 @@ int main() {
     test_mlp_kriging_basic();
     test_predict_derivative();
     test_save_load_dispatch();
+    test_save_load_unfitted();
     test_default_optim_branin();
 
     std::cout << "============================================\n"
