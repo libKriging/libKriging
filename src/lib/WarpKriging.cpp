@@ -3650,8 +3650,8 @@ void WarpKriging::load_from_json(const nlohmann::json& j) {
   arma::vec wp = colvec_from_json(j["warp_params"]);
   const arma::uword n_expected = total_warp_params();
   if (wp.n_elem != n_expected)
-    throw std::runtime_error(asString("WarpKriging::load: ", wp.n_elem, " warp parameters found, ", n_expected,
-                                      " expected by the warping"));
+    throw std::runtime_error(
+        asString("WarpKriging::load: ", wp.n_elem, " warp parameters found, ", n_expected, " expected by the warping"));
   if (wp.n_elem > 0)
     unpack_warp_params(wp);
   // Domain-bounded warps (Knots) carry no serialised state of their own; the
