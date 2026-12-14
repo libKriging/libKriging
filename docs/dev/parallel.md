@@ -298,7 +298,8 @@ as fast as setting `OPENBLAS_NUM_THREADS` before loading (RESULTS.md, section 9)
 `pthread_atfork` handlers (`Kriging.cpp`) set BLAS and OpenMP to 1 thread around
 `fork()` and restore the parent's counts after (R `parallel::mclapply`, #325 /
 #387). They also hold the library's mutexes across `fork()` (the OpenBLAS count
-state of 3.1 and the `rcond` mutex of `LinearAlgebra::rcond_chol`): a `fork()`
+state of 3.1, the `rcond` mutex of `LinearAlgebra::rcond_chol` and the mutex of the
+committed-residual counters, taken at the end of each noise-free fit, #547): a `fork()`
 made while another thread fits no longer leaves one of them locked in the
 child, which deadlocked at its first fit; the child also drops the count
 requests of the parent's other threads. The prepare handler first initializes
@@ -318,7 +319,15 @@ calls can leave MKL's fast memory manager locked in the child (deadlock in
 locks too, e.g. `mkl_serv_lock` while it loads a CPU-specific kernel library at the first call of
 a routine (`mkl_serv_load_dll`, seen once in 20 runs of the fork case with the INTEL layer, #508),
 so a `fork()` concurrent with MKL work is not fork-safe in general (POSIX only guarantees
-async-signal-safe calls in the child of a multithreaded process). Since #508 a pool in a
+async-signal-safe calls in the child of a multithreaded process). **OpenBLAS limitation**
+(#547): OpenBLAS builds without `USE_TLS` (Ubuntu's 0.3.20 and 0.3.26; `develop` alike) serialize
+their buffer allocator, `blas_memory_alloc`, with a static `alloc_lock` that their own fork handler
+(`blas_thread_shutdown_`) does not take. A `fork()` while another thread holds it leaves it locked
+in the child, which hangs at its first BLAS call needing a buffer (3 hangs in 1986 forks of the fork
+case, Ubuntu 0.3.26, all there; once in the v2.0.0-rc5 Octave Linux release job). The library can
+neither take nor reset that lock and there is no runtime switch: fork from a thread with no
+concurrent BLAS work in the process (R's `mclapply` does). The fork case reports such a hang as a
+warning (the child's SIGALRM handler reads its stack, glibc Linux) and fails on any other. Since #508 a pool in a
 fork child (budget capped at 1) runs its tasks on the calling thread, which removes the deadlock at
 the exit of the pool worker (`mm_cleanup_thread_cbk`, the most frequent one: 2 of 10 runs of the
 fork case without the workaround, GNU layer, MKL 2020.4; 0 of 20 after), not the others. The CI
@@ -486,6 +495,8 @@ variables of the runtimes (OpenMP, BLAS) and of the benchmarks.
   (MinGW, GCC on macOS); Accelerate's count not driven
   ([T6](rationalization/T6-thread-safety.md)).
 - MKL after `fork()` with concurrent MKL work: `MKL_DISABLE_FAST_MM=1` (section 7, T9).
+- OpenBLAS (builds without `USE_TLS`) after `fork()` with concurrent BLAS work: the child can
+  hang in OpenBLAS's allocator lock, no workaround (section 7, #547).
 - Linux CI on Xeon 6973P (OpenBLAS 0.3.20 `Cooperlake`, section 4): the Octave,
   R (`main.yml`) and coverage (`analysis.yml`) jobs failed the same way; every
   Linux job of these workflows now sets `OPENBLAS_CORETYPE=Haswell`; drop it with

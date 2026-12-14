@@ -386,6 +386,7 @@ void libkriging_atfork_prepare() {
   // locked first: no concurrent scope changes the count between the two lines
   libKriging::detail::blas_count_fork_prepare();
   libKriging::detail::rcond_mutex().lock();
+  libKriging::detail::residual_mutex().lock();
   if (omp_runtime_forks_itself) {
     atfork_saved = libKriging::detail::BlasThreadState();
     atfork_saved.blas = libKriging::detail::get_openblas_threads();
@@ -401,6 +402,7 @@ void libkriging_atfork_parent() {
     libKriging::detail::set_openblas_threads(atfork_saved.blas);  // the OpenMP count was not touched
   else
     libKriging::detail::restore_blas_threads(atfork_saved);
+  libKriging::detail::residual_mutex().unlock();
   libKriging::detail::rcond_mutex().unlock();
   libKriging::detail::blas_count_fork_parent();
 }
@@ -417,6 +419,7 @@ void libkriging_atfork_child() {
     }
   }
 #endif
+  libKriging::detail::residual_mutex().unlock();
   libKriging::detail::rcond_mutex().unlock();
   libKriging::detail::blas_count_fork_child();
   // budget of 1 in the child whatever the OpenMP runtime (none, libgomp,

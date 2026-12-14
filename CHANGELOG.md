@@ -14,6 +14,19 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Fixed
+
+- Fork safety: the mutex of the committed-residual counters, taken at the end of every noise-free
+  fit, is held by the `pthread_atfork` handlers like the `rcond` one, so the child of a `fork()`
+  made while another thread ends a fit no longer inherits it locked (#547).
+
+### Developer
+
+- `fork() during concurrent fits` (`ConcurrentCallsTest`): a child that hangs in OpenBLAS's
+  buffer allocator lock (`blas_memory_alloc`, held by a parent's thread at `fork()`, OpenBLAS
+  builds without `USE_TLS`) is reported as a warning, any other hang still fails; the OpenBLAS
+  limitation is documented with MKL's in `docs/dev/parallel.md` section 7 (#547).
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
