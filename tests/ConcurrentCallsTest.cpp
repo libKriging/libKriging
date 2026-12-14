@@ -427,6 +427,9 @@ constexpr char kVerdictOpenBlasLock = 5;
 #include <cstring>
 #define LK_TEST_FORK_CLASSIFY 1
 namespace {
+// Code run in the fork child only, which ends by exec, _exit or a signal:
+// gcov never writes its counts there, so the coverage build cannot measure it.
+// LCOV_EXCL_START
 volatile pid_t fork_child_tid = 0;  // the child's thread that runs the fit
 int fork_child_fd = -1;             // write end of the verdict pipe
 
@@ -490,6 +493,7 @@ void arm_hang_classifier(int fd) {
   sigemptyset(&sa.sa_mask);
   sigaction(SIGALRM, &sa, nullptr);
 }
+// LCOV_EXCL_STOP
 }  // namespace
 #endif
 
