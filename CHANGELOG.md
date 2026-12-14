@@ -11,26 +11,14 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc4. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
-
-### Fixed
-- **`load()` of an unfitted `MLPKriging` no longer crashes** (#543): the joint MLP is built at fit
-  time from the input dimension of `X`, but `load()` built a 0-input network and read its weights
-  from the empty `warp_params` of the file (segfault of the Python process, and of any C++ caller).
-  An unfitted model now loads unfitted and fits like a new one; a `warp_params` whose size does
-  not match the warping raises an error instead of reading out of bounds.
-- **R: `predict`, `simulate` and `update` exported again** (#544): the generics of `stats` are
-  re-exported, so that `rlibkriging::predict(k, ...)` works as in 1.x (where the DiceKriging-compat
-  classes exported them through `exportMethods()`, removed from this package with these classes).
-  DiceView 4.0 calls `rlibkriging::predict`: `sectionview()`, `sectionview3d()`,
-  `contourview()`... of a libKriging model failed with the R package of the libKriging release.
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08) and **2.0.0-rc4** (2026-12-12) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12) and **2.0.0-rc5** (2026-12-13) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -947,6 +935,16 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- **`load()` of an unfitted `MLPKriging` no longer crashes** (#543): the joint MLP is built at fit
+  time from the input dimension of `X`, but `load()` built a 0-input network and read its weights
+  from the empty `warp_params` of the file (segfault of the Python process, and of any C++ caller).
+  An unfitted model now loads unfitted and fits like a new one; a `warp_params` whose size does
+  not match the warping raises an error instead of reading out of bounds.
+- **R: `predict`, `simulate` and `update` exported again** (#544): the generics of `stats` are
+  re-exported, so that `rlibkriging::predict(k, ...)` works as in 1.x (where the DiceKriging-compat
+  classes exported them through `exportMethods()`, removed from this package with these classes).
+  DiceView 4.0 calls `rlibkriging::predict`: `sectionview()`, `sectionview3d()`,
+  `contourview()`... of a libKriging model failed with the R package of the libKriging release.
 - **Headers usable from a MinGW (GCC) Windows client** (#531): three member functions defined in the
   public headers carried `LIBKRIGING_EXPORT` (`Kriging::simulate(..., const char* method, ...)`,
   `NestedKriging::set_predict_chunk`, `set_warp_subsample`; since #375). In a client the macro is
@@ -1596,6 +1594,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc5](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc5) | 2026-12-13 | Fifth release candidate of 2.0.0 (pre-release; Python `2.0.0rc5`, R `1.99-5`): rc4 + `load()` of an unfitted `MLPKriging` no longer crashes (#543), R exports `predict` / `simulate` / `update` again (#544). |
 | [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539), shorter CI (#541, #542). |
 | [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
 | [2.0.0-rc2](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc2) | 2026-12-03 | Second release candidate of 2.0.0 (pre-release; Python `2.0.0rc2`, R `1.99-2`): rc1 + the Windows Python wheel build fix. |
@@ -1627,8 +1626,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc4...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc5...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc5]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc4...v2.0.0-rc5
 [2.0.0-rc4]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...v2.0.0-rc4
 [2.0.0-rc3]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc1...v2.0.0-rc2
