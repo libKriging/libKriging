@@ -409,6 +409,94 @@ TEST_CASE("Parallel::get_num_threads is not divided between concurrent calls", "
 }
 
 #if defined(LK_TEST_FORK) && !defined(LK_TEST_TSAN)
+// Verdict of a child that hangs in OpenBLAS (#547). OpenBLAS builds without
+// USE_TLS (Ubuntu 0.3.20, 0.3.26; develop alike) serialize their buffer
+// allocator, blas_memory_alloc, with a static `alloc_lock` that their fork
+// handler does not take: a fork() made while one of the parent's threads holds
+// it leaves it locked in the child, whose first BLAS call needing a buffer
+// waits forever (gdb: 3 hangs in 1986 forks, all of them there). The library
+// can neither take nor reset that lock: a limitation of OpenBLAS, as MKL's
+// (docs/dev/parallel.md 7), reported as a warning. A child that hangs anywhere
+// else (one of the library's locks) still fails the test.
+constexpr char kVerdictOpenBlasLock = 5;
+#if defined(__linux__) && defined(__GLIBC__)
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <cstring>
+#define LK_TEST_FORK_CLASSIFY 1
+namespace {
+// Code run in the fork child only, which ends by exec, _exit or a signal:
+// gcov never writes its counts there, so the coverage build cannot measure it.
+// LCOV_EXCL_START
+volatile pid_t fork_child_tid = 0;  // the child's thread that runs the fit
+int fork_child_fd = -1;             // write end of the verdict pipe
+
+bool in_libc(const void* pc) {
+  Dl_info info;
+  if (!dladdr(pc, &info) || !info.dli_fname)
+    return false;
+  const char* base = std::strrchr(info.dli_fname, '/');
+  base = base ? base + 1 : info.dli_fname;
+  return std::strncmp(base, "libc.so", 7) == 0 || std::strncmp(base, "libpthread", 10) == 0;
+}
+
+bool in_openblas(const void* pc) {
+  Dl_info info;
+  // the path: libopenblas.so.0, or Debian's openblas-pthread/libblas.so.3
+  return dladdr(pc, &info) && info.dli_fname && std::strstr(info.dli_fname, "openblas");
+}
+
+// SIGALRM of a hung child. The process is stuck already: backtrace / dladdr
+// are not async-signal-safe, so the handler is one-shot (SA_RESETHAND) and
+// re-arms the alarm with the default action, so that a hang in the handler
+// ends as the plain timeout.
+void classify_hang(int) {
+  if (static_cast<pid_t>(syscall(SYS_gettid)) != fork_child_tid) {
+    // another thread of the child (OpenBLAS's) got the signal: the fitting thread decides
+    signal(SIGALRM, classify_hang);
+    syscall(SYS_tgkill, getpid(), fork_child_tid, SIGALRM);
+    return;
+  }
+  // from here a second SIGALRM terminates the child (default action, unblocked)
+  signal(SIGALRM, SIG_DFL);
+  sigset_t alrm;
+  sigemptyset(&alrm);
+  sigaddset(&alrm, SIGALRM);
+  pthread_sigmask(SIG_UNBLOCK, &alrm, nullptr);
+  alarm(10);
+  void* pcs[64];
+  const int n = backtrace(pcs, 64);
+  // pcs: this handler, the signal trampoline (libc), then the interrupted
+  // code: its innermost frame outside libc (futex, pthread_mutex_lock) decides
+  int i = 0;
+  while (i < n && !in_libc(pcs[i]))
+    ++i;
+  while (i < n && in_libc(pcs[i]))
+    ++i;
+  if (i < n && in_openblas(pcs[i])) {
+    const char verdict = kVerdictOpenBlasLock;
+    (void)!write(fork_child_fd, &verdict, 1);
+    _exit(verdict);
+  }
+  raise(SIGALRM);
+}
+
+void arm_hang_classifier(int fd) {
+  fork_child_tid = static_cast<pid_t>(syscall(SYS_gettid));
+  fork_child_fd = fd;
+  struct sigaction sa;
+  std::memset(&sa, 0, sizeof sa);
+  sa.sa_handler = classify_hang;
+  sa.sa_flags = SA_RESETHAND;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGALRM, &sa, nullptr);
+}
+// LCOV_EXCL_STOP
+}  // namespace
+#endif
+
 // fork() from one thread while others fit: the child runs a fit of its own
 // (no lock held by a thread that does not exist in the child, no scope of
 // those threads left in effect), the parent gets its count back.
@@ -418,6 +506,13 @@ TEST_CASE("fork() during concurrent fits", "[threads][concurrent][fork]") {
   const int initial = blas_count();
   const int caller = std::max(1, std::min(3, initial));
   set_blas_count(caller);
+#if defined(LK_TEST_FORK_CLASSIFY)
+  {
+    // loads libgcc_s in the parent: the first backtrace() of a process dlopen()s it
+    void* pc[1];
+    (void)backtrace(pc, 1);
+  }
+#endif
   arma::arma_rng::set_seed(5);
   const arma::mat X = arma::randu(60, 2);
   const arma::vec y = arma::sum(arma::sin(3 * X), 1);
@@ -440,7 +535,11 @@ TEST_CASE("fork() during concurrent fits", "[threads][concurrent][fork]") {
     const pid_t pid = fork();
     if (pid == 0) {
       close(fds[0]);
-      // alarm: a deadlock in the child fails the test instead of hanging it
+      // alarm: a deadlock in the child fails the test instead of hanging it,
+      // unless it is in OpenBLAS's allocator lock (classify_hang, #547)
+#if defined(LK_TEST_FORK_CLASSIFY)
+      arm_hang_classifier(fds[1]);
+#endif
       alarm(60);
       char verdict = blas_count() > 1 ? 2 : 0;
       if (verdict == 0) {
@@ -457,7 +556,11 @@ TEST_CASE("fork() during concurrent fits", "[threads][concurrent][fork]") {
     close(fds[0]);
     int status = 0;
     REQUIRE(waitpid(pid, &status, 0) == pid);
-    if (!got || verdict != 0) {
+    if (got && verdict == kVerdictOpenBlasLock) {
+      WARN("child " << f
+                    << ": hangs in OpenBLAS's allocator lock, held by a parent's thread at fork() "
+                       "(OpenBLAS limitation, docs/dev/parallel.md 7, #547)");
+    } else if (!got || verdict != 0) {
       ++failures;
       WARN("child " << f << ": " << (got ? "verdict " + std::to_string(verdict) : std::string("no verdict")) << ", "
                     << (WIFEXITED(status) ? "exit " : "signal ")

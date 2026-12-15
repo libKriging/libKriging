@@ -143,13 +143,16 @@ double diag_rcond_lower_bound(arma::uword n, double factor, const arma::vec& dia
   return delta > 0.0 ? delta / (std::sqrt(static_cast<double>(n)) * (dmax + factor * (n - 1))) : 0.0;
 }
 
-std::mutex& residual_mutex() {
-  static std::mutex m;
-  return m;
-}
 double committed_residual_last = 0.0;
 unsigned long long committed_residual_checks = 0, committed_residual_fallbacks = 0;
 }  // namespace
+
+// Guards the committed-residual counters. Also held by the fork handlers
+// (Kriging.cpp): every fit of a noise-free model records its residual here.
+std::mutex& libKriging::detail::residual_mutex() {
+  static std::mutex m;
+  return m;
+}
 
 LIBKRIGING_EXPORT LinearAlgebra::CommittedCholScope::CommittedCholScope() : m_previous(committed_chol()) {
   committed_chol() = true;
@@ -184,7 +187,7 @@ LIBKRIGING_EXPORT double LinearAlgebra::get_chol_residual_tol() {
 }
 
 void LinearAlgebra::record_committed_residual(double residual, bool fallback) {
-  std::lock_guard<std::mutex> lock(residual_mutex());
+  std::lock_guard<std::mutex> lock(libKriging::detail::residual_mutex());
   ++committed_residual_checks;
   if (fallback)
     ++committed_residual_fallbacks;
@@ -194,7 +197,7 @@ void LinearAlgebra::record_committed_residual(double residual, bool fallback) {
 LIBKRIGING_EXPORT void LinearAlgebra::committed_residual_stats(double& last_residual,
                                                                unsigned long long& checks,
                                                                unsigned long long& fallbacks) {
-  std::lock_guard<std::mutex> lock(residual_mutex());
+  std::lock_guard<std::mutex> lock(libKriging::detail::residual_mutex());
   last_residual = committed_residual_last;
   checks = committed_residual_checks;
   fallbacks = committed_residual_fallbacks;
@@ -203,7 +206,7 @@ LIBKRIGING_EXPORT void LinearAlgebra::committed_residual_stats(double& last_resi
 LIBKRIGING_EXPORT void LinearAlgebra::reset_chol_retry_counts() {
   chol_retry_fail = 0;
   chol_retry_rcond = 0;
-  std::lock_guard<std::mutex> lock(residual_mutex());
+  std::lock_guard<std::mutex> lock(libKriging::detail::residual_mutex());
   committed_residual_last = 0.0;
   committed_residual_checks = 0;
   committed_residual_fallbacks = 0;

@@ -72,6 +72,11 @@ void accelerate_single_thread_here(bool pool_with_several_workers = false);
 /// rcond_chol does not inherit it locked. Defined in LinearAlgebra.cpp.
 std::mutex& rcond_mutex();
 
+/// Guards the committed-residual counters (LinearAlgebra::record_committed_residual, taken at the
+/// end of each noise-free fit). Held by the fork handlers like rcond_mutex. Defined in
+/// LinearAlgebra.cpp.
+std::mutex& residual_mutex();
+
 }  // namespace detail
 }  // namespace libKriging
 
