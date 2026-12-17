@@ -599,17 +599,24 @@ sd_new <- rep(0.1, nrow(Xnew))
 s <- simulate(kh, nsim = 10, seed = 123, x = Xnew, with_noise = sd_new^2)
 ```
 
-### 21. Python: `Kriging.simulate` on a nugget model includes the nugget
+### 21. Python and C++: `Kriging.simulate` on a nugget model includes the nugget
 
-**What changed**. Without `with_noise`, the draws of a `noise = "nugget"` model include the
-nugget (as in R and Julia), except with `method = "nystrom"`. 1.2.2 simulated the latent process.
+**What changed**. Without `with_noise` (Python) / `with_nugget` (C++), the draws of a
+`noise = "nugget"` model include the nugget, as in R and Julia, except with `method = "nystrom"`
+(latent process only). 1.2.2 simulated the latent process in Python and C++. C++: since 2.0.0-rc6
+(#549; up to rc5 the C++ default was still the latent process), for
+`simulate(nsim, seed, X_n, will_update)` and `simulate(nsim, seed, X_n, method, will_update)`
+with `"exact"` or `"vecchia"`. Octave / MATLAB take `with_nugget` as an explicit 4th argument
+(`k.simulate(nsim, seed, X, with_nugget, will_update)`), unchanged. `simulateVecchia` keeps its
+explicit `with_nugget = false` default.
 
-Not aligned: the C++ `Kriging::simulate(nsim, seed, X_n, will_update)` of a nugget model still
-draws the latent process (`with_nugget = false`; pass `simulate(nsim, seed, X_n, true,
-will_update)` for the noisy response), and Octave / MATLAB take `with_nugget` as an explicit 4th
-argument (`k.simulate(nsim, seed, X, with_nugget, will_update)`), with no default. The same model
-and seed give the noisy response in R, Python and Julia and the latent process in C++ unless the
-argument is passed.
+**Way back**: `with_noise = False` (Python), `simulate(nsim, seed, X_n, false, will_update)` (C++:
+the 4th argument of the 4-argument overload is `will_update`, not `with_nugget`).
+
+```cpp
+// 1.2.2 / 2.0.0-rc5: k.simulate(10, 123, Xnew)  // latent process
+arma::mat s_latent = k.simulate(10, 123, Xnew, /*with_nugget=*/false, /*will_update=*/false);
+```
 
 ```python
 kn = lk.Kriging(y, X, "gauss", noise="nugget")

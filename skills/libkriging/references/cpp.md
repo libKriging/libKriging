@@ -105,9 +105,11 @@ with_nugget, will_update, "vecchia")` (Nugget) /
 (Heterogeneous), or `simulateVecchia(nsim, seed, X_n, m, with_nugget,
 with_noise)`. `with_noise` (exact and Vecchia `simulate`) holds noise
 VARIANCES, like the `noise` of `fit` / `update`. On a Nugget model,
-`simulate(nsim, seed, X_n, will_update)` draws the latent process (pass
-`with_nugget = true` for the noisy response), unlike the R / Python / Julia
-bindings, which include the nugget by default. LOO / LMP with an
+`simulate(nsim, seed, X_n, will_update)` (and the `method` overload with
+`"exact"` / `"vecchia"`) draws the noisy response, as the bindings; pass
+`simulate(nsim, seed, X_n, /*with_nugget=*/false, will_update)` for the latent
+process (up to 2.0.0-rc5 the C++ default was the latent process; beware: the
+4th bool of the 4-argument overload is `will_update`). LOO / LMP with an
 approximate method (`leaveOneOut("vecchia")`, `logMargPostNystromFun`, …)
 raise `std::invalid_argument` on a Nugget / Heterogeneous model.
 `Kriging::fit_objective_method(objective, method)` returns the canonical

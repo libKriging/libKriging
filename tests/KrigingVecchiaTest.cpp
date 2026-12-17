@@ -856,7 +856,10 @@ TEST_CASE("simulateVecchia with all predecessors matches the exact noise-model l
     // method overloads
     CHECK(arma::approx_equal(
         k.simulate(5, 7, Xt, true, false, "vecchia"), k.simulateVecchia(5, 7, Xt, 0, true), "absdiff", 0.0));
-    CHECK(arma::approx_equal(k.simulate(5, 7, Xt, "vecchia"), k.simulateVecchia(5, 7, Xt), "absdiff", 0.0));
+    // without with_nugget: the noisy response, as the exact simulate() of a nugget model
+    CHECK(arma::approx_equal(k.simulate(5, 7, Xt, "vecchia"), k.simulateVecchia(5, 7, Xt, 0, true), "absdiff", 0.0));
+    CHECK(arma::approx_equal(
+        k.simulate(5, 7, Xt, false, false, "vecchia"), k.simulateVecchia(5, 7, Xt), "absdiff", 0.0));
     CHECK_THROWS_AS(k.simulate(5, 7, Xt, true, true, "vecchia"), std::invalid_argument);
     // with the nugget, a simulation at an observed point reproduces the observation
     CHECK(arma::abs(k.simulateVecchia(20, 9, X.row(0), 0, true) - y(0)).max() < 1e-4);

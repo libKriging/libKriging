@@ -4822,7 +4822,11 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
   if (will_update)
     throw std::invalid_argument(
         "simulate: will_update=true (for update_simulate) is only available with method \"exact\"");
-  return (am.kind == ApproxMethod::Vecchia) ? simulateVecchia(nsim, seed, X_n, am.m) : simulateNystrom(nsim, seed, X_n);
+  // Nugget model: the noisy response, as the exact simulate() and the bindings; "nystrom"
+  // simulates the latent process only
+  return (am.kind == ApproxMethod::Vecchia)
+             ? simulateVecchia(nsim, seed, X_n, am.m, /*with_nugget=*/m_noise_model == NoiseModel::Nugget)
+             : simulateNystrom(nsim, seed, X_n);
 }
 
 LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
@@ -4890,8 +4894,10 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(const int nsim,
                                               const bool will_update) {
   libKriging::detail::BudgetScope budget_scope;  // BLAS at the thread budget for the call
   check_exact_available("simulate", "simulate");
+  // Nugget model: the noisy response (with_nugget=true), as the R / Python / Julia bindings
+  // (2.0.0-rc5 and before: the latent process); simulate(..., with_nugget=false, ...) for it
   if (m_noise_model == NoiseModel::Nugget)
-    return simulate(nsim, seed, X_n, /*with_nugget=*/false, will_update);
+    return simulate(nsim, seed, X_n, /*with_nugget=*/true, will_update);
   arma::mat y_n = simulate_impl(nsim,
                                 seed,
                                 X_n,

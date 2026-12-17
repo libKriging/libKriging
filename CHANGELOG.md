@@ -36,11 +36,14 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
   `load_warp_kriging` / `load_mlp_kriging` in Python), NestedKriging added;
   `skills/libkriging/SKILL.md` §5 no longer describes the `LK_*` environment variables as
   read (ignored since #523) (#549).
-- Documentation: `simulate` of a nugget model without a noise argument draws the noisy response
-  in R, Python and Julia but the latent process in C++ (`simulate(nsim, seed, X_n,
-  will_update)`), and Octave / MATLAB require `with_nugget`: stated in `bindings/README.md`,
-  `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (it read as the latent
-  process everywhere). Behaviour unchanged (#549).
+- C++ (**changes results**): `Kriging::simulate(nsim, seed, X_n, will_update)` and
+  `simulate(nsim, seed, X_n, method, will_update)` (`"exact"`, `"vecchia"`) of a nugget model
+  draw the noisy response (`with_nugget = true`), as the R / Python / Julia bindings; they drew the
+  latent process, so the same model and seed gave different draws in C++ and in the bindings.
+  `"nystrom"` stays latent, `simulateVecchia` keeps its explicit `with_nugget = false` default,
+  Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
+  now passes the flag to C++ (it relied on the former latent default). Documented in
+  `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
 
 ### Developer
 
@@ -209,8 +212,10 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
 - **`simulate(..., with_noise)` takes noise variances** (was standard deviations) for `Kriging`,
   `WarpKriging` and `MLPKriging`; R: a numeric scalar `with_noise` is a variance, not the logical
   nugget flag (§20).
-- **Python `Kriging.simulate` on a nugget model includes the nugget by default** (as R / Julia);
-  `with_noise = False` for the latent process (§21).
+- **Python and C++ `Kriging.simulate` on a nugget model include the nugget by default** (as R /
+  Julia), except with `method = "nystrom"`; `with_noise = False` (Python) /
+  `simulate(nsim, seed, X_n, false, will_update)` (C++) for the latent process (§21; C++ since
+  rc6, #549).
 - **`logLikelihoodFun` without Hessian** in C++ and every binding: Python returns `(ll, grad)`
   (was `(ll, grad, hess)`) and the third positional argument of `Kriging.logLikelihoodFun` is
   `bench`; `WarpKriging` / `MLPKriging` C++ return a pair; Octave / MATLAB two outputs (§22).

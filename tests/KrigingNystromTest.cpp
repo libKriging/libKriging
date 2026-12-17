@@ -758,7 +758,7 @@ TEST_CASE("predictNystrom / simulateNystrom with noise models follow the exact s
     CHECK(arma::abs(sim_var + k_ny.nugget() - pred_var).max() < 0.1 * arma::max(pred_var));
     // and the exact latent simulation has the same marginal variance (up to
     // the trend term and Monte-Carlo noise)
-    const arma::mat sims_ex = k_ex.simulate(4000, 123, Xt.rows(0, 9));
+    const arma::mat sims_ex = k_ex.simulate(4000, 123, Xt.rows(0, 9), /*with_nugget=*/false, /*will_update=*/false);
     CHECK(arma::abs(arma::var(sims_ex, 0, 1) - sim_var).max() < 0.15 * arma::max(sim_var) + 1e-3);
   }
   SECTION("Heterogeneous") {

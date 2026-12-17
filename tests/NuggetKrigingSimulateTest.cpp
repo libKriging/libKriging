@@ -38,7 +38,7 @@ TEST_CASE("NuggetKrigingSimulateTest - Check predict is consistent with simulate
 
     // Run many simulations
     const int n_sim = 1000;
-    arma::mat sims = nk.simulate(n_sim, 456, X_test, false);  // without nugget for comparison
+    arma::mat sims = nk.simulate(n_sim, 456, X_test, /*with_nugget=*/false, /*will_update=*/false);  // without nugget for comparison
 
     // Compute empirical mean
     arma::vec mean_sim = arma::mean(sims, 1);
@@ -63,7 +63,7 @@ TEST_CASE("NuggetKrigingSimulateTest - Check predict is consistent with simulate
 
     // Run many simulations WITHOUT nugget to compare with process stdev
     const int n_sim = 1000;
-    arma::mat sims = nk.simulate(n_sim, 789, X_test, false);  // without nugget
+    arma::mat sims = nk.simulate(n_sim, 789, X_test, /*with_nugget=*/false, /*will_update=*/false);  // without nugget
 
     // Compute empirical standard deviation
     arma::vec stdev_sim = arma::stddev(sims, 0, 1);
@@ -94,7 +94,7 @@ TEST_CASE("NuggetKrigingSimulateTest - Check predict is consistent with simulate
     // Unlike standard Kriging, nugget kriging simulations at training points
     // should not exactly match training data (due to nugget/noise)
     const int n_sim = 500;
-    arma::mat sims = nk.simulate(n_sim, 111, X, false);  // without nugget
+    arma::mat sims = nk.simulate(n_sim, 111, X, /*with_nugget=*/false, /*will_update=*/false);  // without nugget
 
     // Mean should be reasonably close but not exact
     arma::vec mean_sim = arma::mean(sims, 1);
@@ -114,4 +114,38 @@ TEST_CASE("NuggetKrigingSimulateTest - Check predict is consistent with simulate
     // At least some points should show the nugget effect
     CHECK(n_different > 0);
   }
+}
+
+TEST_CASE("NuggetKrigingSimulateTest - default of simulate without with_nugget", "[simulate][nuggetkriging]") {
+  // Without with_nugget, a nugget model simulates the noisy response (with_nugget=true), as
+  // the R / Python / Julia bindings; "nystrom" simulates the latent process only. Up to
+  // 2.0.0-rc5 the C++ default was the latent process.
+  arma::arma_rng::set_seed(7);
+  const arma::uword n = 30;
+  arma::mat X(n, 2, arma::fill::randu);
+  arma::vec y = arma::sin(3.0 * X.col(0)) + arma::cos(5.0 * X.col(1)) + 0.1 * arma::randn(n);
+  arma::mat Xt(8, 2, arma::fill::randu);
+  arma::mat X_u(2, 2, arma::fill::randu);
+  arma::vec y_u = arma::sin(3.0 * X_u.col(0)) + arma::cos(5.0 * X_u.col(1));
+
+  Kriging k("matern5_2", Kriging::NoiseModel::Nugget);
+  k.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL");
+  REQUIRE(k.nugget() > 0);
+
+  const arma::mat with = k.simulate(5, 11, Xt, /*with_nugget=*/true, /*will_update=*/false);
+  const arma::mat without = k.simulate(5, 11, Xt, /*with_nugget=*/false, /*will_update=*/false);
+  CHECK(arma::approx_equal(k.simulate(5, 11, Xt), with, "absdiff", 0.0));
+  CHECK(arma::approx_equal(k.simulate(5, 11, Xt, "exact"), with, "absdiff", 0.0));
+  CHECK_FALSE(arma::approx_equal(with, without, "absdiff", 1e-12));
+  CHECK(arma::approx_equal(k.simulate(5, 11, Xt, "vecchia"), k.simulateVecchia(5, 11, Xt, 0, true), "absdiff", 0.0));
+
+  // will_update=true without with_nugget: update_simulate re-adds the nugget, as with_nugget=true
+  k.simulate(5, 11, Xt, /*will_update=*/true);
+  const arma::mat up_default = k.update_simulate(y_u, X_u);
+  k.simulate(5, 11, Xt, /*with_nugget=*/true, /*will_update=*/true);
+  CHECK(arma::approx_equal(k.update_simulate(y_u, X_u), up_default, "absdiff", 0.0));
+
+  Kriging kn("matern5_2", Kriging::NoiseModel::Nugget);
+  kn.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "nystrom(20)");
+  CHECK(arma::approx_equal(kn.simulate(5, 11, Xt, "nystrom"), kn.simulateNystrom(5, 11, Xt), "absdiff", 0.0));
 }

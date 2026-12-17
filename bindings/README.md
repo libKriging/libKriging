@@ -141,19 +141,18 @@ argument, `predict(X, stdev, cov, deriv, "vecchia")`, `simulate(nsim, seed, X, w
 noise model `simulate(nsim, seed, X, with_nugget, will_update, "vecchia")` /
 `simulate(nsim, seed, X, with_noise, will_update, "vecchia")` --, `logLikelihood("vecchia")`). With a noise model
 the Vecchia predictor / simulator follow the exact noise-model conventions (nugget: noisy-observation prediction,
-simulation of the noisy response unless `with_noise=FALSE` in R / Python / Julia, of the latent process unless
-`with_nugget=true` in C++, explicit `with_nugget` in Octave/Matlab -- see the note below; heterogeneous: latent
-process, `with_noise` -- noise variances, like `noise` -- adds N(0, `with_noise`) noise);
+simulation of the noisy response unless `with_noise=FALSE` / `with_nugget=false`, explicit `with_nugget` in
+Octave/Matlab -- see the note below; heterogeneous: latent process, `with_noise` -- noise variances, like `noise`
+-- adds N(0, `with_noise`) noise);
 response Vecchia loses accuracy when the noise is large relative to the signal (see
 [docs/math/Vecchia.md](../docs/math/Vecchia.md)).
 
-> **Nugget model, `simulate` without a noise argument: the default differs between C++ and the bindings.** R,
-> Python and Julia include the nugget (`with_noise` / `with_nugget` default `TRUE` / `True` / `true`, except with
-> `method="nystrom"`, latent only); pass `with_noise=FALSE` (R, Python) / `with_nugget=false` (Julia) for the latent
-> process. C++ `simulate(nsim, seed, X_n, will_update)` draws the latent process: pass `with_nugget=true`
-> (`simulate(nsim, seed, X_n, true, will_update)`) for the noisy response. Octave/Matlab has no default: `with_nugget`
-> is the 4th argument of `simulate(nsim, seed, X, with_nugget, will_update)` for a noise model. See
-> [docs/Migration-2.0.md](../docs/Migration-2.0.md) §21.
+> **Nugget model, `simulate` without a noise argument: the noisy response.** C++, R, Python and Julia include the
+> nugget (except with `method="nystrom"`, latent process only); for the latent process pass `with_noise=FALSE`
+> (R, Python), `with_nugget=false` (Julia), `simulate(nsim, seed, X_n, false, will_update)` (C++; in the 4-argument
+> `simulate(nsim, seed, X_n, b)` the bool is `will_update`). Octave/Matlab has no default: `with_nugget` is the 4th
+> argument of `simulate(nsim, seed, X, with_nugget, will_update)` for a noise model. C++ up to 2.0.0-rc5 drew the
+> latent process: see [docs/Migration-2.0.md](../docs/Migration-2.0.md) §21.
 
 > **C++ only**: `predictVecchia`, `predictNystrom`, `simulateVecchia`, `simulateNystrom` (the methods behind
 > `method=`), `logLikelihoodVecchiaFun` and `logLikelihoodNystromFun` (at a given θ).

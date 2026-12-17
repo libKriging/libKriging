@@ -395,9 +395,12 @@ arma::mat kriging_simulate(Rcpp::List k,
   // "exact" or "vecchia"
   if (with_noise.isNotNull()) {
     Rcpp::NumericVector wn(with_noise);
-    if (TYPEOF(with_noise.get()) == LGLSXP && wn.length() == 1 && Rcpp::as<bool>(wn)) {
-      // with_noise = TRUE means "include nugget" (nugget mode)
-      return impl_ptr->simulate(nsim, seed, X_n, true, will_update, method);
+    if (TYPEOF(with_noise.get()) == LGLSXP && wn.length() == 1) {
+      // with_noise = TRUE / FALSE: with / without the nugget (nugget mode)
+      const bool with_nugget = Rcpp::as<bool>(wn);
+      if (with_nugget || impl_ptr->noise_model() == Kriging::NoiseModel::Nugget)
+        return impl_ptr->simulate(nsim, seed, X_n, with_nugget, will_update, method);
+      return impl_ptr->simulate(nsim, seed, X_n, method, will_update);  // FALSE: latent process
     } else {
       // with_noise is a numeric vector (heterogeneous noise): noise
       // VARIANCES (scalar or one per row of X_n), like fit's noise

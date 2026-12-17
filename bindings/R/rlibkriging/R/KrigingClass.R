@@ -558,13 +558,7 @@ simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL,
         stop("simulate: argument 'with_nugget' was removed in libKriging 2.0; use 'with_noise'",
              call. = FALSE)
     is_nugget <- kriging_noise_model(object) == "nugget"
-    if (is.logical(with_noise) && !with_noise && is_nugget) {
-        # with_noise=FALSE for a nugget model: simulate without nugget noise.
-        # Pass NULL so C++ dispatches to the nugget-correct no-noise overload
-        # (which uses alpha-scaled correlations).  Passing FALSE would trigger
-        # the hetero path with noise=0 and wrong (non-alpha) correlation factors.
-        with_noise <- NULL
-    } else if (is.null(with_noise) && is_nugget && !startsWith(method, "nystrom")) {
+    if (is.null(with_noise) && is_nugget && !startsWith(method, "nystrom")) {
         # For nugget models, default to including the nugget noise
         # (as the former simulate.NuggetKriging)
         with_noise <- TRUE

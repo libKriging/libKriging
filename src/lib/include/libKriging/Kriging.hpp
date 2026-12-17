@@ -425,9 +425,10 @@ class Kriging : public KrigingImpl {
 
   /** Draw observed trajectories of kriging at given points X_n (exact
    * simulation; raises on a Vecchia or Nystrom fit, see the
-   * `method` overload). Nugget model: draws the latent process (as
-   * with_nugget=false below); the R, Python and Julia bindings include the
-   * nugget by default instead (docs/Migration-2.0.md §21).
+   * `method` overload). Nugget model: draws the noisy response (as
+   * with_nugget=true below), like the R, Python and Julia bindings; pass
+   * with_nugget=false for the latent process (2.0.0-rc5 and before: the
+   * latent process; docs/Migration-2.0.md §21).
    * @param X_n is m*d matrix of points where to simulate output
    * @param nsim is number of simulations to draw
    * @param seed random seed setup for simulations
@@ -452,7 +453,9 @@ class Kriging : public KrigingImpl {
                                        const bool will_update = false);
   /** Simulation with an explicit method: "exact" (simulate above), "vecchia"
    * or "vecchia(m)" (simulateVecchia), "nystrom" (simulateNystrom, requires an
-   * method="nystrom" fit). will_update=true is only available with "exact". */
+   * method="nystrom" fit). will_update=true is only available with "exact".
+   * Nugget model: the noisy response with "exact" and "vecchia" (as
+   * with_nugget=true below), the latent process with "nystrom". */
   LIBKRIGING_EXPORT arma::mat simulate(int nsim,
                                        int seed,
                                        const arma::mat& X_n,

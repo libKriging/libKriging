@@ -76,8 +76,8 @@ and reinstall with the final 2.0.0.
   environment variables are no longer read (#523): call the setters.
 - §16 removed APIs (#499), §17 explicit `method = "exact" | "vecchia(m)" | "nystrom(k)"` (#375),
   §18 `normalize = true` accessors in the original scale (#379).
-- §19–§22 Python 1-D outputs, `with_noise` takes variances, Python nugget `simulate` includes the
-  nugget, `logLikelihoodFun` without Hessian.
+- §19–§22 Python 1-D outputs, `with_noise` takes variances, Python and C++ nugget `simulate`
+  include the nugget, `logLikelihoodFun` without Hessian.
 - §23 errors instead of silent results (incl. #292), §24 Python 3.10–3.14, §25 Octave / MATLAB
   `int32` results.
 - §26 SONAME `libKriging.so.2` and CMake `SameMajorVersion`: rebuild everything that links

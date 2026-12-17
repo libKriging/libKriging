@@ -38,8 +38,8 @@ k.update(y_u, X_u, true);   % (y_u, X_u, refit)
 % heterogeneous noise model: with_noise / noise_u are noise VARIANCES, like the
 % fit's noise; update without noise_u raises an error
 %   s = k.simulate(int32(10), int32(123), Xnew, noise_var_new, false);   % (nsim, seed, X, with_noise, will_update)
-% nugget model: with_nugget is a required 4th argument (no default, unlike R / Python / Julia,
-% which include the nugget unless told otherwise):
+% nugget model: with_nugget is a required 4th argument (no default; C++ / R / Python / Julia
+% include the nugget unless told otherwise):
 %   s = k_nug.simulate(int32(10), int32(123), Xnew, true, false);   % (nsim, seed, X, with_nugget, will_update)
 %   k.update(y_u, noise_var_u, X_u, true);   % (y_u, noise_u, X_u, refit)
 % [ll, llgrad] = k.logLikelihoodFun(theta, return_grad, bench)
