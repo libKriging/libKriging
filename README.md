@@ -243,7 +243,7 @@ poly = fill([x; flip(x)], [(p_mean-2*p_stdev); flip(p_mean+2*p_stdev)],'b');
 set( poly, 'facealpha', 0.2);
 hold off;
 
-s = k_m.simulate(int32(10),int32(123), x);
+s = k_m.simulate(int32(10), int32(123), x, false);   % (nsim, seed, X, will_update)
 
 h = figure(2)
 hold on;

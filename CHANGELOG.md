@@ -19,6 +19,27 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 - Fork safety: the mutex of the committed-residual counters, taken at the end of every noise-free
   fit, is held by the `pthread_atfork` handlers like the `rcond` one, so the child of a `fork()`
   made while another thread ends a fit no longer inherits it locked (#547).
+- R: `logLikelihoodFun(k, theta)` and `logMargPostFun(k, theta)` of a noise model (`noise =
+  "nugget"` or a variance vector) with `theta` alone (`d` values) use the fitted alpha / sigma2,
+  as C++, Python and Julia do; the vector was cut in rows of `d + 1` values, so `theta_1` was
+  taken as alpha / sigma2 (wrong values, a recycling warning only; e.g. the log-likelihood
+  surface of `bindings/R/noisekriging_branin2d_r.ipynb`, re-executed). `d + 1` values remain one full point
+  and a matrix one point per row, a scalar one point of `d` equal ranges; for a noise model, a
+  vector of another length that is not a multiple of `d` now raises. Noise-free models unchanged.
+- R: `class_saved()`, `load.WarpKriging()`, `load.MLPKriging()` and `load.NestedKriging()`
+  exported, as documented (only `rlibkriging:::` reached them; `load()` was unaffected).
+- Documentation: the Octave example of `README.md` and `bindings/Octave/README.md` calls
+  `simulate(nsim, seed, X, will_update)` (`will_update` is required: the 3-argument call
+  raised); `bindings/README.md`, "Cross-language Load": the Python loaders are
+  `<Class>.load(file)` and `pylibkriging.load(file)` (no `load_kriging` /
+  `load_warp_kriging` / `load_mlp_kriging` in Python), NestedKriging added;
+  `skills/libkriging/SKILL.md` §5 no longer describes the `LK_*` environment variables as
+  read (ignored since #523).
+- Documentation: `simulate` of a nugget model without a noise argument draws the noisy response
+  in R, Python and Julia but the latent process in C++ (`simulate(nsim, seed, X_n,
+  will_update)`), and Octave / MATLAB require `with_nugget`: stated in `bindings/README.md`,
+  `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (it read as the latent
+  process everywhere). Behaviour unchanged.
 
 ### Developer
 

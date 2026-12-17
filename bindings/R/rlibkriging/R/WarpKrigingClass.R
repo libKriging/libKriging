@@ -899,6 +899,7 @@ save.WarpKriging <- function(object, filename, ...) {
 #' @return WarpKriging object
 #' @method load WarpKriging
 #' @export
+#' @export load.WarpKriging
 load.WarpKriging <- function(filename, ...) {
   if (!is.character(filename))
     stop("'filename' must be a string")

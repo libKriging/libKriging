@@ -457,6 +457,7 @@ save.MLPKriging <- function(object, filename, ...) {
 #' @return MLPKriging object
 #' @method load MLPKriging
 #' @export
+#' @export load.MLPKriging
 load.MLPKriging <- function(filename, ...) {
   if (!is.character(filename))
     stop("'filename' must be a string")

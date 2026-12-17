@@ -425,7 +425,9 @@ class Kriging : public KrigingImpl {
 
   /** Draw observed trajectories of kriging at given points X_n (exact
    * simulation; raises on a Vecchia or Nystrom fit, see the
-   * `method` overload)
+   * `method` overload). Nugget model: draws the latent process (as
+   * with_nugget=false below); the R, Python and Julia bindings include the
+   * nugget by default instead (docs/Migration-2.0.md §21).
    * @param X_n is m*d matrix of points where to simulate output
    * @param nsim is number of simulations to draw
    * @param seed random seed setup for simulations

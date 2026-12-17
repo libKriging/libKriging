@@ -141,10 +141,19 @@ argument, `predict(X, stdev, cov, deriv, "vecchia")`, `simulate(nsim, seed, X, w
 noise model `simulate(nsim, seed, X, with_nugget, will_update, "vecchia")` /
 `simulate(nsim, seed, X, with_noise, will_update, "vecchia")` --, `logLikelihood("vecchia")`). With a noise model
 the Vecchia predictor / simulator follow the exact noise-model conventions (nugget: noisy-observation prediction,
-latent simulation unless `with_nugget` / `with_noise=TRUE`; heterogeneous: latent process, `with_noise` -- noise
-variances, like `noise` -- adds N(0, `with_noise`) noise);
+simulation of the noisy response unless `with_noise=FALSE` in R / Python / Julia, of the latent process unless
+`with_nugget=true` in C++, explicit `with_nugget` in Octave/Matlab -- see the note below; heterogeneous: latent
+process, `with_noise` -- noise variances, like `noise` -- adds N(0, `with_noise`) noise);
 response Vecchia loses accuracy when the noise is large relative to the signal (see
 [docs/math/Vecchia.md](../docs/math/Vecchia.md)).
+
+> **Nugget model, `simulate` without a noise argument: the default differs between C++ and the bindings.** R,
+> Python and Julia include the nugget (`with_noise` / `with_nugget` default `TRUE` / `True` / `true`, except with
+> `method="nystrom"`, latent only); pass `with_noise=FALSE` (R, Python) / `with_nugget=false` (Julia) for the latent
+> process. C++ `simulate(nsim, seed, X_n, will_update)` draws the latent process: pass `with_nugget=true`
+> (`simulate(nsim, seed, X_n, true, will_update)`) for the noisy response. Octave/Matlab has no default: `with_nugget`
+> is the 4th argument of `simulate(nsim, seed, X, with_nugget, will_update)` for a noise model. See
+> [docs/Migration-2.0.md](../docs/Migration-2.0.md) §21.
 
 > **C++ only**: `predictVecchia`, `predictNystrom`, `simulateVecchia`, `simulateNystrom` (the methods behind
 > `method=`), `logLikelihoodVecchiaFun` and `logLikelihoodNystromFun` (at a given θ).
@@ -291,11 +300,12 @@ See [bindings/Python/README.md](Python/README.md#scikit-learn-compatible-estimat
 
 | Function | R | Python | Octave/Matlab | Julia |
 |---|---|---|---|---|
-| Detect saved class | `class_saved(file)` → `"Kriging"`, `"WarpKriging"`, `"MLPKriging"` | — | `class_saved(file)` | — |
+| Detect saved class | `class_saved(file)` → `"Kriging"`, `"WarpKriging"`, `"MLPKriging"`, `"NestedKriging"` | — | `class_saved(file)` | — |
 | Generic load | `load(file)` | `load(file)` | `load_kriging(file)` | `load(file)` |
-| Load Kriging | `kriging_load(file)` / `load.Kriging(file)` | `load_kriging(file)` | `Kriging.load(file)` | `load_kriging(file)` |
-| Load WarpKriging | `warpkriging_load(file)` / `load.WarpKriging(file)` | `load_warp_kriging(file)` | `WarpKriging.load(file)` | `load_warp_kriging(file)` |
-| Load MLPKriging | `mlpkriging_load(file)` / `load.MLPKriging(file)` | `load_mlp_kriging(file)` | `MLPKriging.load(file)` | `load_mlp_kriging(file)` |
+| Load Kriging | `load.Kriging(file)` | `Kriging.load(file)` | `Kriging.load(file)` | `load_kriging(file)` |
+| Load WarpKriging | `load.WarpKriging(file)` | `WarpKriging.load(file)` | `WarpKriging.load(file)` | `load_warp_kriging(file)` |
+| Load MLPKriging | `load.MLPKriging(file)` | `MLPKriging.load(file)` | `MLPKriging.load(file)` | `load_mlp_kriging(file)` |
+| Load NestedKriging | `load.NestedKriging(file)` | `NestedKriging.load(file)` | `NestedKriging.load(file)` | `load_nested_kriging(file)` |
 
 ---
 

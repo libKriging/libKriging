@@ -604,6 +604,13 @@ s <- simulate(kh, nsim = 10, seed = 123, x = Xnew, with_noise = sd_new^2)
 **What changed**. Without `with_noise`, the draws of a `noise = "nugget"` model include the
 nugget (as in R and Julia), except with `method = "nystrom"`. 1.2.2 simulated the latent process.
 
+Not aligned: the C++ `Kriging::simulate(nsim, seed, X_n, will_update)` of a nugget model still
+draws the latent process (`with_nugget = false`; pass `simulate(nsim, seed, X_n, true,
+will_update)` for the noisy response), and Octave / MATLAB take `with_nugget` as an explicit 4th
+argument (`k.simulate(nsim, seed, X, with_nugget, will_update)`), with no default. The same model
+and seed give the noisy response in R, Python and Julia and the latent process in C++ unless the
+argument is passed.
+
 ```python
 kn = lk.Kriging(y, X, "gauss", noise="nugget")
 # 1.2.2: kn.simulate(10, 123, Xnew)                       # latent process

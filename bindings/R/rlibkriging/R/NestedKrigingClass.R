@@ -171,6 +171,7 @@ save.NestedKriging <- function(object, filename, ...) {
 #'
 #' @method load NestedKriging
 #' @export
+#' @export load.NestedKriging
 load.NestedKriging <- function(filename, ...) {
     if (length(L <- list(...)) > 0) warnOnDots(L)
     if (!is.character(filename))
