@@ -179,7 +179,8 @@ jobs:
               cmake -S ${DIR}/values_cpp -B build/values_cpp -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_PREFIX_PATH=${PWD}/build/installed
               cmake --build build/values_cpp
-              build/values_cpp/values_cpp build/values_cpp.txt ;;
+              # the installed libKriging.so has no RUNPATH to its libarmadillo
+              LD_LIBRARY_PATH=${PWD}/build/installed/lib build/values_cpp/values_cpp build/values_cpp.txt ;;
             r)
               R_LIBS=bindings/R/Rlibs Rscript ${DIR}/values_r.R "${VALUES}" ;;
             octave)

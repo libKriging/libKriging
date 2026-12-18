@@ -4,7 +4,10 @@
 using Printf
 using jlibkriging
 
-i = 0:11
+# a Vector, not the range 0:11: arithmetic on a range is computed in extended
+# precision (TwicePrecision), so 0.37 .* (0:11) differs from the other
+# languages by an ulp, enough to reorder the Vecchia neighbors of this grid
+i = collect(0.0:11.0)
 X = hcat(mod.(0.13 .+ 0.37 .* i, 1.0), mod.(0.29 .+ 0.61 .* i, 1.0))
 y = sin.(3 .* X[:, 1]) .+ X[:, 2] .^ 2
 Xn = [0.05 0.95; 0.5 0.5; 0.77 0.21]

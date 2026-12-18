@@ -32,7 +32,7 @@ JLIBKRIGING_LIB_PATH=build/bindings/Julia/jlibkriging/libkriging_c.so \
 python3 tools/checks/binding_api/compare.py python.txt julia.txt
 # values, against C++
 cmake -S tools/checks/binding_api/values_cpp -B build/values_cpp -DCMAKE_PREFIX_PATH=$PWD/build/installed
-cmake --build build/values_cpp && build/values_cpp/values_cpp values_cpp.txt
+cmake --build build/values_cpp && LD_LIBRARY_PATH=$PWD/build/installed/lib build/values_cpp/values_cpp values_cpp.txt
 PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
   python3 tools/checks/binding_api/values_python.py values_python.txt
 python3 tools/checks/binding_api/compare_values.py values_cpp.txt values_python.txt
