@@ -511,10 +511,8 @@ subsetOfData <- function(X, n_max, method = "kmeans", seed = 123) {
 #'     \code{update_simulate()} later (only with \code{method = "exact"}).
 #' @param method \code{Character}: \code{"exact"} (default),
 #'     \code{"vecchia"} / \code{"vecchia(m)"} or \code{"nystrom"} (see
-#'     \code{predict.Kriging}); \code{with_noise} needs \code{"exact"} or
-#'     \code{"vecchia"} (for a nugget model, \code{with_noise} defaults to
-#'     \code{TRUE} with both); \code{"nystrom"} simulates the latent process
-#'     only (\code{with_noise = TRUE} or a non-zero noise raises).
+#'     \code{predict.Kriging}); for a nugget model, \code{with_noise}
+#'     defaults to \code{TRUE} with every method.
 #' @param ... Ignored.
 #'
 #' @return a matrix with \code{nrow(x)} rows and \code{nsim}
@@ -558,7 +556,7 @@ simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL,
         stop("simulate: argument 'with_nugget' was removed in libKriging 2.0; use 'with_noise'",
              call. = FALSE)
     is_nugget <- kriging_noise_model(object) == "nugget"
-    if (is.null(with_noise) && is_nugget && !startsWith(method, "nystrom")) {
+    if (is.null(with_noise) && is_nugget) {
         # For nugget models, default to including the nugget noise
         # (as the former simulate.NuggetKriging)
         with_noise <- TRUE

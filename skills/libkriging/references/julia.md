@@ -38,7 +38,7 @@ update!(k, y_u, X_u; refit=true)
 # s_u = update_simulate(k, y_u, X_u; noise_u=noise_var_u)
 # update!(k, y_u, X_u; noise_u=noise_var_u, refit=true)
 # fit! / update! drop the last simulate: simulate(...; will_update=true) again
-# nugget model (noise="nugget"): simulate includes the nugget by default
+# nugget model (noise="nugget"): simulate includes the nugget by default, any method
 # (with_nugget=false: latent process), as in Python / R / C++
 
 save(k, "k.json")              # JSON, any libKriging class

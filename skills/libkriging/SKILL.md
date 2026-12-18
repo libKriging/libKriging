@@ -80,8 +80,8 @@ Ask, in order:
      landmarks): a global low-rank approximation, dimension-robust in the
      same way `NestedKriging`'s `NK` aggregation is, but a single model
      rather than a partition. Works with noisy data too (same `noise=`
-     argument as the exact fit; `simulate` with `method="nystrom"` draws
-     the latent process, no `with_noise`; a heterogeneous model's `update`
+     argument as the exact fit; `simulate` with `method="nystrom"` takes
+     `with_noise` as the other methods; a heterogeneous model's `update`
      needs the new points' `noise`). See
      [Nystrom.md](../../docs/math/Nystrom.md).
    - The method is explicit at every later step, never inferred from the

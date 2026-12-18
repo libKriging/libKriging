@@ -587,12 +587,12 @@ TEST_CASE("normalize=true: Vecchia noise models agree with normalize=false", "[n
   }
   // with_noise is in the original scale, as for the exact simulate(): the
   // added noise does not depend on normalize
-  const arma::mat s0 = kn.simulateVecchia(4, 5, Xn, m_all);
+  const arma::mat s0 = kn.simulateVecchia(4, 5, Xn, m_all, false);
   const arma::mat s1 = kn.simulateVecchia(4, 5, Xn, m_all, false, varn);
   arma::mat eps = s1 - s0;
   eps.each_col() /= sdn;
   Kriging ko2 = vfit(false);
-  arma::mat eps_o = ko2.simulateVecchia(4, 5, Xn, m_all, false, varn) - ko2.simulateVecchia(4, 5, Xn, m_all);
+  arma::mat eps_o = ko2.simulateVecchia(4, 5, Xn, m_all, false, varn) - ko2.simulateVecchia(4, 5, Xn, m_all, false);
   eps_o.each_col() /= sdn;
   require_close(arma::vectorise(eps), arma::vectorise(eps_o), 1e-6);
 

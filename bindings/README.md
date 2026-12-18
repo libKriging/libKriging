@@ -121,7 +121,7 @@ fit:
 |---|---|---|---|
 | fit (`method=`) | `"exact"` (default), any `objective`, any `noise` | `"vecchia(m)"`, any `objective`: Vecchia estimation, no exact factorization is kept; `noise` (none, `"nugget"`, known variances: response Vecchia) with `objective="LL"` only | `"nystrom(k)"`, any `objective`: no exact factorization is kept; `noise` (none, `"nugget"`, known variances) with `objective="LL"` only |
 | `predict(…, method=)` | `"exact"` (default): after an exact fit | `"vecchia"` / `"vecchia(m)"`: after any fit (m = fitted m, or 30) | `"nystrom"` / fitted `"nystrom(k)"`: after a Nystrom fit |
-| `simulate(…, method=)` | `"exact"` (default); `will_update`, `with_noise` / nugget | `"vecchia"` / `"vecchia(m)"`: after any fit; `with_noise` / nugget | `"nystrom"`: after a Nystrom fit (latent process; `with_noise` / nugget raise) |
+| `simulate(…, method=)` | `"exact"` (default); `will_update`, `with_noise` / nugget | `"vecchia"` / `"vecchia(m)"`: after any fit; `with_noise` / nugget | `"nystrom"`: after a Nystrom fit; `with_noise` / nugget |
 | `logLikelihood(method=)` | `"exact"` (default; after an approximate fit, recomputed in O(n³) at the fitted θ) | `"vecchia"`: after a Vecchia fit | `"nystrom"`: after a Nystrom fit |
 | `leaveOneOut(method=)`, `leaveOneOutVec(θ, method=)`, `logMargPost(method=)` | `"exact"` (default; O(n³), on any fit) | `"vecchia"`: after a Vecchia fit, noise model none only (raises otherwise) | `"nystrom"`: after a Nystrom fit, noise model none only (raises otherwise) |
 | `update` | exact refit (heterogeneous noise: `update` needs the new `noise`, raises without it) | Vecchia refit (still no exact factorization) | Nystrom update (same landmarks; with heterogeneous noise, `update` with `noise` refits on the joined data) |
@@ -140,7 +140,7 @@ keyword, Octave/Matlab trailing positional argument (constructor 11th argument
 argument, `predict(X, stdev, cov, deriv, "vecchia")`, `simulate(nsim, seed, X, will_update, "vecchia")` -- for a
 noise model `simulate(nsim, seed, X, with_nugget, will_update, "vecchia")` /
 `simulate(nsim, seed, X, with_noise, will_update, "vecchia")` --, `logLikelihood("vecchia")`). With a noise model
-the Vecchia predictor / simulator follow the exact noise-model conventions (nugget: noisy-observation prediction,
+the Vecchia / Nystrom predictors and simulators follow the exact noise-model conventions (nugget: noisy-observation prediction,
 simulation of the noisy response unless `with_noise=FALSE` / `with_nugget=false`, explicit `with_nugget` in
 Octave/Matlab -- see the note below; heterogeneous: latent process, `with_noise` -- noise variances, like `noise`
 -- adds N(0, `with_noise`) noise);
@@ -148,9 +148,9 @@ response Vecchia loses accuracy when the noise is large relative to the signal (
 [docs/math/Vecchia.md](../docs/math/Vecchia.md)).
 
 > **Nugget model, `simulate` without a noise argument: the noisy response.** C++, R, Python and Julia include the
-> nugget (except with `method="nystrom"`, latent process only); for the latent process pass `with_noise=FALSE`
-> (R, Python), `with_nugget=false` (Julia), `simulate(nsim, seed, X_n, false, will_update)` (C++; in the 4-argument
-> `simulate(nsim, seed, X_n, b)` the bool is `will_update`). Octave/Matlab has no default: `with_nugget` is the 4th
+> nugget, with every `method` (C++ `simulateVecchia` / `simulateNystrom` too); for the latent process pass
+> `with_noise=FALSE` (R, Python), `with_nugget=false` (Julia), `simulate(nsim, seed, X_n, false, will_update)` (C++;
+> in the 4-argument `simulate(nsim, seed, X_n, b)` the bool is `will_update`). Octave/Matlab has no default: `with_nugget` is the 4th
 > argument of `simulate(nsim, seed, X, with_nugget, will_update)` for a noise model. C++ up to 2.0.0-rc5 drew the
 > latent process: see [docs/Migration-2.0.md](../docs/Migration-2.0.md) §21.
 

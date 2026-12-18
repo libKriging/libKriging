@@ -852,14 +852,16 @@ TEST_CASE("simulateVecchia with all predecessors matches the exact noise-model l
     check_law(k.simulateVecchia(nsim, 42, Xt, m_all, /*with_nugget=*/true), mean, cov);
     // latent process: without the nugget variance
     const arma::mat cov_latent = cov - k.nugget() * arma::eye(Xt.n_rows, Xt.n_rows);
-    check_law(k.simulateVecchia(nsim, 43, Xt, m_all), mean, cov_latent);
+    check_law(k.simulateVecchia(nsim, 43, Xt, m_all, /*with_nugget=*/false), mean, cov_latent);
     // method overloads
     CHECK(arma::approx_equal(
         k.simulate(5, 7, Xt, true, false, "vecchia"), k.simulateVecchia(5, 7, Xt, 0, true), "absdiff", 0.0));
     // without with_nugget: the noisy response, as the exact simulate() of a nugget model
     CHECK(arma::approx_equal(k.simulate(5, 7, Xt, "vecchia"), k.simulateVecchia(5, 7, Xt, 0, true), "absdiff", 0.0));
     CHECK(arma::approx_equal(
-        k.simulate(5, 7, Xt, false, false, "vecchia"), k.simulateVecchia(5, 7, Xt), "absdiff", 0.0));
+        k.simulate(5, 7, Xt, false, false, "vecchia"), k.simulateVecchia(5, 7, Xt, 0, false), "absdiff", 0.0));
+    // simulateVecchia defaults to with_nugget=true, as simulate()
+    CHECK(arma::approx_equal(k.simulateVecchia(5, 7, Xt), k.simulateVecchia(5, 7, Xt, 0, true), "absdiff", 0.0));
     CHECK_THROWS_AS(k.simulate(5, 7, Xt, true, true, "vecchia"), std::invalid_argument);
     // with the nugget, a simulation at an observed point reproduces the observation
     CHECK(arma::abs(k.simulateVecchia(20, 9, X.row(0), 0, true) - y(0)).max() < 1e-4);
@@ -874,7 +876,8 @@ TEST_CASE("simulateVecchia with all predecessors matches the exact noise-model l
     check_law(k.simulateVecchia(nsim, 44, Xt, m_all, false, varn), mean, cov + arma::diagmat(varn));
     CHECK(arma::approx_equal(
         k.simulate(5, 7, Xt, varn, false, "vecchia"), k.simulateVecchia(5, 7, Xt, 0, false, varn), "absdiff", 0.0));
-    CHECK_THROWS_AS(k.simulate(5, 7, Xt, varn, false, "nystrom"), std::invalid_argument);
+    // not a Nystrom fit: "nystrom" raises (as without with_noise)
+    CHECK_THROWS_AS(k.simulate(5, 7, Xt, varn, false, "nystrom"), std::runtime_error);
     CHECK_THROWS_AS(k.simulateVecchia(5, 7, Xt, 0, false, -varn), std::invalid_argument);
   }
 }

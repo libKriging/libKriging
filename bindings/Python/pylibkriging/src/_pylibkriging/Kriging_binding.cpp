@@ -188,17 +188,13 @@ py::array_t<double> PyKriging::simulate(const int nsim,
                                         const std::string& method) {
   arma::mat mat_X = carma::arr_to_mat_view<double>(X_n);
 
-  // nugget model: with_noise=None includes the nugget, as in R / Julia,
-  // except with "nystrom" (latent process only)
-  if (with_noise.is_none() && m_internal->noise_model() == Kriging::NoiseModel::Nugget
-      && method.rfind("nystrom", 0) != 0)
+  // nugget model: with_noise=None includes the nugget, as in R / Julia / C++
+  if (with_noise.is_none() && m_internal->noise_model() == Kriging::NoiseModel::Nugget)
     return simulate(nsim, seed, X_n, will_update, py::bool_(true), method);
 
   if (with_noise.is_none()) {
-    // Plain simulate (latent process: heterogeneous model, or "nystrom"); method: "exact",
-    // "vecchia", "vecchia(m)" or "nystrom" (the noise-model overloads below
-    // raise with "nystrom" for with_nugget=True / a non-zero with_noise:
-    // Nystrom simulates the latent process only)
+    // Plain simulate (noise-free model, or latent process of a heterogeneous
+    // model); method: "exact", "vecchia", "vecchia(m)" or "nystrom"
     auto result = without_gil(m_call, [&] { return m_internal->simulate(nsim, seed, mat_X, method, will_update); });
     return carma::mat_to_arr(result, true);
   } else if (py::isinstance<py::bool_>(with_noise)) {

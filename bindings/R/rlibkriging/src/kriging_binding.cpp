@@ -391,8 +391,7 @@ arma::mat kriging_simulate(Rcpp::List k,
   if (d != X_n.n_cols)
     Rcpp::stop("Dimension of arg data should be " + std::to_string(d) + ")");
 
-  // method: "exact", "vecchia", "vecchia(m)" or "nystrom"; with_noise needs
-  // "exact" or "vecchia"
+  // method: "exact", "vecchia", "vecchia(m)" or "nystrom"
   if (with_noise.isNotNull()) {
     Rcpp::NumericVector wn(with_noise);
     if (TYPEOF(with_noise.get()) == LGLSXP && wn.length() == 1) {

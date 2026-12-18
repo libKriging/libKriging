@@ -147,9 +147,10 @@ def test_nystrom_noise_normalize_true_matches_false(noise, tmp_path):
     np.testing.assert_allclose(sn, so, rtol=1e-5)
     sim = [k.simulate(3, 7, Xn, method="nystrom") for k in ks]
     np.testing.assert_allclose(sim[0], sim[1], rtol=1e-5)
-    # Nystrom simulates the latent process only
-    with pytest.raises(ValueError):
-        kn.simulate(3, 7, Xn, with_noise=True if noise == "nugget" else np.full(4, 0.7), method="nystrom")
+    # with_nugget / with_noise (original scale) do not depend on normalize either
+    wn = [k.simulate(3, 7, Xn, with_noise=True if noise == "nugget" else np.full(4, 0.7), method="nystrom")
+          for k in ks]
+    np.testing.assert_allclose(wn[0], wn[1], rtol=1e-5)
     # save / load keeps the original-scale model
     f = str(tmp_path / "nystrom_noise_normalize.json")
     kn.save(f)

@@ -38,7 +38,8 @@ TEST_CASE("NuggetKrigingSimulateTest - Check predict is consistent with simulate
 
     // Run many simulations
     const int n_sim = 1000;
-    arma::mat sims = nk.simulate(n_sim, 456, X_test, /*with_nugget=*/false, /*will_update=*/false);  // without nugget for comparison
+    arma::mat sims = nk.simulate(
+        n_sim, 456, X_test, /*with_nugget=*/false, /*will_update=*/false);  // without nugget for comparison
 
     // Compute empirical mean
     arma::vec mean_sim = arma::mean(sims, 1);
@@ -118,7 +119,7 @@ TEST_CASE("NuggetKrigingSimulateTest - Check predict is consistent with simulate
 
 TEST_CASE("NuggetKrigingSimulateTest - default of simulate without with_nugget", "[simulate][nuggetkriging]") {
   // Without with_nugget, a nugget model simulates the noisy response (with_nugget=true), as
-  // the R / Python / Julia bindings; "nystrom" simulates the latent process only. Up to
+  // the R / Python / Julia bindings, with every method (simulateVecchia / simulateNystrom too). Up to
   // 2.0.0-rc5 the C++ default was the latent process.
   arma::arma_rng::set_seed(7);
   const arma::uword n = 30;
@@ -148,4 +149,11 @@ TEST_CASE("NuggetKrigingSimulateTest - default of simulate without with_nugget",
   Kriging kn("matern5_2", Kriging::NoiseModel::Nugget);
   kn.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "nystrom(20)");
   CHECK(arma::approx_equal(kn.simulate(5, 11, Xt, "nystrom"), kn.simulateNystrom(5, 11, Xt), "absdiff", 0.0));
+  // simulateVecchia / simulateNystrom default to with_nugget=true, as simulate()
+  CHECK(arma::approx_equal(k.simulateVecchia(5, 11, Xt), k.simulateVecchia(5, 11, Xt, 0, true), "absdiff", 0.0));
+  CHECK(arma::approx_equal(kn.simulateNystrom(5, 11, Xt), kn.simulateNystrom(5, 11, Xt, true), "absdiff", 0.0));
+  CHECK(arma::approx_equal(
+      kn.simulate(5, 11, Xt, false, false, "nystrom"), kn.simulateNystrom(5, 11, Xt, false), "absdiff", 0.0));
+  CHECK_FALSE(
+      arma::approx_equal(kn.simulateNystrom(5, 11, Xt), kn.simulateNystrom(5, 11, Xt, false), "absdiff", 1e-12));
 }

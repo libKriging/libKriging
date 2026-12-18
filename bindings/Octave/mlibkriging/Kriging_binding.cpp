@@ -210,22 +210,10 @@ void simulate(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   }
   // noise models: simulate(nsim, seed, X_n, with_nugget|with_noise,
   // will_update [, method]); method "exact" (default), "vecchia" /
-  // "vecchia(m)" (with_nugget / with_noise passed through) or "nystrom"
-  // (latent process only: no with_nugget / with_noise, as in the Python binding)
+  // "vecchia(m)" or "nystrom" (with_nugget / with_noise passed through)
   const auto method = input.getOptional<std::string>(6, "method").value_or("exact");
   const bool will_update = input.get<bool>(5, "will_update");
-  if (method.rfind("nystrom", 0) == 0) {
-    const bool with_noise = (km->noise_model() == Kriging::NoiseModel::Nugget)
-                                ? input.get<bool>(4, "with_nugget")
-                                : arma::any(input.get<arma::vec>(4, "with_noise") != 0);
-    if (with_noise)
-      throw MxException(LOCATION(),
-                        "mLibKriging:badArgument",
-                        "simulate: with_nugget / with_noise is not available with method \"nystrom\" (latent "
-                        "process only); use method \"exact\" or \"vecchia\"");
-    auto result = km->simulate(nsim, seed, X_n, method, will_update);
-    output.set(0, result, "simulated response");
-  } else if (km->noise_model() == Kriging::NoiseModel::Nugget) {
+  if (km->noise_model() == Kriging::NoiseModel::Nugget) {
     auto result = km->simulate(nsim, seed, X_n, input.get<bool>(4, "with_nugget"), will_update, method);
     output.set(0, result, "simulated response");
   } else {

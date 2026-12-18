@@ -2571,7 +2571,11 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::predictNystrom(const
   return {mean, stdev};
 }
 
-LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim, int seed, const arma::mat& X_n) {
+LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim,
+                                                     int seed,
+                                                     const arma::mat& X_n,
+                                                     bool with_nugget,
+                                                     const arma::vec& with_noise) {
   libKriging::detail::BudgetScope budget_scope;  // BLAS at the thread budget for the call
   if (m_nystrom_U.is_empty())
     throw std::runtime_error("simulateNystrom: model was not fitted with method=\"nystrom(k)\"");
@@ -2586,17 +2590,32 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim, int seed, const a
 
   arma::mat F_n = Trend::regressionModelMatrix(m_regmodel, Xn_n);
   const arma::uword n_n = X_n.n_rows;
+  if (nsim <= 0)
+    throw std::invalid_argument("simulateNystrom: nsim should be > 0");
+  if (with_noise.n_elem > 1 && with_noise.n_elem != n_n)
+    throw std::invalid_argument("simulateNystrom: with_noise should be a scalar or have one value per row of X_n");
+  check_noise_variances(with_noise, "simulateNystrom");
 
-  // Same noise-model semantics as the exact simulate (with_nugget=false for
-  // a nugget, no added noise for heterogeneous noise): the latent process,
-  // with alpha-scaled correlations and variance scale sigma2/alpha for a
-  // nugget (as simulate_impl's Sigma_divisor = alpha), sigma2 otherwise.
+  // Same noise-model semantics as the exact simulate: alpha-scaled
+  // correlations and variance scale sigma2/alpha for a nugget (as
+  // simulate_impl's Sigma_divisor = alpha), sigma2 otherwise. Nugget with
+  // with_nugget: the noisy response (unit variance, i.e. sigma2 + nugget, and
+  // a point coinciding with an observation correlates 1 with it, as
+  // predictNystrom and simulate(..., with_nugget=true, ...)); without it, the
+  // latent process. Heterogeneous noise: the latent process, with_noise
+  // (noise variances, original scale of y) added afterwards.
   const bool nugget = (m_noise_model == NoiseModel::Nugget);
+  const bool noisy_sim = nugget && with_nugget;
   const double r_factor = nugget ? m_alpha : 1.0;
   const double var_scale = nugget ? m_sigma2 / m_alpha : m_sigma2;
 
   arma::mat R_on = arma::mat(m_X.n_rows, n_n, arma::fill::none);
   LinearAlgebra::covMat_rect(&R_on, m_X.t(), Xn_n.t(), m_theta, _Cov, r_factor);
+  if (noisy_sim)
+    for (arma::uword j = 0; j < n_n; ++j)
+      for (arma::uword i = 0; i < m_X.n_rows; ++i)
+        if (arma::approx_equal(m_X.row(i), Xn_n.row(j), "absdiff", arma::datum::eps))
+          R_on.at(i, j) = 1.0;
 
   const arma::mat RinvR_on = NystromChol(m_nystrom_U, m_nystrom_D, m_nystrom_landmarks).solve(R_on);  // n_o x n_n
 
@@ -2606,7 +2625,8 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim, int seed, const a
   // covariance among the n_n SIMULATION points: dense, but only n_n x n_n
   // (n_n is expected to be small; it is m_X, not X_n, that can be large).
   arma::mat R_nn = arma::mat(n_n, n_n, arma::fill::none);
-  LinearAlgebra::covMat_sym_X(&R_nn, Xn_n.t(), m_theta, _Cov, r_factor, arma::vec());
+  LinearAlgebra::covMat_sym_X(
+      &R_nn, Xn_n.t(), m_theta, _Cov, r_factor, noisy_sim ? arma::vec(n_n, arma::fill::ones) : arma::vec());
   arma::mat Sigma_n = arma::symmatu(R_nn - R_on.t() * RinvR_on);
 
   // Unlike a per-point marginal variance (predictNystrom's "1 - quad", simply
@@ -2641,6 +2661,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulateNystrom(int nsim, int seed, const a
   y_n += L_sigma * Random::randn_mat(n_n, nsim) * std::sqrt(var_scale);
 
   y_n = m_centerY + m_scaleY * y_n;
+  add_noise_draws(y_n, with_noise, "simulateNystrom");
   return y_n;
 }
 
@@ -4822,11 +4843,9 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
   if (will_update)
     throw std::invalid_argument(
         "simulate: will_update=true (for update_simulate) is only available with method \"exact\"");
-  // Nugget model: the noisy response, as the exact simulate() and the bindings; "nystrom"
-  // simulates the latent process only
-  return (am.kind == ApproxMethod::Vecchia)
-             ? simulateVecchia(nsim, seed, X_n, am.m, /*with_nugget=*/m_noise_model == NoiseModel::Nugget)
-             : simulateNystrom(nsim, seed, X_n);
+  // Nugget model: the noisy response, as the exact simulate() and the bindings
+  return (am.kind == ApproxMethod::Vecchia) ? simulateVecchia(nsim, seed, X_n, am.m, /*with_nugget=*/true)
+                                            : simulateNystrom(nsim, seed, X_n, /*with_nugget=*/true);
 }
 
 LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
@@ -4843,14 +4862,8 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
   if (will_update)
     throw std::invalid_argument(
         "simulate: will_update=true (for update_simulate) is only available with method \"exact\"");
-  if (am.kind == ApproxMethod::Nystrom) {
-    // simulateNystrom draws the latent process only (no observation noise)
-    if (with_nugget)
-      throw std::invalid_argument(
-          "simulate: with_nugget=true is not available with method \"nystrom\" (it simulates the latent process "
-          "only); use method \"exact\" or \"vecchia\"");
-    return simulateNystrom(nsim, seed, X_n);
-  }
+  if (am.kind == ApproxMethod::Nystrom)
+    return simulateNystrom(nsim, seed, X_n, with_nugget);
   return simulateVecchia(nsim, seed, X_n, am.m, with_nugget);
 }
 
@@ -4870,14 +4883,8 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
         "simulate: will_update=true (for update_simulate) is only available with method \"exact\"");
   if (with_noise.n_elem > 1 && with_noise.n_elem != X_n.n_rows)
     throw std::runtime_error("Noise vector should have same length as X_n");
-  if (am.kind == ApproxMethod::Nystrom) {
-    // simulateNystrom draws the latent process only (no observation noise)
-    if (arma::any(with_noise != 0.0))
-      throw std::invalid_argument(
-          "simulate: a non-zero with_noise is not available with method \"nystrom\" (it simulates the latent "
-          "process only); use method \"exact\" or \"vecchia\"");
-    return simulateNystrom(nsim, seed, X_n);
-  }
+  if (am.kind == ApproxMethod::Nystrom)
+    return simulateNystrom(nsim, seed, X_n, false, with_noise);
   return simulateVecchia(nsim, seed, X_n, am.m, false, with_noise);
 }
 

@@ -355,12 +355,10 @@ end
     simulate(k::Kriging, X_n; nsim=1, seed=123, ...)
 
 `method`: `"exact"` (default), `"vecchia"` / `"vecchia(m)"` or `"nystrom"`
-(see `predict`); `will_update` needs `"exact"`, `with_nugget` / `with_noise`
-(heterogeneous model: observation-noise VARIANCES, length 1 or one per row of
-`X_n`, like the fit's `noise`) need `"exact"` or `"vecchia"`: `"nystrom"`
-simulates the latent process only (`with_nugget=true` or a non-zero
-`with_noise` raises). `with_nugget` (nugget model) defaults to `true`, except
-with `"nystrom"`; a `Bool` `with_noise` is `with_nugget` (as in Python / R).
+(see `predict`); `will_update` needs `"exact"`. `with_noise` (heterogeneous
+model: observation-noise VARIANCES, length 1 or one per row of `X_n`, like the
+fit's `noise`). `with_nugget` (nugget model) defaults to `true` with every
+method (as in Python / R / C++); a `Bool` `with_noise` is `with_nugget`.
 """
 function simulate(k::Kriging, nsim::Int, seed::Int, X_n::Matrix{Float64};
                   with_nugget::Union{Nothing,Bool}=nothing,
@@ -373,7 +371,7 @@ function simulate(k::Kriging, nsim::Int, seed::Int, X_n::Matrix{Float64};
         with_nugget, with_noise = with_noise, nothing
     end
     if with_nugget === nothing
-        with_nugget = !startswith(method, "nystrom")
+        with_nugget = true
     end
     m, d = size(X_n)
     sim_out = Matrix{Float64}(undef, m, nsim)

@@ -114,8 +114,8 @@ target* it converges to as group size grows.
   models (`noise="nugget"` and heterogeneous `noise`): see the "Noise
   models" sections of [Nystrom.md](Nystrom.md) and
   [Vecchia.md](Vecchia.md) (response Vecchia: accuracy degrades when the
-  noise is large relative to the signal). Nystrom simulates the latent
-  process only (no `with_nugget` / `with_noise`).
+  noise is large relative to the signal). Both simulators take
+  `with_nugget` (default true for a nugget model) and `with_noise`.
 
 ## Not implemented (deferred)
 
