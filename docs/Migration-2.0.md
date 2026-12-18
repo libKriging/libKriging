@@ -409,7 +409,7 @@ parallel_set_thread_pool_size(4)
 stopifnot(parallel_get_thread_pool_size() == 4)
 parallel_set_thread_pool_size(0)
 ```
-Julia `jlibkriging.Parallel.set_thread_pool_size(4)`; Octave / MATLAB
+Julia `JLibKriging.Parallel.set_thread_pool_size(4)`; Octave / MATLAB
 `Parallel.set_thread_pool_size(4)` (was `Optim.set_thread_pool_size(4)`).
 
 ### 14. Multistart start delay: 0 ms by default

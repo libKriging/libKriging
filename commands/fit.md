@@ -13,8 +13,10 @@ Fit a libKriging model. Context / arguments: $ARGUMENTS
    - categorical / ordinal / non-linearly-scaled inputs, or a wanted input
      transform → `WarpKriging` (one warp spec per column, §4).
    - single deep joint feature map over all inputs → `MLPKriging`.
-   - n ≳ few thousand → keep `Kriging` (noise-free, `objective="LL"`;
-     `WarpKriging` / `MLPKriging` only implement `method="exact"`) with
+   - n ≳ few thousand → keep `Kriging` (noise-free, nugget or per-observation
+     noise, `objective="LL"`: `LOO` / `LMP` with an approximate method need a
+     noise-free model; `WarpKriging` / `MLPKriging` only implement
+     `method="exact"`) with
      `method="vecchia(m)"` (d ≲ 5, local structure) or `method="nystrom(k)"`
      (higher d) — not `objective="LLVecchia(m)"` / `"LLNystrom(k)"`
      (removed in 2.0, they raise); n ~ 10⁴–10⁶ and partitionable → `NestedKriging`

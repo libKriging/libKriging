@@ -1,11 +1,13 @@
-# libKriging — Julia (jlibkriging)
+# libKriging — Julia (JLibKriging / jlibkriging)
 
 ```julia
-using jlibkriging
+using JLibKriging   # installed from JLibKriging.jl
+using jlibkriging   # or: built from this repository (bindings/Julia/jlibkriging)
 ```
 
-Installed through [JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl) (the packaged form of this binding),
-the module is `JLibKriging` with the same API: `using JLibKriging`.
+The two modules have the same API: [JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl) is this binding
+with the module renamed. The examples below write `jlibkriging.` where a qualified name is needed: read
+`JLibKriging.` for the installed package.
 
 See `SKILL.md` in this directory for *which* class/options to pick; this
 file gives the exact call syntax. `X::Matrix{Float64}` is `n × d` (rows =
@@ -173,10 +175,11 @@ jlibkriging.method(nk), objective(nk)
   error at the call site rather than silently picking one — qualify the
   call explicitly (`jlibkriging.predict(k, Xnew; ...)`) whenever this can
   happen, e.g. in any notebook that also loads a competitor GP package.
-- `jlibkriging` is **not** registered in Julia's General registry (as of
-  this writing) — it must be added via
-  `Pkg.develop(path="bindings/Julia/jlibkriging")` after building the C++
-  core (see `bindings/Julia/README.md`), not `Pkg.add("jlibkriging")`.
+- Installation: `Pkg.add(url="https://github.com/libKriging/JLibKriging.jl")`
+  (not yet in Julia's General registry: `Pkg.add("JLibKriging")` does not work
+  yet, and `Pkg.add("jlibkriging")` never will). To use the binding of a
+  libKriging checkout instead: `Pkg.develop(path="bindings/Julia/jlibkriging")`
+  after building the C++ core (see `bindings/Julia/README.md`).
 
 ## See also
 
