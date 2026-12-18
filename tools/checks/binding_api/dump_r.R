@@ -8,9 +8,13 @@
 #    the S3 method they forward to), the S3 methods `generic.Class` (load(),
 #    summary(), as.list()...) and the free functions standing for a static
 #    method (subsetOfData);
-#  - Optim / Parallel / LinearAlgebra: the namespace functions optim_* / parallel_* / linalg_*
-#    (exported or not), prefix removed, except the wrappers of C++ internals
-#    kept for the R tests (TEST_HELPERS).
+#  - Optim / Parallel / LinearAlgebra: the exported functions optim_* /
+#    parallel_* / linalg_*, prefix removed (LinearAlgebra::check is
+#    linearalgebra_check, as in Octave).
+# A function a user calls by its name (load.<Class>(), the static methods, the
+#  settings) is listed only if the package exports it: one reached through
+#  rlibkriging::: only is reported missing by compare.py. The S3 methods
+#  called through their generic (predict(k, ...)) need no export.
 suppressPackageStartupMessages(library(rlibkriging))
 
 ns <- asNamespace("rlibkriging")
@@ -44,6 +48,7 @@ models <- list(
   NestedKriging = NestedKriging(y, X, "gauss", nb_groups = 2)
 )
 internals <- ls(ns, all.names = TRUE)
+exports <- getNamespaceExports(ns)
 s3_method <- function(generic, scope) {
   n <- paste0(generic, ".", scope)
   if (n %in% internals && is.function(get(n, envir = ns))) get(n, envir = ns) else NULL
@@ -61,7 +66,9 @@ for (scope in names(models)) {
   s3 <- grep(paste0("^.+\\.", scope, "$"), internals, value = TRUE)
   for (n in sort(setdiff(sub(paste0("\\.", scope, "$"), "", s3), members))) {
     f <- s3_method(n, scope)
-    # static load(filename) has no object argument
+    # static load(filename) has no object argument; called by its name
+    # (load.Kriging(file)), not through a generic: must be exported
+    if (n == "load" && !(paste0("load.", scope) %in% exports)) next
     if (!is.null(f)) add(scope, n, args_of(f, drop_first = n != "load"))
   }
 }
@@ -69,7 +76,7 @@ for (scope in names(models)) {
 statics <- list(Kriging = "subsetOfData")
 for (scope in names(statics)) {
   for (n in statics[[scope]]) {
-    if (exists(n, envir = ns, inherits = FALSE)) add(scope, n, args_of(get(n, envir = ns)))
+    if (n %in% exports) add(scope, n, args_of(get(n, envir = ns)))
   }
 }
 
@@ -79,9 +86,11 @@ TEST_HELPERS <- c("linalg_chol_safe", "linalg_chol_block", "linalg_rcond_chol", 
 
 prefixes <- c(Optim = "optim_", Parallel = "parallel_", LinearAlgebra = "linalg_")
 for (scope in names(prefixes)) {
-  fns <- setdiff(grep(paste0("^", prefixes[[scope]]), internals, value = TRUE), TEST_HELPERS)
+  fns <- setdiff(grep(paste0("^", prefixes[[scope]]), exports, value = TRUE), TEST_HELPERS)
   fns <- Filter(function(n) is.function(get(n, envir = ns)), fns)
   for (n in sort(fns)) add(scope, sub(paste0("^", prefixes[[scope]]), "", n), args_of(get(n, envir = ns)))
 }
+
+if ("linearalgebra_check" %in% exports) add("LinearAlgebra", "check", args_of(get("linearalgebra_check", envir = ns)))
 
 writeLines(lines, commandArgs(trailingOnly = TRUE)[1])

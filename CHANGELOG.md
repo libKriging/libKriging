@@ -47,9 +47,26 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
   Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
   now passes the flag to C++ (it relied on the former latent default). Documented in
   `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
+- C++ API: a program built against the installed library (`find_package(libKriging)`,
+  target `libKriging::Kriging`) gets the Armadillo definitions of the library (`ARMA_32BIT_WORD`,
+  the `lkalloc` allocator), exported with the target: without them `arma::mat` had another
+  layout in the program and the first `fit` crashed (segmentation fault).
+- Octave / MATLAB: an optional argument given as `[]` is taken as omitted, whatever its type
+  (`noise_model`, `method`, `regmodel`, a flag...): `Kriging(y, X, k, "constant", false, "none",
+  "LL", P, [], [], [])` raised "parameter 8 'noise_model' is not a string", while `[]` already
+  stood for an unused `parameters` / `noise`.
 
 ### Developer
 
+- `binding-api.yml` compares what the bindings compute, not only their method names: each
+  binding and a C++ program built against the installed library compute the same values on a
+  fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
+  models, `vecchia` / `nystrom` fits, the default of `simulate`, `logLikelihoodFun` with `theta`
+  alone, an optional argument given the "nothing" value of the language), and
+  `compare_values.py` fails on any difference with C++. It would have caught the `simulate`
+  default of a nugget model (C++ against the bindings), the R `logLikelihoodFun` of a noise
+  model and the Octave `[]` arguments fixed in #549 and here. The R listing keeps only the
+  exported functions (the non-exported `load.<Class>()` / `class_saved()` of rc5 were listed).
 - `fork() during concurrent fits` (`ConcurrentCallsTest`): a child that hangs in OpenBLAS's
   buffer allocator lock (`blas_memory_alloc`, held by a parent's thread at `fork()`, OpenBLAS
   builds without `USE_TLS`) is reported as a warning, any other hang still fails; the OpenBLAS

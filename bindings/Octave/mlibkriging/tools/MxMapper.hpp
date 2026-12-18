@@ -48,12 +48,18 @@ class MxMapper : public NonCopyable {
     return converter<T>(m_p[I], parameterStr(I, msg));
   }
 
+  // An optional argument given as [] (the "nothing" value of Octave / MATLAB,
+  // a 0x0 double) is absent, as if omitted: f(a, [], c) skips the second
+  // argument whatever its type (a string such as the noise model or the
+  // method, a vector, a flag), like None / NULL / nothing in the other bindings.
   template <typename T>
   std::optional<typename converter_trait<T>::type> getOptional(int I, const char* msg = nullptr) {
     assert(I >= 0);
     if (I >= m_n)
       return std::nullopt;
     m_accesses.set(I);
+    if (mxIsDouble(m_p[I]) && mxGetM(m_p[I]) == 0 && mxGetN(m_p[I]) == 0)
+      return std::nullopt;
     return converter<T>(m_p[I], parameterStr(I, msg));
   }
 

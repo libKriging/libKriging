@@ -10,7 +10,18 @@ bindings, names being matched up to each language's convention
 some bindings fails the job. The arguments of the methods (Python, R, Julia; the
 Octave methods take `varargin`) are compared as warnings only: argument missing
 from some bindings, required in some and optional in others. The log and the
-job summary end with a synthesis table of all the compared methods. To compare locally after
+job summary end with a synthesis table of all the compared methods. R lists only what
+the package exports (a `load.<Class>()` or a setting reached through `rlibkriging:::` only
+is missing).
+
+The names say nothing of the results: each binding, and C++ (a program built against the
+installed library with `find_package(libKriging)`), also computes the same values on a fixed
+problem, `tools/checks/binding_api/values_*` (noise-free, nugget and heterogeneous models
+with fixed hyperparameters, `vecchia` / `nystrom` fits, the default of `simulate`,
+`logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
+language: `None`, `NULL`, `[]`, `nothing`), and `compare_values.py` fails on any difference
+with C++ beyond the rounding (rtol 1e-6). A scenario added to one `values_*` script is added to
+all of them. To compare locally after
 building, e.g. Python against Julia:
 
 ```
@@ -19,6 +30,12 @@ PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
 JLIBKRIGING_LIB_PATH=build/bindings/Julia/jlibkriging/libkriging_c.so \
   julia --project=bindings/Julia/jlibkriging tools/checks/binding_api/dump_julia.jl julia.txt
 python3 tools/checks/binding_api/compare.py python.txt julia.txt
+# values, against C++
+cmake -S tools/checks/binding_api/values_cpp -B build/values_cpp -DCMAKE_PREFIX_PATH=$PWD/build/installed
+cmake --build build/values_cpp && build/values_cpp/values_cpp values_cpp.txt
+PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
+  python3 tools/checks/binding_api/values_python.py values_python.txt
+python3 tools/checks/binding_api/compare_values.py values_cpp.txt values_python.txt
 ```
 
 ## Classes
