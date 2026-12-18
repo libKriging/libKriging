@@ -16,6 +16,11 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 
 ### Fixed
 
+- WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
+  `Parameters::noise`), so every binding accepts it: Octave/MATLAB `[]` as the `noise` argument
+  of the constructor / `fit` or as the `noise` field of the parameters struct, R `noise =
+  numeric(0)`, Python / Julia an empty array. It raised "parameters.noise has 0 elements but y
+  has n"; a non-empty noise of another length still raises.
 - Fork safety: the mutex of the committed-residual counters, taken at the end of every noise-free
   fit, is held by the `pthread_atfork` handlers like the `rcond` one, so the child of a `fork()`
   made while another thread ends a fit no longer inherits it locked (#547).
