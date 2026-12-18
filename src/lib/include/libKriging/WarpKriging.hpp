@@ -77,7 +77,8 @@ struct WarpKrigingParameters {
   std::optional<arma::vec> warp_params;
   /// Optional per-observation noise variances (length n). When set, the
   /// model uses the NoiseKriging likelihood: diag(C) = σ² + noise_i.
-  /// When empty, the standard concentrated profile likelihood is used.
+  /// When absent or an empty vector, the standard concentrated profile
+  /// likelihood is used.
   std::optional<arma::vec> noise;
 };
 

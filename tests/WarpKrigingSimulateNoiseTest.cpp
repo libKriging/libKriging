@@ -114,3 +114,29 @@ TEST_CASE("MLPKrigingSimulateNoiseTest - with_noise holds noise variances", "[si
   const arma::vec y_u = arma::sin(6.0 * X_u.col(0)) + 0.5 * X_u.col(0);
   check_model(mk, X_test, var_n, [&](MLPKriging& m) { return m.update_simulate(y_u, X_u); });
 }
+
+TEST_CASE("WarpKrigingTest - empty noise vector means no noise", "[fit][warpkriging]") {
+  const arma::uword n = 10;
+  const arma::mat X = arma::linspace(0.05, 0.95, n);
+  const arma::vec y = arma::sin(6.0 * X.col(0)) + 0.5 * X.col(0);
+
+  arma::arma_rng::set_seed(123);
+  WarpKriging wk_ref({"kumaraswamy"}, "matern5_2");
+  wk_ref.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", WarpKriging::Parameters{}, {});
+
+  WarpKriging::Parameters p_empty;
+  p_empty.noise = arma::vec{};
+  arma::arma_rng::set_seed(123);
+  WarpKriging wk_empty({"kumaraswamy"}, "matern5_2");
+  REQUIRE_NOTHROW(wk_empty.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", p_empty, {}));
+  CHECK(wk_empty.noise().is_empty());
+  CHECK(wk_empty.logLikelihood() == Approx(wk_ref.logLikelihood()).epsilon(1e-10));
+  CHECK(arma::approx_equal(wk_empty.theta(), wk_ref.theta(), "reldiff", 1e-10));
+
+  // a non-empty noise of the wrong length is still refused
+  WarpKriging::Parameters p_bad;
+  p_bad.noise = arma::vec(n - 1, arma::fill::value(0.01));
+  WarpKriging wk_bad({"kumaraswamy"}, "matern5_2");
+  CHECK_THROWS_AS(wk_bad.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", p_bad, {}),
+                  std::invalid_argument);
+}
