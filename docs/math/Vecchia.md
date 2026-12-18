@@ -214,10 +214,11 @@ exact factorization.
 - Nugget: `predict(…, method="vecchia")` predicts a noisy observation
   (variance scale σ² + τ², cross correlation α C; a prediction point at
   an observed location returns that observation, as `predict`);
-  `simulate(…, method="vecchia")` draws the latent process by default
-  (as `simulate(nsim, seed, X)`), or the noisy response with
-  `with_nugget=true` (C++ `simulate(nsim, seed, X, with_nugget,
-  will_update, "vecchia")` / `simulateVecchia(nsim, seed, X, m, true)`).
+  `simulate(…, method="vecchia")` draws the noisy response by default
+  (as `simulate(nsim, seed, X)`; 2.0.0-rc5 and before in C++: the latent
+  process), or the latent process with `with_nugget=false` (C++
+  `simulate(nsim, seed, X, false, will_update, "vecchia")` /
+  `simulateVecchia(nsim, seed, X, m, false)`).
 - Heterogeneous: prediction and simulation are those of the latent
   process (variance scale σ², cross correlation C), `with_noise`
   (noise variances, like the fit's `noise`) adding independent

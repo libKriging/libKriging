@@ -42,8 +42,8 @@ model.update(y_u, X_u, refit=True)
 # sims_u = model.update_simulate(y_u, X_u, noise_u=noise_var_u)
 # model.update(y_u, X_u, refit=True, noise_u=noise_var_u)
 # fit / update drop the last simulate: simulate(..., will_update=True) again
-# nugget model (noise="nugget"): simulate includes the nugget by default
-# (with_noise=False: latent process), as in R / Julia
+# nugget model (noise="nugget"): simulate includes the nugget by default, any method
+# (with_noise=False: latent process), as in R / Julia / C++
 
 model.logLikelihood()
 model.leaveOneOut()

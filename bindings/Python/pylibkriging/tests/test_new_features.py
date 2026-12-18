@@ -543,7 +543,8 @@ def test_vecchia_noise_models(tmp_path):
     assert s_nug.shape == (6, 5) and not np.array_equal(s, s_nug)
     # default: with the nugget (as in R / Julia)
     assert np.array_equal(k.simulate(5, 123, Xn, method="vecchia"), s_nug)
-    with pytest.raises(ValueError):
+    # not a Nystrom fit: "nystrom" raises (as without with_noise)
+    with pytest.raises(RuntimeError, match="not fitted"):
         k.simulate(5, 123, Xn, with_noise=True, method="nystrom")
     k.update(y[:5] + 0.01, X[:5] + 0.01, False)
     assert k.X().shape == (n + 5, 2)
@@ -629,13 +630,16 @@ def test_nystrom_fit_noise_models(tmp_path):
     mf = kf.predict(Xn, method="nystrom")[0]
     assert np.max(np.abs(me - mf)) < 0.1 * np.std(y)
 
-    # Nystrom simulates the latent process only: with_noise raises with it
-    assert kn.simulate(3, 1, Xn, with_noise=False, method="nystrom").shape == (7, 3)
-    with pytest.raises(ValueError):
-        kn.simulate(3, 1, Xn, with_noise=True, method="nystrom")
+    # Nystrom: with_noise as with the other methods (nugget default True)
+    s_lat = kn.simulate(3, 1, Xn, with_noise=False, method="nystrom")
+    s_nug = kn.simulate(3, 1, Xn, with_noise=True, method="nystrom")
+    assert s_lat.shape == (7, 3)
+    np.testing.assert_array_equal(kn.simulate(3, 1, Xn, method="nystrom"), s_nug)
+    assert not np.allclose(s_lat, s_nug)
     assert kh.simulate(3, 1, Xn, with_noise=np.zeros(7), method="nystrom").shape == (7, 3)
+    assert kh.simulate(3, 1, Xn, with_noise=np.full(7, 0.1), method="nystrom").shape == (7, 3)
     with pytest.raises(ValueError):
-        kh.simulate(3, 1, Xn, with_noise=np.full(7, 0.1), method="nystrom")
+        kh.simulate(3, 1, Xn, with_noise=np.full(7, -0.1), method="nystrom")
 
 
 def test_nested_kriging_method():

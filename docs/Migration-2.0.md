@@ -599,10 +599,34 @@ sd_new <- rep(0.1, nrow(Xnew))
 s <- simulate(kh, nsim = 10, seed = 123, x = Xnew, with_noise = sd_new^2)
 ```
 
-### 21. Python: `Kriging.simulate` on a nugget model includes the nugget
+### 21. Python and C++: `Kriging.simulate` on a nugget model includes the nugget
 
-**What changed**. Without `with_noise`, the draws of a `noise = "nugget"` model include the
-nugget (as in R and Julia), except with `method = "nystrom"`. 1.2.2 simulated the latent process.
+**What changed**. Without `with_noise` (Python, R) / `with_nugget` (C++, Julia), the draws of a
+`noise = "nugget"` model include the nugget, with every `method` (`"exact"`, `"vecchia"`,
+`"nystrom"`). 1.2.2 simulated the latent process in Python and C++. Since 2.0.0-rc6 (#549):
+
+- C++ `simulate(nsim, seed, X_n, will_update)`, `simulate(nsim, seed, X_n, method, will_update)`,
+  `simulateVecchia` and `simulateNystrom` default to `with_nugget = true` (up to rc5: the latent
+  process; `simulateVecchia` had an explicit `with_nugget = false` default);
+- `method = "nystrom"` simulates the noisy response by default in every binding, and accepts
+  `with_nugget` / `with_noise` (noise variances) as the other methods (up to rc5: latent process
+  only, `with_nugget = true` or a non-zero `with_noise` raised).
+
+Octave / MATLAB take `with_nugget` as an explicit 4th argument
+(`k.simulate(nsim, seed, X, with_nugget, will_update)`), unchanged.
+
+**Way back**: `with_noise = False` (Python, R), `with_nugget = false` (Julia),
+`simulate(nsim, seed, X_n, false, will_update)` (C++: the 4th argument of the 4-argument overload
+is `will_update`, not `with_nugget`), `simulateVecchia(nsim, seed, X_n, m, false)`,
+`simulateNystrom(nsim, seed, X_n, false)`.
+
+```cpp
+// 1.2.2 / 2.0.0-rc5: k.simulate(10, 123, Xnew)  // latent process
+arma::mat s_latent = k.simulate(10, 123, Xnew, /*with_nugget=*/false, /*will_update=*/false);
+// 2.0.0-rc5: k.simulateVecchia(10, 123, Xnew) / k.simulateNystrom(10, 123, Xnew)  // latent process
+arma::mat sv_latent = k.simulateVecchia(10, 123, Xnew, /*m=*/0, /*with_nugget=*/false);
+arma::mat sn_latent = k.simulateNystrom(10, 123, Xnew, /*with_nugget=*/false);  // after a "nystrom(k)" fit
+```
 
 ```python
 kn = lk.Kriging(y, X, "gauss", noise="nugget")

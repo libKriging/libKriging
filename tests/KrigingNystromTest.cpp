@@ -552,17 +552,26 @@ TEST_CASE("Nystrom noise models: method nystrom(k) accepted, LOO still rejected"
   CHECK_THROWS_AS(k2.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LOO", {}, "nystrom(10)"),
                   std::invalid_argument);
 
-  // simulate(..., with_nugget | with_noise, will_update, "nystrom"): the
-  // latent process only, so with_nugget=true / a non-zero with_noise raise
+  // simulate(..., with_nugget | with_noise, will_update, "nystrom") is
+  // simulateNystrom(..., with_nugget | with_noise), whose with_nugget
+  // defaults to true (as simulate()); will_update stays exact-only
   const arma::mat Xs = X.rows(0, 2);
+  CHECK(arma::approx_equal(
+      kn.simulate(4, 7, Xs, false, false, "nystrom"), kn.simulateNystrom(4, 7, Xs, false), "absdiff", 0.0));
   CHECK(
-      arma::approx_equal(kn.simulate(4, 7, Xs, false, false, "nystrom"), kn.simulateNystrom(4, 7, Xs), "absdiff", 0.0));
-  CHECK_THROWS_AS(kn.simulate(4, 7, Xs, true, false, "nystrom"), std::invalid_argument);
+      arma::approx_equal(kn.simulate(4, 7, Xs, true, false, "nystrom"), kn.simulateNystrom(4, 7, Xs), "absdiff", 0.0));
+  CHECK(arma::approx_equal(kn.simulate(4, 7, Xs, "nystrom"), kn.simulateNystrom(4, 7, Xs, true), "absdiff", 0.0));
+  CHECK_FALSE(
+      arma::approx_equal(kn.simulateNystrom(4, 7, Xs, true), kn.simulateNystrom(4, 7, Xs, false), "absdiff", 1e-12));
   CHECK(arma::approx_equal(kh.simulate(4, 7, Xs, arma::vec(3, arma::fill::zeros), false, "nystrom"),
                            kh.simulateNystrom(4, 7, Xs),
                            "absdiff",
                            0.0));
-  CHECK_THROWS_AS(kh.simulate(4, 7, Xs, arma::vec(3, arma::fill::value(0.1)), false, "nystrom"), std::invalid_argument);
+  const arma::vec nz(3, arma::fill::value(0.1));
+  CHECK(arma::approx_equal(
+      kh.simulate(4, 7, Xs, nz, false, "nystrom"), kh.simulateNystrom(4, 7, Xs, false, nz), "absdiff", 0.0));
+  CHECK_THROWS_AS(kh.simulateNystrom(4, 7, Xs, false, -nz), std::invalid_argument);
+  CHECK_THROWS_AS(kh.simulateNystrom(4, 7, Xs, false, arma::vec(2, arma::fill::ones)), std::invalid_argument);
   CHECK_THROWS_AS(kh.simulate(4, 7, Xs, arma::vec(3, arma::fill::zeros), true, "nystrom"), std::invalid_argument);
 }
 
@@ -747,9 +756,9 @@ TEST_CASE("predictNystrom / simulateNystrom with noise models follow the exact s
     CHECK(arma::abs(s_ny - s_ex).max() < 2e-2 * std::sqrt(k_ex.sigma2() + k_ex.nugget()));
     CHECK(arma::abs(m_ny.tail(10) - y.head(10)).max() < 1e-6);
 
-    // simulate: the latent process (exact with_nugget=false): sample variance
+    // simulate, latent process (with_nugget=false): sample variance
     // + nugget = predicted variance, sample mean = predicted mean
-    const arma::mat sims = k_ny.simulate(4000, 123, Xt.rows(0, 9), "nystrom");
+    const arma::mat sims = k_ny.simulate(4000, 123, Xt.rows(0, 9), /*with_nugget=*/false, false, "nystrom");
     const arma::vec sim_mean = arma::mean(sims, 1);
     const arma::vec sim_var = arma::var(sims, 0, 1);
     const arma::vec pred_var = arma::square(s_ny.head(10));
@@ -758,8 +767,16 @@ TEST_CASE("predictNystrom / simulateNystrom with noise models follow the exact s
     CHECK(arma::abs(sim_var + k_ny.nugget() - pred_var).max() < 0.1 * arma::max(pred_var));
     // and the exact latent simulation has the same marginal variance (up to
     // the trend term and Monte-Carlo noise)
-    const arma::mat sims_ex = k_ex.simulate(4000, 123, Xt.rows(0, 9));
+    const arma::mat sims_ex = k_ex.simulate(4000, 123, Xt.rows(0, 9), /*with_nugget=*/false, /*will_update=*/false);
     CHECK(arma::abs(arma::var(sims_ex, 0, 1) - sim_var).max() < 0.15 * arma::max(sim_var) + 1e-3);
+
+    // default (with_nugget=true): the noisy response, sample variance =
+    // predicted variance, and an observed location reproduces its observation
+    const arma::mat sims_y = k_ny.simulate(4000, 123, Xt.rows(0, 9), "nystrom");
+    CHECK(arma::abs(arma::mean(sims_y, 1) - m_ny.head(10)).max() < 0.1 * std::sqrt(k_ny.sigma2()));
+    CHECK(arma::abs(arma::var(sims_y, 0, 1) - pred_var).max() < 0.1 * arma::max(pred_var));
+    const arma::mat sims_obs = k_ny.simulateNystrom(20, 9, X.rows(0, 9));
+    CHECK(arma::abs(sims_obs.each_col() - y.head(10)).max() < 1e-3 * sdy);
   }
   SECTION("Heterogeneous") {
     arma::arma_rng::set_seed(3);
@@ -778,6 +795,10 @@ TEST_CASE("predictNystrom / simulateNystrom with noise models follow the exact s
     const arma::vec pred_var = arma::square(s_ny.head(10));
     CHECK(arma::abs(arma::mean(sims, 1) - m_ny.head(10)).max() < 0.1 * std::sqrt(k_ny.sigma2()));
     CHECK(arma::abs(sim_var - pred_var).max() < 0.1 * arma::max(pred_var) + 1e-4);
+    // with_noise (variances, original scale) is added to the latent draws
+    const arma::vec wn(10, arma::fill::value(0.05));
+    const arma::mat sims_n = k_ny.simulate(4000, 123, Xt.rows(0, 9), wn, false, "nystrom");
+    CHECK(arma::abs(arma::var(sims_n, 0, 1) - (pred_var + wn)).max() < 0.1 * arma::max(pred_var + wn) + 1e-4);
   }
 }
 

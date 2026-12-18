@@ -15,6 +15,31 @@
     objective
 }
 
+# Rows of parameters for the *Fun(theta) objectives. A matrix is one point per
+# row, as given. Noise-free model (extra = 0): a vector is cut in rows of d
+# values, as always (a scalar gives one point of d equal ranges). Noise model
+# (extra = 1: the nugget share alpha or the heterogeneous sigma2): a vector of
+# d + 1 values is one full point; a scalar, one point of d equal ranges; any
+# other vector is theta alone, d values per point. With theta alone the model
+# uses its committed alpha / sigma2, as the C++ objective and the other
+# bindings do. Up to 2.0.0-rc5 a vector was cut in rows of d + 1 values for a
+# noise model: theta alone was recycled into the extra parameter (wrong values,
+# a recycling warning only).
+.as_theta_rows <- function(theta, d, extra = 0L) {
+    if (is.matrix(theta)) return(theta)
+    if (extra == 0L) return(matrix(theta, ncol = d))
+    theta <- as.numeric(theta)
+    if (length(theta) == d + extra)
+        return(matrix(theta, nrow = 1))
+    if (length(theta) == 1L)
+        return(matrix(theta, nrow = 1, ncol = d))
+    if (length(theta) == 0L || length(theta) %% d != 0L)
+        stop("theta: expected ", d, " (theta) or ", d + extra, " (theta and the noise parameter)",
+             " values per point, or a matrix with one point per row; got a vector of length ", length(theta),
+             call. = FALSE)
+    matrix(theta, ncol = d)
+}
+
 #' Shortcut to provide functions to the S3 class "Kriging"
 #' @param nk A pointer to a C++ object of class "Kriging"
 #' @return An object of class "Kriging" with methods to access and manipulate the data
@@ -486,10 +511,8 @@ subsetOfData <- function(X, n_max, method = "kmeans", seed = 123) {
 #'     \code{update_simulate()} later (only with \code{method = "exact"}).
 #' @param method \code{Character}: \code{"exact"} (default),
 #'     \code{"vecchia"} / \code{"vecchia(m)"} or \code{"nystrom"} (see
-#'     \code{predict.Kriging}); \code{with_noise} needs \code{"exact"} or
-#'     \code{"vecchia"} (for a nugget model, \code{with_noise} defaults to
-#'     \code{TRUE} with both); \code{"nystrom"} simulates the latent process
-#'     only (\code{with_noise = TRUE} or a non-zero noise raises).
+#'     \code{predict.Kriging}); for a nugget model, \code{with_noise}
+#'     defaults to \code{TRUE} with every method.
 #' @param ... Ignored.
 #'
 #' @return a matrix with \code{nrow(x)} rows and \code{nsim}
@@ -533,13 +556,7 @@ simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL,
         stop("simulate: argument 'with_nugget' was removed in libKriging 2.0; use 'with_noise'",
              call. = FALSE)
     is_nugget <- kriging_noise_model(object) == "nugget"
-    if (is.logical(with_noise) && !with_noise && is_nugget) {
-        # with_noise=FALSE for a nugget model: simulate without nugget noise.
-        # Pass NULL so C++ dispatches to the nugget-correct no-noise overload
-        # (which uses alpha-scaled correlations).  Passing FALSE would trigger
-        # the hetero path with noise=0 and wrong (non-alpha) correlation factors.
-        with_noise <- NULL
-    } else if (is.null(with_noise) && is_nugget && !startsWith(method, "nystrom")) {
+    if (is.null(with_noise) && is_nugget) {
         # For nugget models, default to including the nugget noise
         # (as the former simulate.NuggetKriging)
         with_noise <- TRUE
@@ -850,7 +867,13 @@ covMat.Kriging <- function(object, x1, x2, ...) {
 #'
 #' @param object An S3 Kriging object.
 #' @param theta A numeric vector of (positive) range parameters at
-#'     which the log-likelihood will be evaluated.
+#'     which the log-likelihood will be evaluated, or a matrix with one
+#'     point per row. For a noise model (\code{noise = "nugget"} or a
+#'     variance vector) a point is \code{theta} alone (\code{d} values: the
+#'     fitted nugget share alpha or variance sigma2 is used) or \code{theta}
+#'     followed by alpha / sigma2 (\code{d + 1} values); a scalar is
+#'     one point of \code{d} equal ranges, a vector of any other length is
+#'     cut in points of \code{d} values.
 #' @param return_grad Logical. Should the function return the gradient?
 #' @param bench Logical. Should the function display benchmarking output?
 #' @param ... Not used.
@@ -881,21 +904,19 @@ logLikelihoodFun.Kriging <- function(object, theta,
     if (length(L <- list(...)) > 0) warnOnDots(L)
     if (is.data.frame(theta)) theta = data.matrix(theta)
     # Noise/nugget models have an extra parameter (sigma2 or alpha) beyond theta
-    nparams <- ncol(object$X()) +
-      if (kriging_noise_model(object) %in% c("nugget", "heterogeneous")) 1L else 0L
-    if (!is.matrix(theta)) theta <- matrix(theta, ncol = nparams)
-    d <- ncol(theta)
+    extra <- if (kriging_noise_model(object) %in% c("nugget", "heterogeneous")) 1L else 0L
+    theta <- .as_theta_rows(theta, ncol(object$X()), extra)
     n <- nrow(theta)
-    out <- list(logLikelihood = matrix(NA, nrow = n),
-                logLikelihoodGrad = matrix(NA, nrow = n, ncol = d))
+    out <- list(logLikelihood = matrix(NA, nrow = n))
+    grads <- vector("list", n)
     for (i in 1:n) {
         ll <- kriging_logLikelihoodFun(object, theta[i, ],
                                     return_grad = isTRUE(return_grad),
                                     bench = isTRUE(bench))
         out$logLikelihood[i] <- ll$logLikelihood
-        if (isTRUE(return_grad)) out$logLikelihoodGrad[i, ] <- ll$logLikelihoodGrad
+        if (isTRUE(return_grad)) grads[[i]] <- as.numeric(ll$logLikelihoodGrad)
     }
-    if (!isTRUE(return_grad)) out$logLikelihoodGrad <- NULL
+    if (isTRUE(return_grad)) out$logLikelihoodGrad <- do.call(rbind, grads)
 
     return(out)
 }
@@ -1101,6 +1122,10 @@ leaveOneOut.Kriging <- function(object, method = "exact", ...) {
 #' @param object S3 Kriging object.
 #' @param theta Numeric vector of correlation range parameters at
 #'     which the function is to be evaluated.
+#'     For a nugget model a point is \code{theta} alone (\code{d} values,
+#'     the fitted alpha is used, the gradient then has \code{d + 1}
+#'     columns) or \code{theta} followed by alpha; a matrix gives one point
+#'     per row.
 #' @param return_grad Logical. Should the function return the gradient
 #'     (w.r.t theta)?
 #' @param bench Logical. Should the function display benchmarking output?
@@ -1136,18 +1161,17 @@ logMargPostFun.Kriging <- function(object, theta, return_grad = FALSE, bench=FAL
     if (length(L <- list(...)) > 0) warnOnDots(L)
     if (is.data.frame(theta)) theta = data.matrix(theta)
     # Nugget models have an extra parameter (alpha) beyond theta
-    nparams <- ncol(object$X()) +
-      if (kriging_noise_model(object) == "nugget") 1L else 0L
-    if (!is.matrix(theta)) theta <- matrix(theta, ncol = nparams)
-    out <- list(logMargPost = matrix(NA, nrow = nrow(theta)),
-                logMargPostGrad = matrix(NA, nrow = nrow(theta),
-                                         ncol = ncol(theta)))
+    extra <- if (kriging_noise_model(object) == "nugget") 1L else 0L
+    theta <- .as_theta_rows(theta, ncol(object$X()), extra)
+    out <- list(logMargPost = matrix(NA, nrow = nrow(theta)))
+    grads <- vector("list", nrow(theta))
     for (i in 1:nrow(theta)) {
         lmp <- kriging_logMargPostFun(object, theta[i, ], return_grad = isTRUE(return_grad), bench = isTRUE(bench))
         out$logMargPost[i] <- lmp$logMargPost
-        if (isTRUE(return_grad)) out$logMargPostGrad[i, ] <- lmp$logMargPostGrad
+        if (isTRUE(return_grad)) grads[[i]] <- as.numeric(lmp$logMargPostGrad)
     }
-    if (!isTRUE(return_grad)) out$logMargPostGrad <- NULL
+    # a nugget model returns the gradient w.r.t. (theta, alpha), even for theta alone
+    if (isTRUE(return_grad)) out$logMargPostGrad <- do.call(rbind, grads)
     return(out)
 }
 

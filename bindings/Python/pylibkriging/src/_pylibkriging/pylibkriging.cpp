@@ -295,9 +295,8 @@ discards n - n_max points outright.)pbdoc")
            R"pbdoc(Conditional simulations at X. method: "exact" (default), "vecchia" /
 "vecchia(m)" or "nystrom" (see predict); will_update needs "exact", with_noise
 (True / False: with / without the nugget, default True for a nugget model as in
-R / Julia; array or scalar: observation-noise VARIANCES, like fit's noise)
-needs "exact" or "vecchia"
-("nystrom" simulates the latent process only and raises for it).)pbdoc")
+R / Julia / C++, with every method; array or scalar: observation-noise
+VARIANCES, like fit's noise).)pbdoc")
       .def("update",
            &PyKriging::update,
            py::arg("y_u"),

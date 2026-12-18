@@ -346,12 +346,14 @@ class Kriging : public KrigingImpl {
    * the result depends on the row order of X_n. No `will_update` (no
    * update_simulate on top of it). Noise models follow the exact simulate()
    * conventions: the observations are noisy responses, the simulated values
-   * are the latent process unless `with_nugget` (Nugget: noisy response, as
-   * simulate(..., with_nugget, ...)); `with_noise` adds independent noise
-   * afterwards (noise variances, as simulate(..., with_noise, ...)).
+   * are the noisy response for a Nugget model with `with_nugget` (the
+   * default, as simulate(); 2.0.0-rc5 and before: false, the latent
+   * process), the latent process otherwise; `with_noise` adds independent
+   * noise afterwards (noise variances, as simulate(..., with_noise, ...)).
    * @param m number of conditioning neighbors (0 = vecchia_neighbors() if
    *          fitted with method "vecchia", else 30)
    * @param with_nugget Nugget model only: simulate the noisy response
+   *          (default), false for the latent process; ignored otherwise
    * @param with_noise empty, a scalar or one noise VARIANCE per row of X_n
    *          (like fit's / update's noise), in the original scale of y
    *          (whatever normalize): Gaussian noise N(0, with_noise) added to
@@ -361,7 +363,7 @@ class Kriging : public KrigingImpl {
                                               int seed,
                                               const arma::mat& X_n,
                                               arma::uword m = 0,
-                                              bool with_nugget = false,
+                                              bool with_nugget = true,
                                               const arma::vec& with_noise = arma::vec());
 
   /** Nystrom (global low-rank) approximated log-likelihood at given theta
@@ -399,9 +401,21 @@ class Kriging : public KrigingImpl {
    * predictive covariance among the SIMULATION points. Like predictNystrom,
    * the covariance is the simple-kriging one (beta treated as known). Only
    * usable after a method="nystrom(k)" fit; does not support `will_update` (no
-   * update_simulate for Nystrom fits).
+   * update_simulate for Nystrom fits). Noise models follow the exact
+   * simulate() conventions, as simulateVecchia.
+   * @param with_nugget Nugget model only: simulate the noisy response
+   *          (default; an observed location reproduces its observation, up to
+   *          the Nystrom approximation), false for the latent process
+   *          (2.0.0-rc5 and before: always the latent process); ignored otherwise
+   * @param with_noise empty, a scalar or one noise VARIANCE per row of X_n,
+   *          in the original scale of y: N(0, with_noise) added to the
+   *          simulations; negative values raise std::invalid_argument
    * @return output is n_n*nsim matrix of simulations at X_n */
-  LIBKRIGING_EXPORT arma::mat simulateNystrom(int nsim, int seed, const arma::mat& X_n);
+  LIBKRIGING_EXPORT arma::mat simulateNystrom(int nsim,
+                                              int seed,
+                                              const arma::mat& X_n,
+                                              bool with_nugget = true,
+                                              const arma::vec& with_noise = arma::vec());
 
   /** Compute the (exact) prediction for given points X'. Requires the exact
    * factorization: on a Vecchia or Nystrom fit it raises an
@@ -425,7 +439,10 @@ class Kriging : public KrigingImpl {
 
   /** Draw observed trajectories of kriging at given points X_n (exact
    * simulation; raises on a Vecchia or Nystrom fit, see the
-   * `method` overload)
+   * `method` overload). Nugget model: draws the noisy response (as
+   * with_nugget=true below), like the R, Python and Julia bindings; pass
+   * with_nugget=false for the latent process (2.0.0-rc5 and before: the
+   * latent process; docs/Migration-2.0.md §21).
    * @param X_n is m*d matrix of points where to simulate output
    * @param nsim is number of simulations to draw
    * @param seed random seed setup for simulations
@@ -450,7 +467,9 @@ class Kriging : public KrigingImpl {
                                        const bool will_update = false);
   /** Simulation with an explicit method: "exact" (simulate above), "vecchia"
    * or "vecchia(m)" (simulateVecchia), "nystrom" (simulateNystrom, requires an
-   * method="nystrom" fit). will_update=true is only available with "exact". */
+   * method="nystrom" fit). will_update=true is only available with "exact".
+   * Nugget model: the noisy response with every method (as with_nugget=true
+   * below; 2.0.0-rc5 and before: the latent process with "nystrom"). */
   LIBKRIGING_EXPORT arma::mat simulate(int nsim,
                                        int seed,
                                        const arma::mat& X_n,
@@ -458,8 +477,7 @@ class Kriging : public KrigingImpl {
                                        const bool will_update = false);
   /// Nugget-mode simulation with an explicit method ("exact": simulate with
   /// with_nugget above; "vecchia" / "vecchia(m)": simulateVecchia;
-  /// "nystrom": simulateNystrom, latent process only, so with_nugget=true
-  /// raises std::invalid_argument)
+  /// "nystrom": simulateNystrom)
   LIBKRIGING_EXPORT arma::mat simulate(int nsim,
                                        int seed,
                                        const arma::mat& X_n,
@@ -468,8 +486,7 @@ class Kriging : public KrigingImpl {
                                        const std::string& method);
   /// Heterogeneous-mode simulation with an explicit method ("exact": simulate
   /// with with_noise above; "vecchia" / "vecchia(m)": simulateVecchia;
-  /// "nystrom": simulateNystrom, latent process only, so a non-zero
-  /// with_noise raises std::invalid_argument)
+  /// "nystrom": simulateNystrom)
   LIBKRIGING_EXPORT arma::mat simulate(int nsim,
                                        int seed,
                                        const arma::mat& X_n,

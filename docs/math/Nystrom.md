@@ -184,8 +184,14 @@ Prediction and simulation follow the exact semantics:
   Nystrom predictor: no trend-estimation term);
 - **predict, heterogeneous**: cross-correlations C(x_i, x), variance
   σ²·(1 − rᵀR̂⁻¹r) (noise-free latent process);
-- **simulate**: the latent process (exact default: `with_nugget=false`,
-  no `with_noise`), i.e. covariance σ²·(C_nn − α·rᵀR̂⁻¹r) for a nugget.
+- **simulate, nugget**: by default (`with_nugget=true`, as the exact
+  `simulate`) the noisy response: cross-correlations as for predict (1 at
+  an observed location), covariance (σ² + τ²)·(R_nn − rᵀR̂⁻¹r) with
+  R_nn = α·C_nn + (1 − α)·I; with `with_nugget=false` the latent process,
+  covariance σ²·(C_nn − α·rᵀR̂⁻¹r) (2.0.0-rc5 and before: always the
+  latent process);
+- **simulate, heterogeneous**: the latent process, `with_noise` (noise
+  variances, original scale) adding independent N(0, `with_noise`) noise.
 - **update**: nugget fits use the landmarks-fixed `update_nystrom` path
   (warm-restart over (θ, α) when `refit=true`); a heterogeneous fit needs
   the noise of the new points, `update(y_u, noise_u, X_u)`, which refits
@@ -210,11 +216,8 @@ pred <- predict(k, Xnew, return_stdev = TRUE, method = "nystrom")  # explicit: n
 
 ## Current limitations
 
-- Noise models are supported with `objective="LL"` (see above), but the
-  approximate simulator has no `with_nugget=true` / `with_noise` variant
-  (the `simulate(…, with_nugget | with_noise, will_update,
-  method="nystrom")` overloads raise for them), and `update_simulate` is
-  unavailable as for the noise-free Nystrom fit.
+- Noise models are supported with `objective="LL"` (see above);
+  `update_simulate` is unavailable, as for the noise-free Nystrom fit.
 - `objective="LOO"` and `"LMP"` have Nystrom versions for
   `NoiseModel::None` (LOO under the low-rank joint law, same
   factorization; see [LOO.md](LOO.md) and [LMP.md](LMP.md)): they

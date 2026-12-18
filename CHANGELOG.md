@@ -19,6 +19,34 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 - Fork safety: the mutex of the committed-residual counters, taken at the end of every noise-free
   fit, is held by the `pthread_atfork` handlers like the `rcond` one, so the child of a `fork()`
   made while another thread ends a fit no longer inherits it locked (#547).
+- R: `logLikelihoodFun(k, theta)` and `logMargPostFun(k, theta)` of a noise model (`noise =
+  "nugget"` or a variance vector) with `theta` alone (`d` values) use the fitted alpha / sigma2,
+  as C++, Python and Julia do; the vector was cut in rows of `d + 1` values, so `theta_1` was
+  taken as alpha / sigma2 (wrong values, a recycling warning only; e.g. the log-likelihood
+  surface of `bindings/R/noisekriging_branin2d_r.ipynb`, re-executed). `d + 1` values remain
+  one full point and a matrix one point per row, a scalar one point of `d` equal ranges; for a noise model, a
+  vector of another length that is not a multiple of `d` now raises. Noise-free models unchanged
+  (#549).
+- R: `class_saved()`, `load.WarpKriging()`, `load.MLPKriging()` and `load.NestedKriging()`
+  exported, as documented (only `rlibkriging:::` reached them; `load()` was unaffected; #549).
+- Documentation: the Octave example of `README.md` and `bindings/Octave/README.md` calls
+  `simulate(nsim, seed, X, will_update)` (`will_update` is required: the 3-argument call
+  raised); `bindings/README.md`, "Cross-language Load": the Python loaders are
+  `<Class>.load(file)` and `pylibkriging.load(file)` (no `load_kriging` /
+  `load_warp_kriging` / `load_mlp_kriging` in Python), NestedKriging added;
+  `skills/libkriging/SKILL.md` §5 no longer describes the `LK_*` environment variables as
+  read (ignored since #523) (#549).
+- C++ (**changes results**): `Kriging::simulate(nsim, seed, X_n, will_update)`,
+  `simulate(nsim, seed, X_n, method, will_update)`, `simulateVecchia` and `simulateNystrom` of a
+  nugget model draw the noisy response by default (`with_nugget = true`), as the R / Python / Julia
+  bindings; they drew the latent process, so the same model and seed gave different draws in C++
+  and in the bindings (`simulateVecchia` had an explicit `with_nugget = false` default).
+  `simulateNystrom` takes `with_nugget` and `with_noise` (noise variances) as `simulateVecchia`:
+  `method = "nystrom"` (C++ and every binding) now simulates the noisy response of a nugget model
+  by default and accepts `with_nugget` / `with_noise`, where it raised (latent process only).
+  Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
+  now passes the flag to C++ (it relied on the former latent default). Documented in
+  `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
 
 ### Developer
 
@@ -187,8 +215,10 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
 - **`simulate(..., with_noise)` takes noise variances** (was standard deviations) for `Kriging`,
   `WarpKriging` and `MLPKriging`; R: a numeric scalar `with_noise` is a variance, not the logical
   nugget flag (§20).
-- **Python `Kriging.simulate` on a nugget model includes the nugget by default** (as R / Julia);
-  `with_noise = False` for the latent process (§21).
+- **Python and C++ `Kriging.simulate` on a nugget model include the nugget by default** (as R /
+  Julia), with every `method` (`"nystrom"` included since rc6), and so do C++ `simulateVecchia` /
+  `simulateNystrom`; `with_noise = False` (Python) / `simulate(nsim, seed, X_n, false, will_update)`
+  (C++) for the latent process (§21; C++ since rc6, #549).
 - **`logLikelihoodFun` without Hessian** in C++ and every binding: Python returns `(ll, grad)`
   (was `(ll, grad, hess)`) and the third positional argument of `Kriging.logLikelihoodFun` is
   `bench`; `WarpKriging` / `MLPKriging` C++ return a pair; Octave / MATLAB two outputs (§22).

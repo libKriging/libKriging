@@ -131,10 +131,14 @@ test_that("Nystrom fits with the noise models", {
   ke <- Kriging(yn, X, "matern5_2", noise = "nugget")
   kf <- Kriging(yn, X, "matern5_2", noise = "nugget", method = "nystrom(60)")
   expect_true(max(abs(ke$predict(Xn)$mean - kf$predict(Xn, method = "nystrom")$mean)) < 0.1 * sd(yn))
-  # Nystrom simulates the latent process only: with_noise raises with it
-  expect_equal(dim(knn$simulate(nsim = 3, seed = 1, x = Xn, with_noise = FALSE, method = "nystrom")), c(7, 3))
-  expect_error(knn$simulate(nsim = 3, seed = 1, x = Xn, with_noise = TRUE, method = "nystrom"))
-  expect_error(knh$simulate(nsim = 3, seed = 1, x = Xn, with_noise = rep(0.1, 7), method = "nystrom"))
+  # Nystrom: with_noise as with the other methods (nugget default TRUE)
+  s_lat <- knn$simulate(nsim = 3, seed = 1, x = Xn, with_noise = FALSE, method = "nystrom")
+  s_nug <- knn$simulate(nsim = 3, seed = 1, x = Xn, with_noise = TRUE, method = "nystrom")
+  expect_equal(dim(s_lat), c(7, 3))
+  expect_equal(knn$simulate(nsim = 3, seed = 1, x = Xn, method = "nystrom"), s_nug)
+  expect_false(isTRUE(all.equal(s_lat, s_nug)))
+  expect_equal(dim(knh$simulate(nsim = 3, seed = 1, x = Xn, with_noise = rep(0.1, 7), method = "nystrom")), c(7, 3))
+  expect_error(knh$simulate(nsim = 3, seed = 1, x = Xn, with_noise = rep(-0.1, 7), method = "nystrom"))
 })
 
 test_that("LOO / LMP objectives with an approximate method", {

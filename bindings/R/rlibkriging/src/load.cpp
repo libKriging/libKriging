@@ -43,6 +43,25 @@ SEXP mlpkriging_load(std::string filename) {
   return lk_wrap(ptr, "MLPKriging");
 }
 
+//' Class of a model saved by libKriging
+//'
+//' Reads the class of the model stored in a file written by \code{save()} in
+//' any libKriging binding, without loading it: \code{load()} uses it to
+//' dispatch to \code{load.Kriging}, \code{load.WarpKriging},
+//' \code{load.MLPKriging} or \code{load.NestedKriging}.
+//'
+//' @param filename Path of the file written by \code{save()}.
+//' @return \code{"Kriging"} (also for the files of the former
+//'   \code{NuggetKriging} / \code{NoiseKriging} classes), \code{"WarpKriging"},
+//'   \code{"MLPKriging"} or \code{"NestedKriging"}.
+//' @export
+//' @examples
+//' X <- as.matrix(c(0.0, 0.25, 0.5, 0.75, 1.0))
+//' y <- sin(6 * X[, 1])
+//' k <- Kriging(y, X, "gauss")
+//' f <- tempfile(fileext = ".json")
+//' save(k, f)
+//' class_saved(f)
 // [[Rcpp::export]]
 std::string class_saved(std::string filename) {
   switch (KrigingLoader::describe(filename)) {

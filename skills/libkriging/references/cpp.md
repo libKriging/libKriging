@@ -73,7 +73,7 @@ Nystrom approximation: same class, `objective="LL"`, trailing `method`:
 ```cpp
 model.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "nystrom(50)");
 auto [mean, stdev] = model.predictNystrom(Xnew, /*return_stdev=*/true);   // = predict(..., "nystrom")
-arma::mat sims = model.simulateNystrom(/*nsim=*/10, /*seed=*/123, Xnew);  // = simulate(..., "nystrom")
+arma::mat sims = model.simulateNystrom(/*nsim=*/10, /*seed=*/123, Xnew /*, with_nugget=true, with_noise={} */);  // = simulate(..., "nystrom")
 // no exact factorization after a Nystrom fit: predict(Xnew, ...) (method "exact") raises
 double ll_nys = model.logLikelihood("nystrom");
 // noise models work with "nystrom(k)" (not "vecchia(m)"): same fit calls as the exact ones
@@ -103,8 +103,15 @@ Heterogeneous model needs `update(y_u, noise_u, X_u, refit)`), `save` /
 with_nugget, will_update, "vecchia")` (Nugget) /
 `simulate(nsim, seed, X_n, with_noise, will_update, "vecchia")`
 (Heterogeneous), or `simulateVecchia(nsim, seed, X_n, m, with_nugget,
-with_noise)`. `with_noise` (exact and Vecchia `simulate`) holds noise
-VARIANCES, like the `noise` of `fit` / `update`. LOO / LMP with an
+with_noise)` / `simulateNystrom(nsim, seed, X_n, with_nugget, with_noise)`
+(same with `"nystrom"`). `with_noise` holds noise VARIANCES, like the `noise`
+of `fit` / `update`. On a Nugget model, `simulate(nsim, seed, X_n,
+will_update)`, the `method` overload (any method), `simulateVecchia` and
+`simulateNystrom` draw the noisy response by default (`with_nugget=true`), as
+the bindings; pass `simulate(nsim, seed, X_n, /*with_nugget=*/false,
+will_update)` (or `with_nugget=false` to `simulateVecchia` / `simulateNystrom`)
+for the latent process (up to 2.0.0-rc5 the C++ default was the latent
+process; beware: the 4th bool of the 4-argument overload is `will_update`). LOO / LMP with an
 approximate method (`leaveOneOut("vecchia")`, `logMargPostNystromFun`, …)
 raise `std::invalid_argument` on a Nugget / Heterogeneous model.
 `Kriging::fit_objective_method(objective, method)` returns the canonical

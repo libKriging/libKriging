@@ -289,7 +289,9 @@ end
     @test all(isfinite, pn.mean)
     @test all(pn.stdev .> 0)
     @test size(simulate(knn, 3, 1, Xn; method="nystrom")) == (3, 3)
-    @test_throws ErrorException simulate(knn, 3, 1, Xn; with_nugget=true, method="nystrom")
+    # nugget default with_nugget=true with every method, "nystrom" included
+    @test simulate(knn, 3, 1, Xn; method="nystrom") == simulate(knn, 3, 1, Xn; with_nugget=true, method="nystrom")
+    @test simulate(knn, 3, 1, Xn; method="nystrom") != simulate(knn, 3, 1, Xn; with_nugget=false, method="nystrom")
     @test isfinite(log_likelihood(knn; method="nystrom"))
     knh = Kriging(yn, X, "matern5_2"; noise=fill(0.0025, 60), method="nystrom(20)")
     @test noise_model(knh) == "heterogeneous"
