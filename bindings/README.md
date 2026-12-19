@@ -10,7 +10,18 @@ bindings, names being matched up to each language's convention
 some bindings fails the job. The arguments of the methods (Python, R, Julia; the
 Octave methods take `varargin`) are compared as warnings only: argument missing
 from some bindings, required in some and optional in others. The log and the
-job summary end with a synthesis table of all the compared methods. To compare locally after
+job summary end with a synthesis table of all the compared methods. R lists only what
+the package exports (a `load.<Class>()` or a setting reached through `rlibkriging:::` only
+is missing).
+
+The names say nothing of the results: each binding, and C++ (a program built against the
+installed library with `find_package(libKriging)`), also computes the same values on a fixed
+problem, `tools/checks/binding_api/values_*` (noise-free, nugget and heterogeneous models
+with fixed hyperparameters, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging` (fitted, and with explicit `theta` and network weights), the default of `simulate`,
+`logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
+language: `None`, `NULL`, `[]`, `nothing`), and `compare_values.py` fails on any difference
+with C++ beyond the rounding (rtol 1e-6). A scenario added to one `values_*` script is added to
+all of them. To compare locally after
 building, e.g. Python against Julia:
 
 ```
@@ -19,6 +30,12 @@ PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
 JLIBKRIGING_LIB_PATH=build/bindings/Julia/jlibkriging/libkriging_c.so \
   julia --project=bindings/Julia/jlibkriging tools/checks/binding_api/dump_julia.jl julia.txt
 python3 tools/checks/binding_api/compare.py python.txt julia.txt
+# values, against C++
+cmake -S tools/checks/binding_api/values_cpp -B build/values_cpp -DCMAKE_PREFIX_PATH=$PWD/build/installed
+cmake --build build/values_cpp && LD_LIBRARY_PATH=$PWD/build/installed/lib build/values_cpp/values_cpp values_cpp.txt
+PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
+  python3 tools/checks/binding_api/values_python.py values_python.txt
+python3 tools/checks/binding_api/compare_values.py values_cpp.txt values_python.txt
 ```
 
 ## Classes
@@ -245,6 +262,13 @@ response Vecchia loses accuracy when the noise is large relative to the signal (
 | `regmodel` | `mlpKriging_regmodel(obj)` | `obj$regmodel()` | `obj.regmodel()` | `regmodel(obj)` | `regmodel(obj)` |
 | `F`, `T`, `M`, `z` | `mlpKriging_F(obj)`, … | `obj$F()`, … | `obj.F()`, … | `F(obj)`, `T(obj)`, `M(obj)`, `z(obj)` | `F(obj)`, `T(obj)`, `M(obj)`, `z(obj)` |
 | `beta`, `theta`, `sigma2` | `mlpKriging_beta(obj)`, … | `obj$beta()`, … | `obj.beta()`, … | `beta(obj)`, `theta(obj)`, `sigma2(obj)` | `beta(obj)`, `theta(obj)`, `sigma2(obj)` |
+| `mlp_params` (flat network weights) | `mlpKriging_mlpParams(obj)` | `mlp_params(obj)` | `obj.mlp_params()` | `mlp_params(obj)` | `mlp_params(obj)` |
+
+Explicit kernel ranges and network weights (used as is with `optim = "none"`, as starting values
+otherwise), in the constructor and in `fit`: entries `theta` / `mlp_params` (numeric vectors) of
+`parameters` in Python (dict), R (list) and Octave/MATLAB (struct), the other entries being tuning
+options; keywords `theta=` / `mlp_params=` in Julia. (`warp_params` is the name of the WarpKriging
+parameters; for MLPKriging it raises.) `copy()` is a deep copy of the model as it is, not a refit.
 
 ---
 

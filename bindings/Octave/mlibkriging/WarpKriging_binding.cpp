@@ -111,7 +111,7 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
 
   auto [wparams, tuning] = (nrhs > 8) ? structToWarpParameters(prhs[8])
                                       : std::pair<WarpKriging::Parameters, std::map<std::string, std::string>>{};
-  if (noise_opt.has_value())  // explicit `noise` argument takes precedence
+  if (noise_opt.has_value())  // explicit `noise` argument takes precedence ([]: no noise, see WarpKriging::fit)
     wparams.noise = noise_opt.value();
 
   auto wk = buildObject<WarpKriging>(warping, kernel);
@@ -127,7 +127,7 @@ void copy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   const auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
-  auto wk_copy = buildObject<WarpKriging>(wk->clone_for_thread());
+  auto wk_copy = buildObject<WarpKriging>(*wk, ExplicitCopySpecifier{});  // deep copy, no refit
   output.set(0, wk_copy, "copied object reference");
 }
 
@@ -157,7 +157,7 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
 
   auto [wparams, tuning] = (nrhs > 7) ? structToWarpParameters(prhs[7])
                                       : std::pair<WarpKriging::Parameters, std::map<std::string, std::string>>{};
-  if (noise_opt.has_value())  // explicit `noise` argument takes precedence
+  if (noise_opt.has_value())  // explicit `noise` argument takes precedence ([]: no noise, see WarpKriging::fit)
     wparams.noise = noise_opt.value();
 
   wk->fit(input.get<arma::vec>(1, "y vector"),

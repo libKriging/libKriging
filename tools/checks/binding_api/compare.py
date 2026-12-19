@@ -87,7 +87,7 @@ ARG_IDIOMS = {
     "julia": {
         # keyword shortcuts of the entries of `parameters`
         "fit!": {"sigma2", "is_sigma2_estim", "theta", "is_theta_estim", "beta", "is_beta_estim",
-                 "nugget", "is_nugget_estim", "warp_params"},
+                 "nugget", "is_nugget_estim", "warp_params", "mlp_params"},
         # Kriging nugget model: with_nugget=b is with_noise=b (Python / R)
         "simulate": {"with_nugget"},
     },

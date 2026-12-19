@@ -159,7 +159,49 @@ catch err
     n_failed = n_failed + 1;
 end
 
+% Test 7: explicit theta and network weights (optim "none" keeps them as is)
+try
+    X = [linspace(0.01, 0.99, 8)', linspace(0.9, 0.1, 8)'];
+    y = sin(3 * X(:, 1)) + X(:, 2) .^ 2;
+    k0 = MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", false, "none", "LL");
+    w = (mod((1:numel(k0.mlp_params()))' * 7, 11) - 5) / 10;
+    k = MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", false, "none", "LL", ...
+                   struct("theta", [0.3; 0.4], "mlp_params", w));
+    assert(max(abs(k.theta() - [0.3; 0.4])) < 1e-15);
+    assert(max(abs(k.mlp_params() - w)) < 1e-15);
+    k.fit(y, X, "constant", false, "none", "LL", struct("theta", [0.5; 0.6], "mlp_params", -w));
+    assert(max(abs(k.theta() - [0.5; 0.6])) < 1e-15);
+    assert(max(abs(k.mlp_params() + w)) < 1e-15);
+    fprintf("  Test 7 MLP explicit theta / mlp_params OK\n");
+catch err
+    fprintf("  Test 7 FAILED: %s\n", err.message);
+    n_failed = n_failed + 1;
+end
+
+% Test 8: copy is the same model (no refit) and independent of the original
+try
+    X = [linspace(0.01, 0.99, 10)', linspace(0.9, 0.1, 10)'];
+    X(4, 2) = 0.2;
+    y = sin(3 * X(:, 1)) + X(:, 2) .^ 2;
+    Xn = [0.05 0.95; 0.5 0.5; 0.77 0.21];
+    k = MLPKriging(y, X, [3], 2, "tanh", "gauss", "linear", true, "Adam", "LL", struct("max_iter_adam", "20"));
+    c = k.copy();
+    assert(isequal(c.theta(), k.theta()));
+    assert(isequal(c.mlp_params(), k.mlp_params()));
+    assert(c.sigma2() == k.sigma2());
+    [m0, s0] = k.predict(Xn, true, false, false);
+    [m1, s1] = c.predict(Xn, true, false, false);
+    assert(isequal(m0, m1) && isequal(s0, s1));
+    assert(isequal(k.simulate(3, 7, Xn, false), c.simulate(3, 7, Xn, false)));
+    c.update(0.4, [0.3 0.3], false);
+    assert(numel(c.y()) == 11 && numel(k.y()) == 10);
+    fprintf("  Test 8 MLP copy OK\n");
+catch err
+    fprintf("  Test 8 FAILED: %s\n", err.message);
+    n_failed = n_failed + 1;
+end
+
 if n_failed > 0
     error("MLPKriging tests: %d failed", n_failed);
 end
-fprintf("MLPKriging tests: all 6 passed\n");
+fprintf("MLPKriging tests: all 8 passed\n");

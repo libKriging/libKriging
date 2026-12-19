@@ -51,6 +51,7 @@
 #include "libKriging/KrigingImpl.hpp"
 #include "libKriging/Trend.hpp"
 #include "libKriging/libKriging_exports.h"
+#include "libKriging/utils/ExplicitCopySpecifier.hpp"
 
 #include <cstdint>
 #include <map>
@@ -77,7 +78,8 @@ struct WarpKrigingParameters {
   std::optional<arma::vec> warp_params;
   /// Optional per-observation noise variances (length n). When set, the
   /// model uses the NoiseKriging likelihood: diag(C) = σ² + noise_i.
-  /// When empty, the standard concentrated profile likelihood is used.
+  /// When absent or an empty vector, the standard concentrated profile
+  /// likelihood is used.
   std::optional<arma::vec> noise;
 };
 
@@ -675,6 +677,9 @@ class WarpKriging : protected KrigingImpl {
   WarpKriging& operator=(WarpKriging&&) noexcept = default;
   WarpKriging(const WarpKriging&) = delete;
   WarpKriging& operator=(const WarpKriging&) = delete;
+  /// Deep copy: the same model (data, warps and their parameters, theta, sigma2, settings,
+  /// fitted state), unlike clone_for_thread() which keeps only what a fit needs.
+  LIBKRIGING_EXPORT WarpKriging(const WarpKriging& other, ExplicitCopySpecifier);
 
   /**
    * @brief Full constructor with string warping and immediate fitting.

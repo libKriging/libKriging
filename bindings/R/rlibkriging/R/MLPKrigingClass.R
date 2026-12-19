@@ -21,7 +21,7 @@ classMLPKriging <- function(obj) {
                 'is_fitted')) {
         eval(parse(text=paste0("obj$", f, " <- function(...) ", f, "(obj,...)")))
     }
-    for (d in c('kernel','theta','sigma2','hidden_dims','activation','feature_dim',
+    for (d in c('kernel','theta','mlp_params','sigma2','hidden_dims','activation','feature_dim',
                 'X','centerX','scaleX','y','centerY','scaleY',
                 'normalize','regmodel','F_','T_','M','z','beta')) {
         eval(parse(text=paste0("obj$", d, " <- function() ", d, "(obj)")))
@@ -57,7 +57,10 @@ classMLPKriging <- function(obj) {
 #'   #467). \code{"BFGS10"} for a harder fit, \code{"BFGS"} for the 1.x
 #'   single start.
 #' @param objective "LL" (log-likelihood)
-#' @param parameters optional named list of tuning parameters, e.g.
+#' @param parameters optional named list: the starting / fixed values
+#'   \code{theta} (length \code{d_out}) and \code{mlp_params} (the packed
+#'   weights, see \code{mlp_params()}; with \code{optim = "none"} they are kept
+#'   as given), and tuning parameters, e.g.
 #'   \code{list(max_iter_adam = "300", adam_lr = "0.001", max_iter_bfgs = "50")};
 #'   \code{calibration_folds} (default \code{"5"}, \code{"0"} to disable) sets
 #'   the K-fold calibration of the predictive variance; \code{"3"} costs about
@@ -127,7 +130,8 @@ summary.MLPKriging <- function(object, ...) {
 #' @param normalize logical; normalise inputs?
 #' @param optim optimiser (default \code{"BFGS4"}, see \code{\link{MLPKriging}})
 #' @param objective "LL" (log-likelihood)
-#' @param parameters optional named list of tuning parameters
+#' @param parameters optional named list: \code{theta}, \code{mlp_params}
+#'   (see \code{MLPKriging}) and tuning parameters
 #' @param method covariance method: only \code{"exact"} is implemented.
 #' @param ... ignored
 #'
@@ -240,6 +244,22 @@ logLikelihoodFun.MLPKriging <- function(object, theta, return_grad = FALSE, ...)
 #' @export
 theta.MLPKriging <- function(object, ...) {
   mlpKriging_theta(object$ptr)
+}
+
+#' @title Get the packed network weights and biases of an MLPKriging model
+#' @param object An MLPKriging model object.
+#' @param ... Unused.
+#' @return numeric vector of the packed weights and biases of the network, in
+#'   the optimiser layout. Can be passed back through
+#'   \code{parameters = list(mlp_params = ...)}, with \code{theta}.
+#' @export
+mlp_params <- function(object, ...) UseMethod("mlp_params")
+
+#' @rdname mlp_params
+#' @method mlp_params MLPKriging
+#' @export
+mlp_params.MLPKriging <- function(object, ...) {
+  mlpKriging_mlpParams(object$ptr)
 }
 
 #' @method sigma2 MLPKriging

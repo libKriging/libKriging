@@ -106,6 +106,18 @@ target_include_directories(Kriging
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+# ABI of the Armadillo objects of the API (CMakeLists.txt: add_definitions):
+# a program built against the installed library (find_package(libKriging))
+# must see the same definitions, else arma::mat has another size (32 / 64-bit
+# words) or another allocator and the calls crash. INTERFACE: exported with
+# the target, for its users only (the library itself has them already).
+target_compile_definitions(Kriging
+        INTERFACE
+        ARMA_32BIT_WORD
+        ARMA_ALIEN_MEM_ALLOC_FUNCTION=lkalloc::malloc
+        ARMA_ALIEN_MEM_FREE_FUNCTION=lkalloc::free
+)
+
 add_subdirectory(include)
 
 # Create install rule for your library. Use variables CMAKE_INSTALL_*DIR defined in GNUInstallDir
