@@ -72,6 +72,13 @@ put("wkh.predict.mean", p$mean)
 put("wkh.predict.stdev", p$stdev)
 put("wk.empty_noise.predict.mean", predict(warp(parameters = list(theta = as.numeric(theta)), noise = NULL), Xn, FALSE, FALSE, FALSE)$mean)
 
+mk <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL")
+p <- predict(mk, Xn, TRUE, FALSE, FALSE)
+put("mk.predict.mean", p$mean)
+put("mk.predict.stdev", p$stdev)
+put("mk.simulate", simulate(mk, nsim = 2, seed = 123, x = Xn))
+put("mk.simulate.noise", simulate(mk, nsim = 2, seed = 123, x = Xn, with_noise = with_noise))
+
 put("k0.empty_noise.predict.mean", predict(kriging(parameters = fixed, noise = NULL), Xn, FALSE, FALSE, FALSE)$mean)
 
 writeLines(out, commandArgs(trailingOnly = TRUE)[1])

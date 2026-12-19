@@ -17,7 +17,7 @@ is missing).
 The names say nothing of the results: each binding, and C++ (a program built against the
 installed library with `find_package(libKriging)`), also computes the same values on a fixed
 problem, `tools/checks/binding_api/values_*` (noise-free, nugget and heterogeneous models
-with fixed hyperparameters, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, the default of `simulate`,
+with fixed hyperparameters, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`, the default of `simulate`,
 `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
 language: `None`, `NULL`, `[]`, `nothing`), and `compare_values.py` fails on any difference
 with C++ beyond the rounding (rtol 1e-6). A scenario added to one `values_*` script is added to

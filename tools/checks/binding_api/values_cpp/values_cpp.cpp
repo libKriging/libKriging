@@ -11,9 +11,11 @@
 #include <vector>
 
 #include "libKriging/Kriging.hpp"
+#include "libKriging/MLPKriging.hpp"
 #include "libKriging/Trend.hpp"
 #include "libKriging/WarpKriging.hpp"
 
+using libKriging::MLPKriging;
 using libKriging::WarpKriging;
 
 namespace {
@@ -132,6 +134,14 @@ int main(int argc, char** argv) {
   put("wkh.predict.stdev", arma::mat(std::get<1>(pw)));
   // an empty noise vector is no noise (#551)
   put("wk.empty_noise.predict.mean", arma::mat(std::get<0>(warp(arma::vec{}).predict(Xn, false, false, false))));
+
+  // MLPKriging: optim "none" keeps the initial network (fixed seed) and theta
+  MLPKriging mk(y, X, {3}, 2, "tanh", "gauss", constant, false, "none", "LL");
+  auto pm = mk.predict(Xn, true, false, false);
+  put("mk.predict.mean", arma::mat(std::get<0>(pm)));
+  put("mk.predict.stdev", arma::mat(std::get<1>(pm)));
+  put("mk.simulate", mk.simulate(2, 123, Xn));
+  put("mk.simulate.noise", mk.simulate(2, 123, Xn, false, with_noise));
 
   // C++ has no "nothing" value of its own: the omitted noise is the reference
   put("k0.empty_noise.predict.mean", arma::mat(std::get<0>(k0.predict(Xn, false, false, false))));

@@ -96,6 +96,15 @@ put("wkh.predict.mean", p[0])
 put("wkh.predict.stdev", p[1])
 put("wk.empty_noise.predict.mean", warp(parameters={"theta": theta.ravel()}, noise=None).predict(Xn, False, False, False)[0])
 
+# MLPKriging: optim "none" keeps the initial network (weights drawn by C++
+# with a fixed seed) and theta; the bindings cannot fix them otherwise
+mk = lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL")
+p = mk.predict(Xn, True, False, False)
+put("mk.predict.mean", p[0])
+put("mk.predict.stdev", p[1])
+put("mk.simulate", mk.simulate(2, 123, Xn))
+put("mk.simulate.noise", mk.simulate(2, 123, Xn, with_noise=with_noise))
+
 # the "nothing" value of the language for an optional argument: as if omitted
 put("k0.empty_noise.predict.mean", kriging(parameters=fixed, noise=None).predict(Xn, False, False, False)[0])
 

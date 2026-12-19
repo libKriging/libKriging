@@ -79,6 +79,13 @@ function values_octave(out_file)
     m = wke.predict(Xn, false, false, false);
     put("wk.empty_noise.predict.mean", m);
 
+    mk = MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", false, "none", "LL");
+    [m, s] = mk.predict(Xn, true, false, false);
+    put("mk.predict.mean", m);
+    put("mk.predict.stdev", s);
+    put("mk.simulate", mk.simulate(2, 123, Xn, false));
+    put("mk.simulate.noise", mk.simulate(2, 123, Xn, false, with_noise));
+
     % [] is the "nothing" value of Octave / MATLAB
     ke = Kriging(y, X, "gauss", "constant", false, "none", "LL", fixed, [], [], []);
     m = ke.predict(Xn, false, false, false);

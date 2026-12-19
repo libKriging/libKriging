@@ -74,6 +74,14 @@ put("wkh.predict.mean", p.mean)
 put("wkh.predict.stdev", p.stdev)
 put("wk.empty_noise.predict.mean", predict(warp(; theta=theta, noise=nothing), Xn; return_stdev=false).mean)
 
+mk = MLPKriging(y, X, [3], 2; activation="tanh", kernel="gauss", regmodel="constant", normalize=false,
+                optim="none", objective="LL")
+p = predict(mk, Xn; return_stdev=true)
+put("mk.predict.mean", p.mean)
+put("mk.predict.stdev", p.stdev)
+put("mk.simulate", simulate(mk, 2, 123, Xn))
+put("mk.simulate.noise", simulate(mk, 2, 123, Xn; with_noise=with_noise))
+
 # nothing is the "nothing" value of Julia
 put("k0.empty_noise.predict.mean", predict(kriging(; fixed..., noise=nothing), Xn; return_stdev=false).mean)
 
