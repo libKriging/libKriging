@@ -2,7 +2,7 @@
 
 This guide lists every change of a default, of a fitted result or of an API between the 1.2.2
 release and 2.0, in the order of the **Breaking changes** section of
-[CHANGELOG.md](../CHANGELOG.md) (the section numbers §1–§27 are the same). For each change: what
+[CHANGELOG.md](../CHANGELOG.md) (the section numbers §1–§28 are the same). For each change: what
 changed, how to get the 1.x behaviour back where there is a way, the code before / after, and
 which results move.
 
@@ -36,6 +36,7 @@ Conventions:
 | unpacks `logLikelihoodFun` into three values | two values | 22 |
 | links the C++ library or a binding built against 1.x | rebuild (SONAME 2, CMake `SameMajorVersion`) | 26 |
 | fits `WarpKriging` with `mlp_joint` | pass `optim = "BFGS4"` (known inconsistency) | 27 |
+| predicts, simulates or updates a `WarpKriging` with `kumaraswamy` / `knots` / `boxcox` beyond the training range | the warp extends linearly there instead of clamping: results change beyond the range | 28 |
 
 Saved models: files written by libKriging 1.2 load in 2.0 (including those of an
 `"LLVecchia(m)"` / `"LLNystrom(k)"` fit, read as `method = "vecchia(m)"` / `"nystrom(k)"`, and
@@ -762,6 +763,35 @@ must be the only warp spec"). Since 2.0 (#503) they pass a single `mlp_joint` sp
 C++, Julia and Octave / MATLAB do; a single per-variable spec is still recycled to every column.
 `MLPKriging(y, X, hidden_dims = c(16, 8), d_out = 2, activation = "selu", kernel = "gauss")` is the
 same model, with `"BFGS4"` by default.
+
+### 28. `WarpKriging`: `kumaraswamy`, `knots`, `boxcox` extended beyond the training range
+
+**What changed** (#553, since 2.0.0-rc6). These warps map each input from its training range onto
+[0, 1]. 1.2.2 (up to 2.0.0-rc5) clamped inputs beyond the range onto the bound (below it only, for
+`boxcox`), so distinct points coincided in the warped space: a prediction beyond the range was the
+one at the bound (a training point: stdev ~ 0), and `update(refit = false)` with two such points
+made the covariance singular (`sigma2` ~ 1e12, "solve(): system is singular"). They now extend
+linearly: slope 1 for `kumaraswamy`, the end slopes for `knots`, the mean slope from the
+positivity floor for `boxcox` (formulas in `docs/math/Warping-Kumaraswamy.md`,
+`Warping-Knots.md`, `Warping-BoxCox.md`).
+
+**Which results move**: predictions, simulations and updates at inputs beyond the training range.
+Inside the range the warps are unchanged, so fits on the training data and predictions inside
+the range do not move.
+
+**Way back**: none in the library. For `predict` / `simulate`, the 1.2.2 clamping (applied to the
+2.0 model) is obtained by clamping the inputs before the call, as 1.2.2 did: onto the training range of each column for `kumaraswamy` / `knots`,
+from below only for `boxcox` (above the range it was not clamped):
+
+```python
+lo, hi = X.min(axis=0), X.max(axis=0)
+Xc = np.clip(Xnew, lo, hi)              # kumaraswamy / knots columns
+# boxcox columns: Xc[:, j] = np.maximum(Xnew[:, j], lo[j])
+m = wk.predict(Xc)
+```
+
+There is no such workaround for `update(refit = false)`: the 1.x behaviour there was the singular
+covariance described above.
 
 ---
 
