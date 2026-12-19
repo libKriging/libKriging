@@ -181,7 +181,7 @@ class Kriging : public KrigingImpl {
    *        posterior; see docs/math/LMP.md). Ignored if optim=='none'.
    *        ('LLVecchia(m)' / 'LLNystrom(k)', removed in 2.0, raise: use
    *        objective='LL' with method='vecchia(m)' / 'nystrom(k)').
-   * @param parameters starting paramteters for optim, or final values if optim=='none'.
+   * @param parameters starting parameters for optim, or final values if optim=='none'.
    * @param method is how the covariance is evaluated, for the fit AND for
    *        what the model keeps afterwards: 'exact' (default: O(n^3) dense
    *        Cholesky, every exact method available afterwards),

@@ -37,8 +37,11 @@ hidden layer and a linear (no activation) output layer producing
 - **Parameter count**: the usual sum of `(fan_in+1)·fan_out` per dense
   layer.
 - **Activation choice matters for optimisation, not just expressivity**:
-  the GP is fit by single-start gradient-based optimisation
-  (`optim="BFGS"` by default with no restarts) on top of this warp;
+  the GP is fit by gradient-based optimisation on top of this warp,
+  from a single start by default (`optim="BFGS"`: a run that ends on a
+  bound or on a worse objective is restarted, up to
+  `Optim::set_max_restart` times, 10 by default; `"BFGS4"` / `"BFGS10"`
+  for a multistart);
   `selu`'s kink at z=0 can make the profiled likelihood surface locally
   jagged there and destabilize a single BFGS run (the analytic
   gradient stays correct — it is an optimization-landscape issue, not

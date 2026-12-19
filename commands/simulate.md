@@ -11,9 +11,14 @@ Simulate sample paths from a fitted libKriging model. Context / arguments: $ARGU
    (exactly for noise-free `Kriging`, up to the noise/nugget otherwise).
 
 2. Open `skills/libkriging/references/<language>.md` for the exact
-   `simulate` signature. Pass `nsim` and `seed` with the language's integer
-   type: `int32(...)` in Octave/MATLAB, `Int`/`Int32` in Julia — a plain
-   double raises a low-level error far from the call site. For `Kriging`,
+   `simulate` signature. Pass `nsim` and `seed` as integers: in
+   Octave/MATLAB `int32(...)` or a plain double holding an integer value
+   (`10`, not `10.5`; releases before 2.0.0-rc5 accepted `int32(...)` only,
+   so keep it for code that must run on them); in Julia an `Int` (a `Float64`
+   such as `10.0` raises a `MethodError`). For a `Kriging` with
+   `noise="nugget"`, the paths are those of the noisy response by default,
+   with every method; pass `with_noise=False` (R `FALSE`, Julia `false`) for
+   the latent process (Octave: `with_nugget`, the argument after `X`). For `Kriging`,
    the method is explicit: `method="exact"` (default); after a
    `method="nystrom(k)"` fit pass `method="nystrom"`, after a
    `method="vecchia(m)"` fit `method="vecchia"`
