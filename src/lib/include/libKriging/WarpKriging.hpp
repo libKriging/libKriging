@@ -333,7 +333,8 @@ class LIBKRIGING_EXPORT WarpBoxCox final : public IWarp {
   /// transform, which requires x > 0. The default range [0, 1] reproduces the
   /// historical  u = max(x, 1e-10)  exactly; any other input scale — negatives
   /// included — now lands in that same well-posed interval instead of
-  /// collapsing onto the positivity floor.
+  /// collapsing onto the positivity floor. Below lo the warp extends linearly
+  /// from its value at the floor with its mean slope over [lo, hi].
   void set_input_range(double lo, double hi) override;
 
  private:
@@ -360,6 +361,8 @@ class LIBKRIGING_EXPORT WarpKumaraswamy final : public IWarp {
   /// Map inputs from [lo, hi] onto (0, 1) before the Kumaraswamy CDF, which is
   /// a distribution on the unit interval; without this, inputs on any other
   /// scale are all clamped to the (0, 1) boundary. Default: identity on [0, 1].
+  /// Beyond [lo, hi] the warp extends linearly with slope 1 in u (its mean
+  /// slope), so inputs outside the training range stay distinct.
   void set_input_range(double lo, double hi) override;
 
   /// log a, log b in [-log(kMaxShape), log(kMaxShape)]: beyond that the CDF
@@ -617,6 +620,7 @@ class LIBKRIGING_EXPORT WarpKnots final : public IWarp {
   /// interval; without this, inputs on their native scale are all clamped to
   /// the [0, 1] boundary and the warp collapses. Defaults to the identity
   /// map (lo = 0, hi = 1) so models fit on [0, 1] inputs are unaffected.
+  /// Beyond [lo, hi] the first / last interval extends linearly with its slope.
   void set_input_range(double lo, double hi) override;
 
  private:
@@ -626,7 +630,7 @@ class LIBKRIGING_EXPORT WarpKnots final : public IWarp {
   double m_xlo = 0.0;            ///< lower end of the variable's training range
   double m_xhi = 1.0;            ///< upper end of the variable's training range
 
-  /// Affinely map a raw input value into the reference domain [0, 1] and clamp.
+  /// Affinely map a raw input value into the reference domain [0, 1] (not clamped).
   double to_unit(double x) const;
 
   /// Find the interval index k such that m_breaks[k] <= x < m_breaks[k+1]
