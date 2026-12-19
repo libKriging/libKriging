@@ -19,6 +19,7 @@ void kernel(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void method(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void X(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void y(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void mlp_params(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void theta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void sigma2(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void is_fitted(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);

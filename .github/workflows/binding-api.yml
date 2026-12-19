@@ -15,6 +15,12 @@ name: Binding API
 # Each binding is called once on a tiny model (smoke_*); the smoke failures
 # only warn for now. The log and the job summary end with a synthesis table of
 # all the compared methods.
+# The names say nothing of what the methods compute: each binding, and C++
+# (values_cpp, built in the python job against the installed library), also
+# computes the same values on a fixed problem (values_*: noise-free, nugget
+# and heterogeneous models, vecchia and nystrom fits, a WarpKriging, an MLPKriging, the default of
+# simulate, logLikelihoodFun with theta alone, an optional argument given its
+# "nothing" value), and compare_values.py fails on any difference with C++.
 
 on:
   # branches are tested through their pull request; master on push
@@ -158,10 +164,42 @@ jobs:
                 julia --project=bindings/Julia/jlibkriging ${SMOKE_DIR}/smoke_julia.jl "${GITHUB_STEP_SUMMARY}" ;;
           esac || echo "::warning::${{ matrix.binding }}: some smoke calls failed (see the log and the job summary)"
 
+      # the same values in every binding and in C++ (blocking, in the compare job)
+      - name: Values of the binding
+        shell: bash
+        run: |
+          VALUES=${PWD}/build/values_${{ matrix.binding }}.txt
+          DIR=tools/checks/binding_api
+          case "${{ matrix.binding }}" in
+            python)
+              PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
+                python3 ${DIR}/values_python.py "${VALUES}"
+              # the C++ reference, a program built against the installed library
+              # (find_package(libKriging), as a user of the C++ API)
+              cmake -S ${DIR}/values_cpp -B build/values_cpp -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_PREFIX_PATH=${PWD}/build/installed
+              cmake --build build/values_cpp
+              # the installed libKriging.so has no RUNPATH to its libarmadillo
+              LD_LIBRARY_PATH=${PWD}/build/installed/lib build/values_cpp/values_cpp build/values_cpp.txt ;;
+            r)
+              R_LIBS=bindings/R/Rlibs Rscript ${DIR}/values_r.R "${VALUES}" ;;
+            octave)
+              octave-cli --path build/bindings/Octave/mlibkriging --path bindings/Octave/mlibkriging \
+                --path ${DIR} --eval "values_octave('${VALUES}')" ;;
+            julia)
+              JLIBKRIGING_LIB_PATH=${PWD}/build/bindings/Julia/jlibkriging/libkriging_c.so \
+                julia --project=bindings/Julia/jlibkriging ${DIR}/values_julia.jl "${VALUES}" ;;
+          esac
+          cat "${VALUES}"
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: binding-api-${{ matrix.binding }}
-          path: build/${{ matrix.binding }}.txt
+          path: |
+            build/${{ matrix.binding }}.txt
+            build/values_*.txt
+          if-no-files-found: ignore
 
   compare:
     needs: methods
@@ -185,4 +223,11 @@ jobs:
           # or excepted with a reason in cpp_exceptions.txt, otherwise it fails
           python3 tools/checks/binding_api/dump_cpp.py cpp.txt
           python3 tools/checks/binding_api/compare.py --cpp cpp.txt \
-            --markdown "$GITHUB_STEP_SUMMARY" dumps/*.txt
+            --markdown "$GITHUB_STEP_SUMMARY" $(ls dumps/*.txt | grep -v '/values_')
+
+      - name: Compare the values of the bindings with C++
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/checks/binding_api/compare_values.py --expect cpp,python,r,octave,julia \
+            --markdown "$GITHUB_STEP_SUMMARY" dumps/values_*.txt

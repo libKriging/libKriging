@@ -8,9 +8,49 @@
 #include "handle.hpp"
 #include "libKriging/Trend.hpp"
 
+#include <iomanip>
+#include <sstream>
+
 using namespace libKriging;
 
 typedef Rcpp::XPtr<MLPKriging> MLPKrigingPtr;
+
+namespace {
+
+// Split an R `parameters` list into the typed seeds (numeric `theta` /
+// `mlp_params`) and the string optimiser knobs (numbers stringified), as
+// WarpKriging does.
+std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> mlp_split_parameters(
+    const Rcpp::Nullable<Rcpp::List>& parameters) {
+  MLPKriging::Parameters mp;
+  std::map<std::string, std::string> tuning;
+  if (parameters.isNull())
+    return {mp, tuning};
+  Rcpp::List plist(parameters);
+  Rcpp::CharacterVector names = plist.names();
+  for (int i = 0; i < plist.size(); ++i) {
+    const std::string key = Rcpp::as<std::string>(names[i]);
+    SEXP v = plist[i];
+    if (key == "theta") {
+      mp.theta = Rcpp::as<arma::vec>(v);
+    } else if (key == "mlp_params") {
+      mp.mlp_params = Rcpp::as<arma::vec>(v);
+    } else if (key == "warp_params") {
+      tuning[key] = "";  // the WarpKriging name, refused by MLPKriging::fit with a pointer to mlp_params
+    } else if (Rf_length(v) != 1) {
+      Rcpp::stop("MLPKriging: parameter '" + key + "' must be a single value (a tuning option)");
+    } else if (TYPEOF(v) == STRSXP) {
+      tuning[key] = Rcpp::as<std::string>(v);
+    } else {
+      std::ostringstream os;
+      os << std::setprecision(17) << Rcpp::as<double>(v);
+      tuning[key] = os.str();
+    }
+  }
+  return {mp, tuning};
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 //  Constructor
@@ -33,26 +73,10 @@ SEXP mlpKriging_new(const arma::vec& y,
   for (int i = 0; i < hidden_dims.size(); ++i)
     hd.push_back(static_cast<arma::uword>(hidden_dims[i]));
 
-  std::map<std::string, std::string> params;
-  if (parameters.isNotNull()) {
-    Rcpp::List plist(parameters);
-    Rcpp::CharacterVector names = plist.names();
-    for (int i = 0; i < plist.size(); ++i)
-      params[Rcpp::as<std::string>(names[i])] = Rcpp::as<std::string>(plist[i]);
-  }
+  auto [mparams, tuning] = mlp_split_parameters(parameters);
 
-  MLPKriging* model = new MLPKriging(y,
-                                     X,
-                                     hd,
-                                     static_cast<arma::uword>(d_out),
-                                     activation,
-                                     kernel,
-                                     Trend::fromString(regmodel),
-                                     normalize,
-                                     optim,
-                                     objective,
-                                     params,
-                                     method);
+  MLPKriging* model = new MLPKriging(hd, static_cast<arma::uword>(d_out), activation, kernel);
+  model->fit(y, X, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
 
   return lk_wrap(MLPKrigingPtr(model, true), "MLPKriging");
 }
@@ -73,15 +97,9 @@ void mlpKriging_fit(SEXP model_ptr,
                     std::string method = "exact") {
   MLPKrigingPtr model(lk_xptr(model_ptr));
 
-  std::map<std::string, std::string> params;
-  if (parameters.isNotNull()) {
-    Rcpp::List plist(parameters);
-    Rcpp::CharacterVector names = plist.names();
-    for (int i = 0; i < plist.size(); ++i)
-      params[Rcpp::as<std::string>(names[i])] = Rcpp::as<std::string>(plist[i]);
-  }
+  auto [mparams, tuning] = mlp_split_parameters(parameters);
 
-  model->fit(y, X, Trend::fromString(regmodel), normalize, optim, objective, params, method);
+  model->fit(y, X, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
 }
 
 // ---------------------------------------------------------------------------
@@ -187,6 +205,12 @@ std::string mlpKriging_summary(SEXP model_ptr) {
 arma::vec mlpKriging_theta(SEXP model_ptr) {
   MLPKrigingPtr model(lk_xptr(model_ptr));
   return model->theta();
+}
+
+// [[Rcpp::export]]
+arma::vec mlpKriging_mlpParams(SEXP model_ptr) {
+  MLPKrigingPtr model(lk_xptr(model_ptr));
+  return model->mlp_params();
 }
 
 // [[Rcpp::export]]
@@ -334,10 +358,7 @@ arma::vec mlpKriging_beta(SEXP model_ptr) {
 // [[Rcpp::export]]
 SEXP mlpKriging_copy(SEXP model_ptr) {
   MLPKrigingPtr model(lk_xptr(model_ptr));
-  auto* clone = new MLPKriging(model->hidden_dims(), model->d_out(), model->activation(), model->kernel());
-  if (model->is_fitted()) {
-    clone->fit(model->y(), model->X());
-  }
+  auto* clone = new MLPKriging(*model, ExplicitCopySpecifier{});  // deep copy, no refit
   Rcpp::XPtr<MLPKriging> clone_ptr(clone);
   return lk_wrap(clone_ptr, "MLPKriging");
 }

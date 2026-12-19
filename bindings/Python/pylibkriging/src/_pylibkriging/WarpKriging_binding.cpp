@@ -82,7 +82,7 @@ PyWarpKriging::PyWarpKriging(const py::array_t<double>& y,
 PyWarpKriging::~PyWarpKriging() {}
 
 PyWarpKriging PyWarpKriging::copy() const {
-  return PyWarpKriging(std::make_unique<lk::WarpKriging>(m_internal->clone_for_thread()));
+  return PyWarpKriging(std::make_unique<lk::WarpKriging>(*m_internal, ExplicitCopySpecifier{}));
 }
 
 void PyWarpKriging::fit(const py::array_t<double>& y,

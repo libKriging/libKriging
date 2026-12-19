@@ -470,6 +470,7 @@ int lk_mlp_kriging_get_T(void* ptr, double* out, int* n, int* d);
 int lk_mlp_kriging_get_M(void* ptr, double* out, int* n, int* d);
 int lk_mlp_kriging_get_z(void* ptr, double* out, int* n);
 int lk_mlp_kriging_get_beta(void* ptr, double* out, int* n);
+int lk_mlp_kriging_get_mlp_params(void* ptr, double* out, int* n);
 int lk_mlp_kriging_get_theta(void* ptr, double* out, int* n);
 double lk_mlp_kriging_get_sigma2(void* ptr);
 int lk_mlp_kriging_get_hidden_dims(void* ptr, int* out, int* n);
