@@ -16,6 +16,15 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 
 ### Fixed
 
+- WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
+  `boxcox` warps. These warps map their inputs from the training range onto a reference interval
+  and clamped those beyond it onto the bound (below it only, for `boxcox`), so distinct points
+  coincided in the warped space: `update(refit = FALSE)` with two such points made the covariance
+  singular (`sigma2` ~ 1e12, "solve(): system is singular"), and a prediction beyond the range
+  was the one at the bound, a training point (stdev ~ 0). They now extend linearly: slope 1 for
+  `kumaraswamy` (its mean slope), the end slopes for `knots`, the mean slope from the positivity
+  floor for `boxcox`. Inside the range nothing changes (fits are unchanged); predictions,
+  simulations and updates beyond it change.
 - WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
   `Parameters::noise`), so every binding accepts it: Octave/MATLAB `[]` as the `noise` argument
   of the constructor / `fit` or as the `noise` field of the parameters struct, R `noise =

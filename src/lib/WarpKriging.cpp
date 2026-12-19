@@ -560,37 +560,60 @@ double WarpBoxCox::to_pos(double x) const {
   return std::max((x - m_xlo) / (m_xhi - m_xlo), kBoxCoxFloor);
 }
 
+// Below the training range (u < 0) the Box-Cox transform is undefined: it is
+// extended linearly from its value at the floor with its mean slope over the
+// range, m = (w(1) - w(floor)) / (1 - floor) = -w(floor) / (1 - floor) > 0
+// (w(1) = 0 for every λ). Without it every input below the range landed on
+// w(floor): distinct points coincided in the warped space (singular
+// covariance on update / predict). Inside the range nothing changes.
+static double boxcox_value(double u, double lambda) {
+  return (std::abs(lambda) < 1e-6) ? std::log(u) : (std::pow(u, lambda) - 1.0) / lambda;
+}
+
+static double boxcox_dlambda(double u, double lambda) {
+  // dw/dλ = [u^λ (λ ln(u) − 1) + 1] / λ²  (for λ ≠ 0)
+  if (std::abs(lambda) < 1e-6)
+    return 0.5 * std::log(u) * std::log(u);  // Taylor approx
+  double xp = std::pow(u, lambda);
+  return (xp * (lambda * std::log(u) - 1.0) + 1.0) / (lambda * lambda);
+}
+
+// factor of w(floor) in the extension below the range: w(u) = w(floor) * (1 - u / (1 - floor))
+static double boxcox_below_factor(double u) {
+  return 1.0 - u / (1.0 - kBoxCoxFloor);
+}
+
 arma::mat WarpBoxCox::forward(const arma::vec& x) const {
   arma::vec out(x.n_elem);
   for (arma::uword i = 0; i < x.n_elem; ++i) {
-    double xi = to_pos(x(i));
-    if (std::abs(m_lambda) < 1e-6)
-      out(i) = std::log(xi);
+    const double u = (x(i) - m_xlo) / (m_xhi - m_xlo);
+    if (u < 0.0)
+      out(i) = boxcox_value(kBoxCoxFloor, m_lambda) * boxcox_below_factor(u);
     else
-      out(i) = (std::pow(xi, m_lambda) - 1.0) / m_lambda;
+      out(i) = boxcox_value(to_pos(x(i)), m_lambda);
   }
   return arma::mat(out);
 }
 
 arma::vec WarpBoxCox::deriv_input(double x_val) const {
-  double xi = to_pos(x_val);
+  const double u = (x_val - m_xlo) / (m_xhi - m_xlo);
+  double dphi_du;
+  if (u < 0.0) {
+    dphi_du = -boxcox_value(kBoxCoxFloor, m_lambda) / (1.0 - kBoxCoxFloor);
+  } else {
+    double xi = to_pos(x_val);
+    dphi_du = (std::abs(m_lambda) < 1e-6) ? 1.0 / xi : std::pow(xi, m_lambda - 1.0);
+  }
   // Chain rule through the affine input map u(x): dΦ/dx = (dΦ/du) / (xhi - xlo).
-  double dphi_du = (std::abs(m_lambda) < 1e-6) ? 1.0 / xi : std::pow(xi, m_lambda - 1.0);
   return {dphi_du / (m_xhi - m_xlo)};
 }
 
 arma::vec WarpBoxCox::backward(const arma::vec& x, const arma::mat& dL_dPhi) const {
-  // dw/dλ = [u^λ (λ ln(u) − 1) + 1] / λ²  (for λ ≠ 0)
   double grad_lambda = 0.0;
   for (arma::uword i = 0; i < x.n_elem; ++i) {
-    double xi = to_pos(x(i));
-    double dw_dl;
-    if (std::abs(m_lambda) < 1e-6) {
-      dw_dl = 0.5 * std::log(xi) * std::log(xi);  // Taylor approx
-    } else {
-      double xp = std::pow(xi, m_lambda);
-      dw_dl = (xp * (m_lambda * std::log(xi) - 1.0) + 1.0) / (m_lambda * m_lambda);
-    }
+    const double u = (x(i) - m_xlo) / (m_xhi - m_xlo);
+    const double dw_dl = (u < 0.0) ? boxcox_dlambda(kBoxCoxFloor, m_lambda) * boxcox_below_factor(u)
+                                   : boxcox_dlambda(to_pos(x(i)), m_lambda);
     grad_lambda += dL_dPhi(i, 0) * dw_dl;
   }
   return {grad_lambda};
@@ -644,18 +667,29 @@ double WarpKumaraswamy::to_unit(double x) const {
   return std::clamp(u, 1e-10, 1.0 - 1e-10);
 }
 
+// Outside the training range (u < 0 or u > 1) the CDF is extended with slope
+// 1, its mean slope over [0, 1]: w(u) = w(bound) + (u - bound). Without it
+// every input beyond the range landed on the bound: distinct points coincided
+// in the warped space (singular covariance on update / predict). Inside the
+// range nothing changes; the extension does not depend on a, b.
+static double unit_overflow(double u) {
+  return u - std::clamp(u, 0.0, 1.0);
+}
+
 arma::mat WarpKumaraswamy::forward(const arma::vec& x) const {
   double a = std::exp(m_log_a);
   double b = std::exp(m_log_b);
   arma::vec out(x.n_elem);
   for (arma::uword i = 0; i < x.n_elem; ++i) {
     double xi = to_unit(x(i));
-    out(i) = 1.0 - std::pow(1.0 - std::pow(xi, a), b);
+    out(i) = 1.0 - std::pow(1.0 - std::pow(xi, a), b) + unit_overflow((x(i) - m_xlo) / (m_xhi - m_xlo));
   }
   return arma::mat(out);
 }
 
 arma::vec WarpKumaraswamy::deriv_input(double x_val) const {
+  if (unit_overflow((x_val - m_xlo) / (m_xhi - m_xlo)) != 0.0)
+    return {1.0 / (m_xhi - m_xlo)};  // linear extension, slope 1 in u
   double a = std::exp(m_log_a);
   double b = std::exp(m_log_b);
   double xi = to_unit(x_val);
@@ -1494,9 +1528,10 @@ std::unique_ptr<IWarp> WarpOrdinal::clone() const {
 //  Breakpoints:  0 = t₀ < t₁ < … < t_K < t_{K+1} = 1
 //  Parameters:   log-slopes r₀, …, r_K  (unconstrained)
 //  Slopes:       sₖ = exp(rₖ) > 0
-//  Input map:    u(x) = clamp((x − xlo) / (xhi − xlo), 0, 1)     [xlo,xhi] = training range
+//  Input map:    u(x) = (x − xlo) / (xhi − xlo)     [xlo,xhi] = training range
 //  Warp:         w(u) = Σ_{j<k} sⱼ·Δtⱼ  +  sₖ·(u − tₖ)
-//                for u ∈ [tₖ, t_{k+1})
+//                for u ∈ [tₖ, t_{k+1}); u < 0 in the first interval,
+//                u ≥ 1 in the last (linear extension beyond the range)
 //
 //  The reference domain of the warp is the unit interval. Inputs are affinely
 //  mapped from their training range [xlo, xhi] onto [0, 1] first (set via
@@ -1547,9 +1582,13 @@ void WarpKnots::set_input_range(double lo, double hi) {
   }
 }
 
+// Not clamped to [0, 1]: outside the training range the first / last interval
+// extends linearly with its slope (find_interval gives 0 below, K above), so
+// the warp stays strictly increasing. Clamped, every input beyond the range
+// landed on the bound: distinct points coincided in the warped space
+// (singular covariance on update / predict).
 double WarpKnots::to_unit(double x) const {
-  double u = (x - m_xlo) / (m_xhi - m_xlo);
-  return std::clamp(u, 0.0, 1.0);
+  return (x - m_xlo) / (m_xhi - m_xlo);
 }
 
 arma::uword WarpKnots::find_interval(double x) const {
