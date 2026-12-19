@@ -6,11 +6,15 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "libKriging/Kriging.hpp"
 #include "libKriging/Trend.hpp"
+#include "libKriging/WarpKriging.hpp"
+
+using libKriging::WarpKriging;
 
 namespace {
 
@@ -105,6 +109,29 @@ int main(int argc, char** argv) {
   put("kny.predict.stdev", arma::mat(std::get<1>(p)));
   put("kny.simulate", kny.simulate(2, 123, Xn, std::string("nystrom")));
   put("kny.simulate.latent", kny.simulate(2, 123, Xn, false, false, "nystrom"));
+
+  // WarpKriging: default warp parameters, theta fixed (optim "none")
+  const std::vector<std::string> warping{"kumaraswamy", "boxcox"};
+  auto warp = [&](const std::optional<arma::vec>& wnoise) {
+    WarpKriging::Parameters wp;
+    wp.theta = arma::vec(theta.t());
+    wp.noise = wnoise;
+    WarpKriging wk(warping, "gauss");
+    wk.fit(y, X, constant, false, "none", "LL", wp);
+    return wk;
+  };
+  WarpKriging wk = warp(std::nullopt);
+  auto pw = wk.predict(Xn, true, false, false);
+  put("wk.predict.mean", arma::mat(std::get<0>(pw)));
+  put("wk.predict.stdev", arma::mat(std::get<1>(pw)));
+  put("wk.simulate", wk.simulate(2, 123, Xn));
+  put("wk.simulate.noise", wk.simulate(2, 123, Xn, false, with_noise));
+  WarpKriging wkh = warp(noise);
+  pw = wkh.predict(Xn, true, false, false);
+  put("wkh.predict.mean", arma::mat(std::get<0>(pw)));
+  put("wkh.predict.stdev", arma::mat(std::get<1>(pw)));
+  // an empty noise vector is no noise (#551)
+  put("wk.empty_noise.predict.mean", arma::mat(std::get<0>(warp(arma::vec{}).predict(Xn, false, false, false))));
 
   // C++ has no "nothing" value of its own: the omitted noise is the reference
   put("k0.empty_noise.predict.mean", arma::mat(std::get<0>(k0.predict(Xn, false, false, false))));

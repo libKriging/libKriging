@@ -66,8 +66,8 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 - `binding-api.yml` compares what the bindings compute, not only their method names: each
   binding and a C++ program built against the installed library compute the same values on a
   fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
-  models, `vecchia` / `nystrom` fits, the default of `simulate`, `logLikelihoodFun` with `theta`
-  alone, an optional argument given the "nothing" value of the language), and
+  models, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, the default of
+  `simulate`, `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the language), and
   `compare_values.py` fails on any difference with C++. It would have caught the `simulate`
   default of a nugget model (C++ against the bindings), the R `logLikelihoodFun` of a noise
   model and the Octave `[]` arguments fixed in #549 and here. The R listing keeps only the

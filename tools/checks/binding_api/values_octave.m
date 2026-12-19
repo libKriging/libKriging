@@ -63,6 +63,22 @@ function values_octave(out_file)
     put("kny.simulate", kny.simulate(2, 123, Xn, true, false, "nystrom"));
     put("kny.simulate.latent", kny.simulate(2, 123, Xn, false, false, "nystrom"));
 
+    warping = {"kumaraswamy", "boxcox"};
+    wp = struct("theta", theta(:));
+    wk = WarpKriging(y, X, warping, "gauss", "constant", false, "none", "LL", wp);
+    [m, s] = wk.predict(Xn, true, false, false);
+    put("wk.predict.mean", m);
+    put("wk.predict.stdev", s);
+    put("wk.simulate", wk.simulate(2, 123, Xn, false));
+    put("wk.simulate.noise", wk.simulate(2, 123, Xn, false, with_noise));
+    wkh = WarpKriging(y, X, warping, "gauss", "constant", false, "none", "LL", wp, noise);
+    [m, s] = wkh.predict(Xn, true, false, false);
+    put("wkh.predict.mean", m);
+    put("wkh.predict.stdev", s);
+    wke = WarpKriging(y, X, warping, "gauss", "constant", false, "none", "LL", wp, [], []);
+    m = wke.predict(Xn, false, false, false);
+    put("wk.empty_noise.predict.mean", m);
+
     % [] is the "nothing" value of Octave / MATLAB
     ke = Kriging(y, X, "gauss", "constant", false, "none", "LL", fixed, [], [], []);
     m = ke.predict(Xn, false, false, false);

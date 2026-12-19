@@ -30,6 +30,7 @@ import sys
 # key -> key of the same dump it must equal
 SAME_AS = {
     "k0.empty_noise.predict.mean": "k0.predict.mean",
+    "wk.empty_noise.predict.mean": "wk.predict.mean",
 }
 
 

@@ -75,6 +75,27 @@ put("kny.predict.stdev", p[1])
 put("kny.simulate", kny.simulate(2, 123, Xn, method="nystrom"))
 put("kny.simulate.latent", kny.simulate(2, 123, Xn, with_noise=False, method="nystrom"))
 
+# WarpKriging: default warp parameters, theta fixed (optim "none"), with and
+# without per-observation noise; simulate with_noise in variances
+warping = ["kumaraswamy", "boxcox"]
+
+
+def warp(**kw):
+    return lk.WarpKriging(y, X, warping, "gauss", "constant", False, "none", "LL", **kw)
+
+
+wk = warp(parameters={"theta": theta.ravel()})
+p = wk.predict(Xn, True, False, False)
+put("wk.predict.mean", p[0])
+put("wk.predict.stdev", p[1])
+put("wk.simulate", wk.simulate(2, 123, Xn))
+put("wk.simulate.noise", wk.simulate(2, 123, Xn, with_noise=with_noise))
+wkh = warp(parameters={"theta": theta.ravel()}, noise=noise)
+p = wkh.predict(Xn, True, False, False)
+put("wkh.predict.mean", p[0])
+put("wkh.predict.stdev", p[1])
+put("wk.empty_noise.predict.mean", warp(parameters={"theta": theta.ravel()}, noise=None).predict(Xn, False, False, False)[0])
+
 # the "nothing" value of the language for an optional argument: as if omitted
 put("k0.empty_noise.predict.mean", kriging(parameters=fixed, noise=None).predict(Xn, False, False, False)[0])
 

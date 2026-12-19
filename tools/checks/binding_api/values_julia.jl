@@ -60,6 +60,20 @@ put("kny.predict.stdev", p.stdev)
 put("kny.simulate", simulate(kny, 2, 123, Xn; method="nystrom"))
 put("kny.simulate.latent", simulate(kny, 2, 123, Xn; with_noise=false, method="nystrom"))
 
+warping = ["kumaraswamy", "boxcox"]
+warp(; kw...) = WarpKriging(y, X, warping, "gauss"; regmodel="constant", normalize=false, optim="none", objective="LL", kw...)
+wk = warp(; theta=theta)
+p = predict(wk, Xn; return_stdev=true)
+put("wk.predict.mean", p.mean)
+put("wk.predict.stdev", p.stdev)
+put("wk.simulate", simulate(wk, 2, 123, Xn))
+put("wk.simulate.noise", simulate(wk, 2, 123, Xn; with_noise=with_noise))
+wkh = warp(; theta=theta, noise=noise)
+p = predict(wkh, Xn; return_stdev=true)
+put("wkh.predict.mean", p.mean)
+put("wkh.predict.stdev", p.stdev)
+put("wk.empty_noise.predict.mean", predict(warp(; theta=theta, noise=nothing), Xn; return_stdev=false).mean)
+
 # nothing is the "nothing" value of Julia
 put("k0.empty_noise.predict.mean", predict(kriging(; fixed..., noise=nothing), Xn; return_stdev=false).mean)
 

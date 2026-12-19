@@ -18,7 +18,7 @@ name: Binding API
 # The names say nothing of what the methods compute: each binding, and C++
 # (values_cpp, built in the python job against the installed library), also
 # computes the same values on a fixed problem (values_*: noise-free, nugget
-# and heterogeneous models, vecchia and nystrom fits, the default of
+# and heterogeneous models, vecchia and nystrom fits, a WarpKriging, the default of
 # simulate, logLikelihoodFun with theta alone, an optional argument given its
 # "nothing" value), and compare_values.py fails on any difference with C++.
 
