@@ -502,11 +502,11 @@ test_that("update(refit=FALSE) keeps theta and the warps fixed; noise_u round-tr
   y <- f1d(X)
   k <- WarpKriging(y, X, warping = "kumaraswamy", kernel = "gauss",
                    parameters = list(max_iter_adam = "120"))
-  th0 <- theta(k); w0 <- warp_params(k)
+  th0 <- theta(k); w0 <- warp_params(k); s0 <- sigma2(k)
 
-  # inside the training range: the kumaraswamy warp maps the inputs from that
-  # range, so points beyond it would all land on its bound
-  Xu <- as.matrix(c(0.33, 0.61)); yu <- f1d(Xu)
+  # beyond the training range: the kumaraswamy warp extends linearly there
+  # (they used to land on its bound, a singular covariance, sigma2 ~ 1e12)
+  Xu <- as.matrix(c(0.85, 0.92)); yu <- f1d(Xu)
   k2 <- copy(k)
   update(k2, yu, Xu, refit = FALSE)
   expect_equal(theta(k2), th0, tolerance = 1e-10)
@@ -518,6 +518,7 @@ test_that("update(refit=FALSE) keeps theta and the warps fixed; noise_u round-tr
   update(k, yu, Xu, refit = FALSE)
   expect_equal(sigma2(k2), sigma2(k), tolerance = 1e-12)
   expect_equal(beta(k2), beta(k), tolerance = 1e-12)
+  expect_true(is.finite(sigma2(k2)) && sigma2(k2) < 100 * s0)
 
   # a noise-fitted model requires noise_u on update
   kn <- WarpKriging(y, X, warping = "affine", kernel = "gauss",
