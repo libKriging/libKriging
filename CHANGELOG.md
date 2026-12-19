@@ -31,6 +31,15 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 
 ### Fixed
 
+- WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
+  `boxcox` warps. These warps map their inputs from the training range onto a reference interval
+  and clamped those beyond it onto the bound (below it only, for `boxcox`), so distinct points
+  coincided in the warped space: `update(refit = FALSE)` with two such points made the covariance
+  singular (`sigma2` ~ 1e12, "solve(): system is singular"), and a prediction beyond the range
+  was the one at the bound, a training point (stdev ~ 0). They now extend linearly: slope 1 for
+  `kumaraswamy` (its mean slope), the end slopes for `knots`, the mean slope from the positivity
+  floor for `boxcox`. Inside the range nothing changes (fits are unchanged); predictions,
+  simulations and updates beyond it change.
 - MLPKriging `copy()` (Python, R, Octave/MATLAB, Julia) returns the same model: it built a new
   model and refitted it on the data with the default options (`optim`, `regmodel`, `normalize`,
   tuning, explicit seeds lost), so the copy predicted otherwise; the Octave one also cast the

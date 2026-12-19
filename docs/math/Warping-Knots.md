@@ -30,6 +30,12 @@ slopes:
 
   w(x) = Σ_{j<k} sⱼ·(t_{j+1} − tⱼ)  +  sₖ·(x − tₖ),   for x ∈ [tₖ, t_{k+1})
 
+Beyond the training range (x < 0 or x > 1 after the affine map of the
+training range onto [0, 1]) the first / last interval extends linearly with its
+slope: w(x) = s₀·x for x < 0, w(x) = w(1) + s_K·(x − 1) for x > 1. Inputs
+outside the range stay distinct (they used to be clamped onto the bound, which
+made the covariance singular when updating or predicting at two such points).
+
 i.e. `w` is continuous, piecewise-linear, and strictly increasing (each
 slope > 0 by the `exp` reparametrization) — the only source of
 non-stationary behaviour vs. a plain linear rescaling is that the
