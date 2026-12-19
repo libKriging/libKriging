@@ -51,6 +51,7 @@
 #include "libKriging/KrigingImpl.hpp"
 #include "libKriging/Trend.hpp"
 #include "libKriging/libKriging_exports.h"
+#include "libKriging/utils/ExplicitCopySpecifier.hpp"
 
 #include <cstdint>
 #include <map>
@@ -680,6 +681,9 @@ class WarpKriging : protected KrigingImpl {
   WarpKriging& operator=(WarpKriging&&) noexcept = default;
   WarpKriging(const WarpKriging&) = delete;
   WarpKriging& operator=(const WarpKriging&) = delete;
+  /// Deep copy: the same model (data, warps and their parameters, theta, sigma2, settings,
+  /// fitted state), unlike clone_for_thread() which keeps only what a fit needs.
+  LIBKRIGING_EXPORT WarpKriging(const WarpKriging& other, ExplicitCopySpecifier);
 
   /**
    * @brief Full constructor with string warping and immediate fitting.

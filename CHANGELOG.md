@@ -14,6 +14,21 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Added
+
+- MLPKriging: explicit `theta` and network weights `mlp_params` in every binding: entries
+  `theta` / `mlp_params` (numeric vectors) of `parameters` in Python, R and Octave/MATLAB (the
+  other entries stay tuning options: `max_iter_adam`, `adam_lr`, ...), keywords `theta=` /
+  `mlp_params=` in Julia, for the constructor and `fit`. With `optim = "none"` they are used as
+  is. New accessor `mlp_params()` (C++ and every binding) for the flat weights (their count
+  follows from `hidden_dims`, `d_out` and `d`), C++ field `Parameters::mlp_params` and
+  `fit(..., Parameters, tuning, method)` taking both. They were refused (Python, Octave) or
+  turned into strings and ignored (R, Julia). `Parameters::warp_params` (1.2) stays as a
+  deprecated name of `mlp_params` (both at once raise); a `theta` / `mlp_params` / `warp_params`
+  string tuning option, which the fit ignored, now raises.
+- `WarpKriging(other, ExplicitCopySpecifier)` and `MLPKriging(other, ExplicitCopySpecifier)`: deep
+  copy of the model as it is (data, warps, theta, sigma2, settings, fitted or not).
+
 ### Fixed
 
 - WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
@@ -25,6 +40,12 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
   `kumaraswamy` (its mean slope), the end slopes for `knots`, the mean slope from the positivity
   floor for `boxcox`. Inside the range nothing changes (fits are unchanged); predictions,
   simulations and updates beyond it change.
+- MLPKriging `copy()` (Python, R, Octave/MATLAB, Julia) returns the same model: it built a new
+  model and refitted it on the data with the default options (`optim`, `regmodel`, `normalize`,
+  tuning, explicit seeds lost), so the copy predicted otherwise; the Octave one also cast the
+  object reference to a pointer. WarpKriging `copy()` keeps `optim()` / `objective()` / `method()`
+  (reset by `clone_for_thread()`), and copies an unfitted model as unfitted (Python, R, Octave
+  marked it fitted).
 - WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
   `Parameters::noise`), so every binding accepts it: Octave/MATLAB `[]` as the `noise` argument
   of the constructor / `fit` or as the `noise` field of the parameters struct, R `noise =
@@ -61,9 +82,28 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
   Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
   now passes the flag to C++ (it relied on the former latent default). Documented in
   `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
+- C++ API: a program built against the installed library (`find_package(libKriging)`,
+  target `libKriging::Kriging`) gets the Armadillo definitions of the library (`ARMA_32BIT_WORD`,
+  the `lkalloc` allocator), exported with the target: without them `arma::mat` had another
+  layout in the program and the first `fit` crashed (segmentation fault).
+- Octave / MATLAB: an optional argument given as `[]` is taken as omitted, whatever its type
+  (`noise_model`, `method`, `regmodel`, a flag...): `Kriging(y, X, k, "constant", false, "none",
+  "LL", P, [], [], [])` raised "parameter 8 'noise_model' is not a string", while `[]` already
+  stood for an unused `parameters` / `noise`.
 
 ### Developer
 
+- `binding-api.yml` compares what the bindings compute, not only their method names: each
+  binding and a C++ program built against the installed library compute the same values on a
+  fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
+  models, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`
+  (fitted, and with explicit `theta` and network weights), the default of `simulate`,
+  `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
+  language), and
+  `compare_values.py` fails on any difference with C++. It would have caught the `simulate`
+  default of a nugget model (C++ against the bindings), the R `logLikelihoodFun` of a noise
+  model and the Octave `[]` arguments fixed in #549 and here. The R listing keeps only the
+  exported functions (the non-exported `load.<Class>()` / `class_saved()` of rc5 were listed).
 - `fork() during concurrent fits` (`ConcurrentCallsTest`): a child that hangs in OpenBLAS's
   buffer allocator lock (`blas_memory_alloc`, held by a parent's thread at `fork()`, OpenBLAS
   builds without `USE_TLS`) is reported as a warning, any other hang still fails; the OpenBLAS
