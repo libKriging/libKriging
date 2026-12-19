@@ -64,6 +64,7 @@ legacy saved models via `load_kriging(...)`.
 
 ```matlab
 % k = WarpKriging(y, X, warping, kernel, regmodel, normalize, optim, objective, parameters, noise, method)
+%   noise: variance vector, or [] / omitted for none (2.0.0-rc5 and earlier: omit it, [] raised)
 %   method: only "exact" is implemented (same for MLPKriging)
 k = WarpKriging(y, X, {"kumaraswamy", "categorical(3,2)"}, "matern5_2");
 [p_mean, p_stdev] = k.predict(Xnew, true);

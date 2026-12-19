@@ -3155,8 +3155,11 @@ void WarpKriging::fit(const arma::vec& y,
 
   // Per-observation noise (optional). When set, populate_Model carries
   // noise_i/σ² on the diagonal and refresh_cache_theta_only runs an inner
-  // 1D MLE for σ² (no closed form with noise).
-  if (parameters.noise.has_value()) {
+  // 1D MLE for σ² (no closed form with noise). An empty vector means "no
+  // noise", like an absent one: every binding maps its "nothing" value
+  // ([] in Octave/MATLAB, numeric(0) in R, an empty array in Python/Julia)
+  // to an empty vector, never a valid noise for n > 0 observations.
+  if (parameters.noise.has_value() && !parameters.noise->is_empty()) {
     const arma::vec& nv = *parameters.noise;
     if (nv.n_elem != y.n_elem)
       throw std::invalid_argument("fit: parameters.noise has " + std::to_string(nv.n_elem) + " elements but y has "
