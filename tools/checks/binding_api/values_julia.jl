@@ -85,15 +85,15 @@ put("mk.simulate.noise", simulate(mk, 2, 123, Xn; with_noise=with_noise))
 # MLPKriging with explicit theta and network weights (17 weights for d=2, hidden [3], d_out 2)
 w = [((k * 7) % 11 - 5) / 10 for k in 1:17]
 mke = MLPKriging(y, X, [3], 2; activation="tanh", kernel="gauss", regmodel="constant", normalize=false,
-                 optim="none", objective="LL", theta=[0.3, 0.4], warp_params=w)
+                 optim="none", objective="LL", theta=[0.3, 0.4], mlp_params=w)
 put("mke.theta", jlibkriging.theta(mke))
-put("mke.warp_params", warp_params(mke))
+put("mke.mlp_params", mlp_params(mke))
 p = predict(mke, Xn; return_stdev=true)
 put("mke.predict.mean", p.mean)
 put("mke.predict.stdev", p.stdev)
 put("mke.simulate", simulate(mke, 2, 123, Xn))
 fit!(mke, y, X; regmodel="constant", normalize=false, optim="none", objective="LL",
-     theta=[0.5, 0.6], warp_params=-w)
+     theta=[0.5, 0.6], mlp_params=-w)
 put("mke.fit.theta", jlibkriging.theta(mke))
 put("mke.fit.predict.mean", predict(mke, Xn; return_stdev=false).mean)
 

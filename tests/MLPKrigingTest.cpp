@@ -237,7 +237,7 @@ static void test_save_load_unfitted() {
 }
 
 static void test_explicit_parameters() {
-  std::cout << "=== Test: explicit theta / warp_params (Parameters + tuning) ===" << std::endl;
+  std::cout << "=== Test: explicit theta / mlp_params (Parameters + tuning) ===" << std::endl;
 
   arma::mat X(8, 2);
   X.col(0) = arma::linspace(0.01, 0.99, 8);
@@ -246,17 +246,88 @@ static void test_explicit_parameters() {
 
   MLPKriging model({3}, 2, "tanh", "gauss");
   model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL");
-  const arma::uword n_w = model.warp_params().n_elem;
+  const arma::uword n_w = model.mlp_params().n_elem;
   if (n_w != 17)  // 2*3+3 + 3*2+2
     throw std::runtime_error("unexpected number of MLP weights");
   arma::vec w(n_w);
   for (arma::uword k = 0; k < n_w; ++k)
     w(k) = static_cast<double>(static_cast<int>(((k + 1) * 7) % 11) - 5) / 10;
 
-  MLPKriging::Parameters p{arma::vec{0.3, 0.4}, w};
+  MLPKriging::Parameters p;
+  p.theta = arma::vec{0.3, 0.4};
+  p.mlp_params = w;
   model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p, {{"max_iter_adam", "3"}});
-  if (arma::any(model.theta() != arma::vec{0.3, 0.4}) || arma::any(model.warp_params() != w))
-    throw std::runtime_error("explicit theta / warp_params not kept with optim none");
+  if (arma::any(model.theta() != arma::vec{0.3, 0.4}) || arma::any(model.mlp_params() != w))
+    throw std::runtime_error("explicit theta / mlp_params not kept with optim none");
+
+  // deprecated name: the 1.2 aggregate {theta, weights} sets warp_params, still honoured
+  MLPKriging::Parameters p_old{arma::vec{0.5, 0.6}, arma::vec(-w)};
+  model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p_old);
+  if (arma::any(model.theta() != arma::vec{0.5, 0.6}) || arma::any(model.mlp_params() != -w))
+    throw std::runtime_error("deprecated warp_params seed not honoured");
+
+  // both names, or a seed given as a string tuning option: refused
+  MLPKriging::Parameters p_both = p;
+  p_both.warp_params = w;
+  bool refused = false;
+  try {
+    model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p_both);
+  } catch (const std::invalid_argument&) {
+    refused = true;
+  }
+  if (!refused)
+    throw std::runtime_error("mlp_params and warp_params together not refused");
+  for (const char* key : {"theta", "mlp_params", "warp_params"}) {
+    refused = false;
+    try {
+      model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", {{key, "0.1 0.2"}});
+    } catch (const std::invalid_argument&) {
+      refused = true;
+    }
+    if (!refused)
+      throw std::runtime_error(std::string("string seed not refused: ") + key);
+  }
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
+static void test_copy() {
+  std::cout << "=== Test: copy is the same model, not a refit ===" << std::endl;
+
+  arma::mat X(10, 2);
+  X.col(0) = arma::linspace(0.01, 0.99, 10);
+  X.col(1) = arma::linspace(0.9, 0.1, 10);
+  X(3, 1) = 0.2;
+  arma::vec y = arma::sin(3 * X.col(0)) + arma::square(X.col(1));
+  arma::mat Xn = {{0.05, 0.95}, {0.5, 0.5}, {0.77, 0.21}};
+
+  // an Adam-only fit: a refit with the default options (BFGS4) would give other values
+  MLPKriging model({3}, 2, "tanh", "gauss");
+  model.fit(y, X, Trend::RegressionModel::Linear, true, "Adam", "LL", {{"max_iter_adam", "20"}});
+  MLPKriging c(model, ExplicitCopySpecifier{});
+  if (arma::any(c.theta() != model.theta()) || arma::any(c.mlp_params() != model.mlp_params())
+      || c.sigma2() != model.sigma2() || c.optim() != model.optim() || c.objective() != model.objective()
+      || c.normalize() != model.normalize() || c.regmodel() != model.regmodel()
+      || c.hidden_dims() != model.hidden_dims() || c.activation() != model.activation()
+      || c.var_scale() != model.var_scale())
+    throw std::runtime_error("copy: different parameters or settings");
+  auto [m0, s0, _c0, _d0, _e0] = model.predict(Xn, true, false);
+  auto [m1, s1, _c1, _d1, _e1] = c.predict(Xn, true, false);
+  if (arma::any(m0 != m1) || arma::any(s0 != s1))
+    throw std::runtime_error("copy: different predictions");
+  if (arma::any(arma::vectorise(model.simulate(3, 7, Xn) != c.simulate(3, 7, Xn))))
+    throw std::runtime_error("copy: different simulations");
+
+  // independent: updating the copy leaves the original unchanged
+  c.update(arma::vec{0.4}, arma::mat{{0.3, 0.3}}, false);
+  if (c.y().n_elem != 11 || model.y().n_elem != 10)
+    throw std::runtime_error("copy: not independent of the original");
+
+  // an unfitted model copies as unfitted
+  MLPKriging u({3}, 2, "tanh", "gauss");
+  MLPKriging uc(u, ExplicitCopySpecifier{});
+  if (uc.is_fitted())
+    throw std::runtime_error("copy of an unfitted model is fitted");
 
   std::cout << "  PASSED\n" << std::endl;
 }
@@ -332,6 +403,7 @@ int main() {
     test_save_load_dispatch();
     test_save_load_unfitted();
     test_explicit_parameters();
+    test_copy();
     test_default_optim_branin();
 
     std::cout << "============================================\n"

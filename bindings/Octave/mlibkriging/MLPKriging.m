@@ -6,9 +6,9 @@ classdef MLPKriging < handle
     %                   regmodel, normalize, optim, objective [, parameters, method])
     %   method: only "exact" is implemented for MLPKriging.
     %   parameters: struct; fields theta (kernel range vector, d_out entries)
-    %   and warp_params (flat network weights, see warp_params()) are taken
+    %   and mlp_params (flat network weights, see mlp_params()) are taken
     %   as explicit starting values (used as is with optim "none"); other
-    %   fields (max_iter_adam, lr, ...) are tuning options.
+    %   fields (max_iter_adam, adam_lr, ...) are tuning options.
     %
     %   hidden_dims is a numeric vector of hidden layer sizes, e.g. [16 8].
     %
@@ -129,8 +129,8 @@ classdef MLPKriging < handle
             [varargout{1:nargout}] = mLibKriging("MLPKriging::beta", obj.ref, varargin{:});
         end
 
-        function varargout = warp_params(obj, varargin)
-            [varargout{1:nargout}] = mLibKriging("MLPKriging::warp_params", obj.ref, varargin{:});
+        function varargout = mlp_params(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("MLPKriging::mlp_params", obj.ref, varargin{:});
         end
 
         function varargout = theta(obj, varargin)

@@ -21,7 +21,7 @@ classMLPKriging <- function(obj) {
                 'is_fitted')) {
         eval(parse(text=paste0("obj$", f, " <- function(...) ", f, "(obj,...)")))
     }
-    for (d in c('kernel','theta','warp_params','sigma2','hidden_dims','activation','feature_dim',
+    for (d in c('kernel','theta','mlp_params','sigma2','hidden_dims','activation','feature_dim',
                 'X','centerX','scaleX','y','centerY','scaleY',
                 'normalize','regmodel','F_','T_','M','z','beta')) {
         eval(parse(text=paste0("obj$", d, " <- function() ", d, "(obj)")))
@@ -58,8 +58,8 @@ classMLPKriging <- function(obj) {
 #'   single start.
 #' @param objective "LL" (log-likelihood)
 #' @param parameters optional named list: the starting / fixed values
-#'   \code{theta} (length \code{d_out}) and \code{warp_params} (the packed
-#'   weights, see \code{warp_params()}; with \code{optim = "none"} they are kept
+#'   \code{theta} (length \code{d_out}) and \code{mlp_params} (the packed
+#'   weights, see \code{mlp_params()}; with \code{optim = "none"} they are kept
 #'   as given), and tuning parameters, e.g.
 #'   \code{list(max_iter_adam = "300", adam_lr = "0.001", max_iter_bfgs = "50")};
 #'   \code{calibration_folds} (default \code{"5"}, \code{"0"} to disable) sets
@@ -130,7 +130,7 @@ summary.MLPKriging <- function(object, ...) {
 #' @param normalize logical; normalise inputs?
 #' @param optim optimiser (default \code{"BFGS4"}, see \code{\link{MLPKriging}})
 #' @param objective "LL" (log-likelihood)
-#' @param parameters optional named list: \code{theta}, \code{warp_params}
+#' @param parameters optional named list: \code{theta}, \code{mlp_params}
 #'   (see \code{MLPKriging}) and tuning parameters
 #' @param method covariance method: only \code{"exact"} is implemented.
 #' @param ... ignored
@@ -251,11 +251,15 @@ theta.MLPKriging <- function(object, ...) {
 #' @param ... Unused.
 #' @return numeric vector of the packed weights and biases of the network, in
 #'   the optimiser layout. Can be passed back through
-#'   \code{parameters = list(warp_params = ...)}, with \code{theta}.
-#' @method warp_params MLPKriging
+#'   \code{parameters = list(mlp_params = ...)}, with \code{theta}.
 #' @export
-warp_params.MLPKriging <- function(object, ...) {
-  mlpKriging_warpParams(object$ptr)
+mlp_params <- function(object, ...) UseMethod("mlp_params")
+
+#' @rdname mlp_params
+#' @method mlp_params MLPKriging
+#' @export
+mlp_params.MLPKriging <- function(object, ...) {
+  mlpKriging_mlpParams(object$ptr)
 }
 
 #' @method sigma2 MLPKriging

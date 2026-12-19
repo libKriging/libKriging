@@ -646,7 +646,7 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       .def("z", &PyMLPKriging::z)
       .def("beta", &PyMLPKriging::beta)
       .def("theta", &PyMLPKriging::theta)
-      .def("warp_params", &PyMLPKriging::warp_params)
+      .def("mlp_params", &PyMLPKriging::mlp_params)
       .def("sigma2", &PyMLPKriging::sigma2)
       .def("is_fitted", &PyMLPKriging::is_fitted)
       .def("feature_dim", &PyMLPKriging::feature_dim)

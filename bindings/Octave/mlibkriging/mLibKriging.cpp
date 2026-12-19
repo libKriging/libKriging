@@ -367,8 +367,8 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return MLPKrigingBinding::z(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::beta"_hash:
       return MLPKrigingBinding::beta(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "MLPKriging::warp_params"_hash:
-      return MLPKrigingBinding::warp_params(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "MLPKriging::mlp_params"_hash:
+      return MLPKrigingBinding::mlp_params(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::theta"_hash:
       return MLPKrigingBinding::theta(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::sigma2"_hash:

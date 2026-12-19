@@ -127,7 +127,7 @@ void copy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   const auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
-  auto wk_copy = buildObject<WarpKriging>(wk->clone_for_thread());
+  auto wk_copy = buildObject<WarpKriging>(*wk, ExplicitCopySpecifier{});  // deep copy, no refit
   output.set(0, wk_copy, "copied object reference");
 }
 

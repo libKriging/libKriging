@@ -18,7 +18,7 @@ typedef Rcpp::XPtr<MLPKriging> MLPKrigingPtr;
 namespace {
 
 // Split an R `parameters` list into the typed seeds (numeric `theta` /
-// `warp_params`) and the string optimiser knobs (numbers stringified), as
+// `mlp_params`) and the string optimiser knobs (numbers stringified), as
 // WarpKriging does.
 std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> mlp_split_parameters(
     const Rcpp::Nullable<Rcpp::List>& parameters) {
@@ -33,8 +33,12 @@ std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> mlp_split_
     SEXP v = plist[i];
     if (key == "theta") {
       mp.theta = Rcpp::as<arma::vec>(v);
+    } else if (key == "mlp_params") {
+      mp.mlp_params = Rcpp::as<arma::vec>(v);
     } else if (key == "warp_params") {
-      mp.warp_params = Rcpp::as<arma::vec>(v);
+      tuning[key] = "";  // the WarpKriging name, refused by MLPKriging::fit with a pointer to mlp_params
+    } else if (Rf_length(v) != 1) {
+      Rcpp::stop("MLPKriging: parameter '" + key + "' must be a single value (a tuning option)");
     } else if (TYPEOF(v) == STRSXP) {
       tuning[key] = Rcpp::as<std::string>(v);
     } else {
@@ -204,9 +208,9 @@ arma::vec mlpKriging_theta(SEXP model_ptr) {
 }
 
 // [[Rcpp::export]]
-arma::vec mlpKriging_warpParams(SEXP model_ptr) {
+arma::vec mlpKriging_mlpParams(SEXP model_ptr) {
   MLPKrigingPtr model(lk_xptr(model_ptr));
-  return model->warp_params();
+  return model->mlp_params();
 }
 
 // [[Rcpp::export]]
@@ -354,10 +358,7 @@ arma::vec mlpKriging_beta(SEXP model_ptr) {
 // [[Rcpp::export]]
 SEXP mlpKriging_copy(SEXP model_ptr) {
   MLPKrigingPtr model(lk_xptr(model_ptr));
-  auto* clone = new MLPKriging(model->hidden_dims(), model->d_out(), model->activation(), model->kernel());
-  if (model->is_fitted()) {
-    clone->fit(model->y(), model->X());
-  }
+  auto* clone = new MLPKriging(*model, ExplicitCopySpecifier{});  // deep copy, no refit
   Rcpp::XPtr<MLPKriging> clone_ptr(clone);
   return lk_wrap(clone_ptr, "MLPKriging");
 }

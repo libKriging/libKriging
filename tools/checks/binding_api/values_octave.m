@@ -89,14 +89,14 @@ function values_octave(out_file)
     % MLPKriging with explicit theta and network weights (17 weights for d=2, hidden [3], d_out 2)
     w = (mod((1:17)' * 7, 11) - 5) / 10;
     mke = MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", false, "none", "LL", ...
-                     struct("theta", [0.3; 0.4], "warp_params", w));
+                     struct("theta", [0.3; 0.4], "mlp_params", w));
     put("mke.theta", mke.theta());
-    put("mke.warp_params", mke.warp_params());
+    put("mke.mlp_params", mke.mlp_params());
     [m, s] = mke.predict(Xn, true, false, false);
     put("mke.predict.mean", m);
     put("mke.predict.stdev", s);
     put("mke.simulate", mke.simulate(2, 123, Xn, false));
-    mke.fit(y, X, "constant", false, "none", "LL", struct("theta", [0.5; 0.6], "warp_params", -w));
+    mke.fit(y, X, "constant", false, "none", "LL", struct("theta", [0.5; 0.6], "mlp_params", -w));
     put("mke.fit.theta", mke.theta());
     put("mke.fit.predict.mean", mke.predict(Xn, false, false, false));
 

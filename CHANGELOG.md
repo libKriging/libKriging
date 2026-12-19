@@ -16,16 +16,27 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 
 ### Added
 
-- MLPKriging: explicit `theta` and network weights `warp_params` in every binding, as for
-  WarpKriging: entries `theta` / `warp_params` (numeric vectors) of `parameters` in Python, R and
-  Octave/MATLAB (the other entries stay tuning options: `max_iter_adam`, `lr`, ...), keywords
-  `theta=` / `warp_params=` in Julia, for the constructor and `fit`. With `optim = "none"` they are
-  used as is. New accessor `warp_params()` (C++ and every binding) for the flat weights (their
-  count follows from `hidden_dims`, `d_out` and `d`), and C++ `fit(..., Parameters, tuning,
-  method)` taking both. They were refused (Python, Octave) or turned into strings (R, Julia).
+- MLPKriging: explicit `theta` and network weights `mlp_params` in every binding: entries
+  `theta` / `mlp_params` (numeric vectors) of `parameters` in Python, R and Octave/MATLAB (the
+  other entries stay tuning options: `max_iter_adam`, `adam_lr`, ...), keywords `theta=` /
+  `mlp_params=` in Julia, for the constructor and `fit`. With `optim = "none"` they are used as
+  is. New accessor `mlp_params()` (C++ and every binding) for the flat weights (their count
+  follows from `hidden_dims`, `d_out` and `d`), C++ field `Parameters::mlp_params` and
+  `fit(..., Parameters, tuning, method)` taking both. They were refused (Python, Octave) or
+  turned into strings and ignored (R, Julia). `Parameters::warp_params` (1.2) stays as a
+  deprecated name of `mlp_params` (both at once raise); a `theta` / `mlp_params` / `warp_params`
+  string tuning option, which the fit ignored, now raises.
+- `WarpKriging(other, ExplicitCopySpecifier)` and `MLPKriging(other, ExplicitCopySpecifier)`: deep
+  copy of the model as it is (data, warps, theta, sigma2, settings, fitted or not).
 
 ### Fixed
 
+- MLPKriging `copy()` (Python, R, Octave/MATLAB, Julia) returns the same model: it built a new
+  model and refitted it on the data with the default options (`optim`, `regmodel`, `normalize`,
+  tuning, explicit seeds lost), so the copy predicted otherwise; the Octave one also cast the
+  object reference to a pointer. WarpKriging `copy()` keeps `optim()` / `objective()` / `method()`
+  (reset by `clone_for_thread()`), and copies an unfitted model as unfitted (Python, R, Octave
+  marked it fitted).
 - WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
   `Parameters::noise`), so every binding accepts it: Octave/MATLAB `[]` as the `noise` argument
   of the constructor / `fit` or as the `noise` field of the parameters struct, R `noise =

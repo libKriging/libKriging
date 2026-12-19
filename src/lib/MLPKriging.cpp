@@ -43,6 +43,12 @@ MLPKriging::MLPKriging(const std::vector<arma::uword>& hidden_dims,
       m_d_out(d_out),
       m_activation(activation) {}
 
+MLPKriging::MLPKriging(const MLPKriging& other, ExplicitCopySpecifier)
+    : m_impl(other.m_impl, ExplicitCopySpecifier{}),
+      m_hidden_dims(other.m_hidden_dims),
+      m_d_out(other.m_d_out),
+      m_activation(other.m_activation) {}
+
 MLPKriging::MLPKriging(const arma::vec& y,
                        const arma::mat& X,
                        const std::vector<arma::uword>& hidden_dims,
@@ -62,6 +68,17 @@ MLPKriging::MLPKriging(const arma::vec& y,
 // -------------------------------------------------------------------------
 //  fit
 // -------------------------------------------------------------------------
+
+// The tuning options are strings; theta and the network weights are numeric seeds
+// (Parameters). A string entry for one of them would be ignored by the fit: refuse it.
+static void check_tuning(const std::map<std::string, std::string>& tuning) {
+  for (const char* key : {"theta", "mlp_params", "warp_params"})
+    if (tuning.count(key))
+      throw std::invalid_argument(std::string("MLPKriging: '") + key + "' is not a tuning option: give "
+                                  + (std::string(key) == "theta" ? "theta" : "the network weights as mlp_params")
+                                  + " (a numeric vector; Parameters in C++)");
+}
+
 void MLPKriging::fit(const arma::vec& y,
                      const arma::mat& X,
                      const Trend::RegressionModel& regmodel,
@@ -70,6 +87,7 @@ void MLPKriging::fit(const arma::vec& y,
                      const std::string& objective,
                      const std::map<std::string, std::string>& parameters,
                      const std::string& method) {
+  check_tuning(parameters);
   m_impl.fit(y, X, regmodel, normalize, optim, objective, parameters, method);
 }
 
@@ -93,9 +111,13 @@ void MLPKriging::fit(const arma::vec& y,
                      const Parameters& parameters,
                      const std::map<std::string, std::string>& tuning,
                      const std::string& method) {
+  check_tuning(tuning);
+  if (parameters.mlp_params && parameters.warp_params)
+    throw std::invalid_argument(
+        "MLPKriging: give the network weights once, as mlp_params (warp_params is its deprecated name)");
   WarpKrigingParameters wp;
   wp.theta = parameters.theta;
-  wp.warp_params = parameters.warp_params;
+  wp.warp_params = parameters.mlp_params ? parameters.mlp_params : parameters.warp_params;
   m_impl.fit(y, X, regmodel, normalize, optim, objective, wp, tuning, method);
 }
 

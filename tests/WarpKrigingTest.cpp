@@ -1656,6 +1656,44 @@ static void test_clone_preserves_parameters() {
   std::cout << "  PASSED\n" << std::endl;
 }
 
+static void test_explicit_copy() {
+  std::cout << "=== Test: WarpKriging(other, ExplicitCopySpecifier) is the same model ===" << std::endl;
+
+  arma::vec X_train = arma::linspace(0.01, 0.99, 8);
+  arma::mat X_mat(X_train.n_elem, 1);
+  X_mat.col(0) = X_train;
+  arma::vec y(X_train.n_elem);
+  for (arma::uword i = 0; i < X_train.n_elem; ++i)
+    y(i) = f1d(X_train(i));
+
+  WarpKriging original({"kumaraswamy"}, "matern5_2");
+  original.fit(y, X_mat, Trend::RegressionModel::Linear, true, "Adam", "LL", {{"max_iter_adam", "50"}});
+  WarpKriging copy(original, ExplicitCopySpecifier{});
+  // clone_for_thread() keeps what a fit needs; the explicit copy keeps the settings too
+  if (copy.optim() != original.optim() || copy.objective() != original.objective() || copy.method() != original.method()
+      || copy.normalize() != original.normalize() || copy.regmodel() != original.regmodel()
+      || copy.kernel() != original.kernel() || arma::any(copy.theta() != original.theta())
+      || arma::any(copy.warp_params() != original.warp_params()) || copy.sigma2() != original.sigma2()
+      || copy.logLikelihood() != original.logLikelihood())
+    throw std::runtime_error("explicit copy: different settings or parameters");
+  arma::mat xp(5, 1);
+  xp.col(0) = arma::linspace(0.05, 0.95, 5);
+  auto [m0, s0, _c0, _d0, _e0] = original.predict(xp, true, false);
+  auto [m1, s1, _c1, _d1, _e1] = copy.predict(xp, true, false);
+  if (arma::any(m0 != m1) || arma::any(s0 != s1))
+    throw std::runtime_error("explicit copy: different predictions");
+  copy.update(arma::vec{0.3}, arma::mat(1, 1, arma::fill::value(0.5)), false);
+  if (copy.y().n_elem != 9 || original.y().n_elem != 8)
+    throw std::runtime_error("explicit copy: not independent of the original");
+
+  WarpKriging unfitted({"kumaraswamy"}, "gauss");
+  WarpKriging ucopy(unfitted, ExplicitCopySpecifier{});
+  if (ucopy.is_fitted())
+    throw std::runtime_error("explicit copy of an unfitted model is fitted");
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
 // ==========================================================================
 //  Test: warps whose parametrisation assumes an O(1) / [0,1] input are now
 //        invariant to the input scale
@@ -2021,6 +2059,7 @@ int main() {
     test_none_warp_with_noise_vs_noise_kriging_ll();
     test_simulate_and_update_simulate_with_noise();
     test_clone_preserves_parameters();
+    test_explicit_copy();
     test_warp_input_scale_invariance();
     test_warp_input_scale_hardening();
 

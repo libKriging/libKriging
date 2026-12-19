@@ -209,18 +209,48 @@ def test_fit_does_not_depend_on_an_earlier_simulate_seed():
         np.testing.assert_array_equal(pred, pred0)
 
 
-def test_explicit_theta_and_warp_params():
+def test_explicit_theta_and_mlp_params():
     """theta and the network weights given in `parameters` are used as is with
     optim="none", in the constructor and in fit()."""
     X = np.column_stack([np.linspace(0.01, 0.99, 8), np.linspace(0.9, 0.1, 8)])
     y = np.sin(3 * X[:, 0]) + X[:, 1] ** 2
     k0 = lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL")
-    n_w = np.ravel(k0.warp_params()).size
+    n_w = np.ravel(k0.mlp_params()).size
     w = np.array([((k * 7) % 11 - 5) / 10 for k in range(1, n_w + 1)])
     k = lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL",
-                      {"theta": np.array([0.3, 0.4]), "warp_params": w})
+                      {"theta": np.array([0.3, 0.4]), "mlp_params": w})
     np.testing.assert_array_equal(np.ravel(k.theta()), [0.3, 0.4])
-    np.testing.assert_array_equal(np.ravel(k.warp_params()), w)
-    k.fit(y, X, "constant", False, "none", "LL", {"theta": np.array([0.5, 0.6]), "warp_params": -w})
+    np.testing.assert_array_equal(np.ravel(k.mlp_params()), w)
+    k.fit(y, X, "constant", False, "none", "LL", {"theta": np.array([0.5, 0.6]), "mlp_params": -w})
     np.testing.assert_array_equal(np.ravel(k.theta()), [0.5, 0.6])
-    np.testing.assert_array_equal(np.ravel(k.warp_params()), -w)
+    np.testing.assert_array_equal(np.ravel(k.mlp_params()), -w)
+
+
+def test_copy_is_the_same_model():
+    """copy() keeps the fitted model as it is (no refit with default options)
+    and is independent of the original."""
+    X = np.column_stack([np.linspace(0.01, 0.99, 10), np.linspace(0.9, 0.1, 10)])
+    X[3, 1] = 0.2
+    y = np.sin(3 * X[:, 0]) + X[:, 1] ** 2
+    Xn = np.array([[0.05, 0.95], [0.5, 0.5], [0.77, 0.21]])
+    k = lk.MLPKriging([3], 2, "tanh", "gauss")
+    k.fit(y, X, "linear", True, "Adam", "LL", {"max_iter_adam": "20"})
+    c = k.copy()
+    np.testing.assert_array_equal(np.ravel(c.theta()), np.ravel(k.theta()))
+    np.testing.assert_array_equal(np.ravel(c.mlp_params()), np.ravel(k.mlp_params()))
+    assert c.sigma2() == k.sigma2()
+    assert (c.objective(), c.normalize(), c.regmodel()) == (k.objective(), k.normalize(), k.regmodel())
+    for a, b in zip(k.predict(Xn, True, False, False)[:2], c.predict(Xn, True, False, False)[:2]):
+        np.testing.assert_array_equal(a, b)
+    np.testing.assert_array_equal(k.simulate(3, 7, Xn), c.simulate(3, 7, Xn))
+    c.update(np.array([0.4]), np.array([[0.3, 0.3]]), False)
+    assert np.ravel(c.y()).size == 11 and np.ravel(k.y()).size == 10
+    assert not lk.MLPKriging([3], 2, "tanh", "gauss").copy().is_fitted()
+
+
+def test_warp_params_key_refused():
+    X = np.column_stack([np.linspace(0.01, 0.99, 8), np.linspace(0.9, 0.1, 8)])
+    y = np.sin(3 * X[:, 0]) + X[:, 1] ** 2
+    with pytest.raises(Exception, match="mlp_params"):
+        lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL",
+                      {"warp_params": np.zeros(17)})

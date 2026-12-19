@@ -147,16 +147,20 @@ int main(int argc, char** argv) {
   arma::vec w(17);
   for (arma::uword k = 1; k <= 17; ++k)
     w(k - 1) = static_cast<double>(static_cast<int>((k * 7) % 11) - 5) / 10;
-  MLPKriging::Parameters mkp{arma::vec{0.3, 0.4}, w};
+  MLPKriging::Parameters mkp;
+  mkp.theta = arma::vec{0.3, 0.4};
+  mkp.mlp_params = w;
   MLPKriging mke({3}, 2, "tanh", "gauss");
   mke.fit(y, X, constant, false, "none", "LL", mkp);
   put("mke.theta", arma::mat(mke.theta()));
-  put("mke.warp_params", arma::mat(mke.warp_params()));
+  put("mke.mlp_params", arma::mat(mke.mlp_params()));
   auto pe = mke.predict(Xn, true, false, false);
   put("mke.predict.mean", arma::mat(std::get<0>(pe)));
   put("mke.predict.stdev", arma::mat(std::get<1>(pe)));
   put("mke.simulate", mke.simulate(2, 123, Xn));
-  MLPKriging::Parameters mkp2{arma::vec{0.5, 0.6}, arma::vec(-w)};
+  MLPKriging::Parameters mkp2;
+  mkp2.theta = arma::vec{0.5, 0.6};
+  mkp2.mlp_params = arma::vec(-w);
   mke.fit(y, X, constant, false, "none", "LL", mkp2);
   put("mke.fit.theta", arma::mat(mke.theta()));
   put("mke.fit.predict.mean", arma::mat(std::get<0>(mke.predict(Xn, false, false, false))));

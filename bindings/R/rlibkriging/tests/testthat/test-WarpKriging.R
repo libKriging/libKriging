@@ -497,20 +497,27 @@ test_that("per-observation noise vector is accepted and stored", {
   expect_equal(as.numeric(noise(k)), nv, tolerance = 1e-10)
 })
 
-test_that("update(refit=FALSE) keeps hyper-parameters fixed; noise_u round-trips", {
+test_that("update(refit=FALSE) keeps theta and the warps fixed; noise_u round-trips", {
   X <- as.matrix(seq(0.01, 0.79, length.out = 8))
   y <- f1d(X)
   k <- WarpKriging(y, X, warping = "kumaraswamy", kernel = "gauss",
                    parameters = list(max_iter_adam = "120"))
-  th0 <- theta(k); s0 <- sigma2(k); b0 <- beta(k)
+  th0 <- theta(k); w0 <- warp_params(k)
 
-  Xu <- as.matrix(c(0.85, 0.92)); yu <- f1d(Xu)
+  # inside the training range: the kumaraswamy warp maps the inputs from that
+  # range, so points beyond it would all land on its bound
+  Xu <- as.matrix(c(0.33, 0.61)); yu <- f1d(Xu)
   k2 <- copy(k)
   update(k2, yu, Xu, refit = FALSE)
-  expect_equal(theta(k2),  th0, tolerance = 1e-10)
-  expect_equal(sigma2(k2), s0,  tolerance = 1e-10)
-  expect_equal(beta(k2),   b0,  tolerance = 1e-10)
+  expect_equal(theta(k2), th0, tolerance = 1e-10)
+  expect_equal(warp_params(k2), w0, tolerance = 1e-10)
   expect_equal(nrow(k2$X()), nrow(k$X()) + 2L)
+  expect_equal(nrow(k$X()), 8L)  # the copy is independent
+  # beta and sigma2, estimated at the fit, are re-estimated on the extended
+  # data (as Kriging does): the same as updating the original
+  update(k, yu, Xu, refit = FALSE)
+  expect_equal(sigma2(k2), sigma2(k), tolerance = 1e-12)
+  expect_equal(beta(k2), beta(k), tolerance = 1e-12)
 
   # a noise-fitted model requires noise_u on update
   kn <- WarpKriging(y, X, warping = "affine", kernel = "gauss",

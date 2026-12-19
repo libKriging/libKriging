@@ -12,17 +12,17 @@
 namespace lk = libKriging;
 
 // Split a `parameters` dict into the typed seeds (numeric `theta` /
-// `warp_params`) and the string optimiser knobs, as WarpKriging does.
+// `mlp_params`) and the string optimiser knobs, as WarpKriging does.
 static std::pair<lk::MLPKriging::Parameters, std::map<std::string, std::string>> split_mlp_parameters(
     const py::dict& dict) {
   lk::MLPKriging::Parameters mp;
   std::map<std::string, std::string> tuning;
   for (auto item : dict) {
     const std::string key = py::str(item.first);
-    if (key == "theta" || key == "warp_params") {
+    if (key == "theta" || key == "mlp_params") {
       auto arr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(item.second);
       arma::vec v(carma::arr_to_col_view<double>(arr));  // owned copy
-      (key == "theta" ? mp.theta : mp.warp_params) = v;
+      (key == "theta" ? mp.theta : mp.mlp_params) = v;
     } else {
       tuning[key] = py::str(item.second);
     }
@@ -48,14 +48,8 @@ PyMLPKriging::PyMLPKriging(const std::vector<std::size_t>& hidden_dims,
                                                   kernel)} {}
 
 PyMLPKriging PyMLPKriging::copy() const {
-  // MLPKriging is not copyable (contains unique_ptr members),
-  // so we re-fit from the stored data.
-  auto clone = std::make_unique<lk::MLPKriging>(
-      m_internal->hidden_dims(), m_internal->d_out(), m_internal->activation(), m_internal->kernel());
-  if (m_internal->is_fitted()) {
-    clone->fit(m_internal->y(), m_internal->X());
-  }
-  return PyMLPKriging(std::move(clone));
+  // deep copy of the model as it is (no refit)
+  return PyMLPKriging(std::make_unique<lk::MLPKriging>(*m_internal, ExplicitCopySpecifier{}));
 }
 
 PyMLPKriging::PyMLPKriging(const py::array_t<double>& y,
@@ -226,8 +220,8 @@ py::array_t<double> PyMLPKriging::theta() {
   return vec_to_arr(m_internal->theta());
 }
 
-py::array_t<double> PyMLPKriging::warp_params() {
-  return vec_to_arr(m_internal->warp_params());
+py::array_t<double> PyMLPKriging::mlp_params() {
+  return vec_to_arr(m_internal->mlp_params());
 }
 
 double PyMLPKriging::sigma2() {

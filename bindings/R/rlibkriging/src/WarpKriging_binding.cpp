@@ -388,7 +388,7 @@ arma::mat warpKriging_covMat(SEXP model_ptr, const arma::mat& X1, const arma::ma
 // [[Rcpp::export]]
 SEXP warpKriging_copy(SEXP model_ptr) {
   WarpKrigingPtr model(lk_xptr(model_ptr));
-  auto clone = new WarpKriging(model->clone_for_thread());
+  auto clone = new WarpKriging(*model, ExplicitCopySpecifier{});  // deep copy, no refit
   Rcpp::XPtr<WarpKriging> clone_ptr(clone);
   return lk_wrap(clone_ptr, "WarpKriging");
 }

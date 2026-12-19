@@ -89,8 +89,8 @@ k = MLPKriging(y, X, [16, 8], 2, "selu", "gauss", "constant", true);
 %   9th argument optim: "BFGS4" by default since 2.0 (1.2.2: "BFGS+Adam")
 % explicit kernel ranges (d_out values) and network weights, used as is with optim "none":
 k = MLPKriging(y, X, [16, 8], 2, "tanh", "gauss", "constant", false, "none", "LL", ...
-               struct("theta", theta0, "warp_params", w0));
-w = k.warp_params();   % flat network weights
+               struct("theta", theta0, "mlp_params", w0));
+w = k.mlp_params();    % flat network weights
 ```
 Valid `activation` values: `"selu"` (default), `"relu"`, `"tanh"`,
 `"sigmoid"`, `"elu"`. Prefer `"tanh"` over `"selu"` if a single-start fit

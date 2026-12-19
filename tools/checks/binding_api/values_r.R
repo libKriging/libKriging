@@ -82,14 +82,14 @@ put("mk.simulate.noise", simulate(mk, nsim = 2, seed = 123, x = Xn, with_noise =
 # MLPKriging with explicit theta and network weights (17 weights for d=2, hidden [3], d_out 2)
 w <- ((1:17 * 7) %% 11 - 5) / 10
 mke <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL",
-                  parameters = list(theta = c(0.3, 0.4), warp_params = w))
+                  parameters = list(theta = c(0.3, 0.4), mlp_params = w))
 put("mke.theta", theta(mke))
-put("mke.warp_params", warp_params(mke))
+put("mke.mlp_params", mlp_params(mke))
 p <- predict(mke, Xn, TRUE, FALSE, FALSE)
 put("mke.predict.mean", p$mean)
 put("mke.predict.stdev", p$stdev)
 put("mke.simulate", simulate(mke, nsim = 2, seed = 123, x = Xn))
-fit(mke, y, X, "constant", FALSE, "none", "LL", parameters = list(theta = c(0.5, 0.6), warp_params = -w))
+fit(mke, y, X, "constant", FALSE, "none", "LL", parameters = list(theta = c(0.5, 0.6), mlp_params = -w))
 put("mke.fit.theta", theta(mke))
 put("mke.fit.predict.mean", predict(mke, Xn, FALSE, FALSE, FALSE)$mean)
 

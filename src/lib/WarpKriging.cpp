@@ -2580,6 +2580,33 @@ void WarpKriging::calibrate_variance() {
 // -------------------------------------------------------------------------
 //  clone_for_thread()  —  deep copy for parallel multistart
 // -------------------------------------------------------------------------
+WarpKriging::WarpKriging(const WarpKriging& other, ExplicitCopySpecifier) : KrigingImpl(other) {
+  m_X_raw = other.m_X_raw;
+  m_warp_specs = other.m_warp_specs;
+  m_warps.clear();
+  for (const auto& w : other.m_warps)
+    m_warps.push_back(w->clone());
+  m_feature_dim = other.m_feature_dim;
+  m_is_joint = other.m_is_joint;
+  m_joint_warp = other.m_joint_warp ? other.m_joint_warp->clone() : nullptr;
+  m_is_continuous = other.m_is_continuous;
+  m_base_kernel = other.m_base_kernel;
+  lastsim_with_noise = other.lastsim_with_noise;
+  lastsimup_noise_u = other.lastsimup_noise_u;
+  m_logdet = other.m_logdet;
+  m_model_chol_jitter = other.m_model_chol_jitter;
+  m_cache_jitter = other.m_cache_jitter;
+  m_objective_ll = other.m_objective_ll;
+  m_fitted = other.m_fitted;
+  m_max_iter_bfgs = other.m_max_iter_bfgs;
+  m_max_iter_adam = other.m_max_iter_adam;
+  m_adam_lr = other.m_adam_lr;
+  m_calibration_folds = other.m_calibration_folds;
+  m_var_scale = other.m_var_scale;
+  m_start_theta = other.m_start_theta;
+  m_start_warp_params = other.m_start_warp_params;
+}
+
 WarpKriging WarpKriging::clone_for_thread() const {
   // Use the light constructor (warping strings + kernel, no data)
   WarpKriging c(warping_strings(), m_covType);

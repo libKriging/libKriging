@@ -1024,11 +1024,8 @@ void lk_warp_kriging_delete(void* ptr) {
 
 void* lk_warp_kriging_copy(void* ptr) {
   try {
-    auto* wk = static_cast<WarpKriging*>(ptr);
-    // Deep copy (theta / warp params / noise / GP cache), NOT a re-fit.
-    if (wk->is_fitted())
-      return new WarpKriging(wk->clone_for_thread());
-    return new WarpKriging(wk->warping_strings(), wk->kernel());
+    // Deep copy (theta / warp params / noise / GP cache / settings), NOT a re-fit.
+    return new WarpKriging(*static_cast<WarpKriging*>(ptr), ExplicitCopySpecifier{});
   }
   CATCH_RETURN_NULL
 }
@@ -1505,7 +1502,7 @@ void* lk_mlp_kriging_new(const int* hidden_dims, int n_hidden, int d_out, const 
 }
 
 // Split the Julia key/value string pairs into MLPKriging's typed seeds
-// (numeric `theta` / `warp_params`, passed as number-list strings) and the
+// (numeric `theta` / `mlp_params`, passed as number-list strings) and the
 // string optimiser knobs.
 static std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> to_mlp_params(const char** keys,
                                                                                            const char** vals,
@@ -1517,8 +1514,8 @@ static std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> to_
       const std::string key = keys[i];
       if (key == "theta")
         mp.theta = parse_double_list(vals[i]);
-      else if (key == "warp_params")
-        mp.warp_params = parse_double_list(vals[i]);
+      else if (key == "mlp_params")
+        mp.mlp_params = parse_double_list(vals[i]);
       else
         tuning[key] = vals[i];
     }
@@ -1568,12 +1565,8 @@ void lk_mlp_kriging_delete(void* ptr) {
 
 void* lk_mlp_kriging_copy(void* ptr) {
   try {
-    auto* mk = static_cast<MLPKriging*>(ptr);
-    auto* clone = new MLPKriging(mk->hidden_dims(), mk->d_out(), mk->activation(), mk->kernel());
-    if (mk->is_fitted()) {
-      clone->fit(mk->y(), mk->X());
-    }
-    return clone;
+    // Deep copy of the model as it is, NOT a re-fit.
+    return new MLPKriging(*static_cast<MLPKriging*>(ptr), ExplicitCopySpecifier{});
   }
   CATCH_RETURN_NULL
 }
@@ -1934,9 +1927,9 @@ int lk_mlp_kriging_get_beta(void* ptr, double* out, int* n) {
   CATCH_RETURN
 }
 
-int lk_mlp_kriging_get_warp_params(void* ptr, double* out, int* n) {
+int lk_mlp_kriging_get_mlp_params(void* ptr, double* out, int* n) {
   try {
-    arma::vec v = static_cast<MLPKriging*>(ptr)->warp_params();
+    arma::vec v = static_cast<MLPKriging*>(ptr)->mlp_params();
     if (n)
       *n = static_cast<int>(v.n_elem);
     if (out)

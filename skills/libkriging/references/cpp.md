@@ -159,9 +159,11 @@ re-added by `update_simulate` after a `will_update=true` simulate.
 #include "libKriging/MLPKriging.hpp"
 // Facade over WarpKriging({"mlp_joint(...)"} , kernel); construct/fit the
 // same way as Kriging/WarpKriging — see MLPKriging.hpp for the exact
-// Parameters struct (theta / warp_params seeds) if you need to warm-start:
-// mk.fit(y, X, regmodel, normalize, optim, objective, MLPKriging::Parameters{theta0, w0}
-//        [, tuning map]); optim "none" keeps them as is. mk.warp_params(): flat weights.
+// Parameters struct (theta / mlp_params seeds) if you need to warm-start:
+// MLPKriging::Parameters p; p.theta = theta0; p.mlp_params = w0;
+// mk.fit(y, X, regmodel, normalize, optim, objective, p [, tuning map]);
+// optim "none" keeps them as is. mk.mlp_params(): flat weights.
+// MLPKriging c(mk, ExplicitCopySpecifier{}): deep copy (no refit).
 // Default optim "BFGS4" (4 parallel starts, since 2.0; 1.2.2: "BFGS+Adam";
 // "BFGS" = one joint start). Known inconsistency (docs/Migration-2.0.md §27):
 // WarpKriging keeps "BFGS" for every warping, mlp_joint included, although it is

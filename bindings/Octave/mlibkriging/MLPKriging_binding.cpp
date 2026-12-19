@@ -43,7 +43,7 @@ static std::map<std::string, std::string> structToStringMap(const mxArray* s) {
   return result;
 }
 
-// Split a MATLAB parameters struct into typed MLPKriging parameters (theta, warp_params as numeric
+// Split a MATLAB parameters struct into typed MLPKriging parameters (theta, mlp_params as numeric
 // vectors) and string tuning options (max_iter_adam, lr, ...).
 static void splitParameters(const mxArray* s,
                             MLPKriging::Parameters& mparams,
@@ -60,7 +60,7 @@ static void splitParameters(const mxArray* s,
     if (val == nullptr)
       continue;
     const std::string key{fname};
-    if (key == "theta" || key == "warp_params") {
+    if (key == "theta" || key == "mlp_params") {
       if (!mxIsDouble(val) || mxIsComplex(val))
         throw MxException(LOCATION(), "mLibKriging:badType", "parameter '", fname, "' must be a real double vector");
       if (mxIsEmpty(val))
@@ -70,7 +70,11 @@ static void splitParameters(const mxArray* s,
       if (key == "theta")
         mparams.theta = v;
       else
-        mparams.warp_params = v;
+        mparams.mlp_params = v;
+      continue;
+    }
+    if (key == "warp_params") {  // the WarpKriging name, refused by MLPKriging::fit with a pointer to mlp_params
+      tuning[key] = "";
       continue;
     }
     std::map<std::string, std::string> one;
@@ -420,14 +424,14 @@ void beta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   output.set(0, mk->beta(), "beta");
 }
 
-void warp_params(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+void mlp_params(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
-  output.set(0, mk->warp_params(), "warp_params vector");
+  output.set(0, mk->mlp_params(), "mlp_params vector");
 }
 
 void theta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -529,12 +533,7 @@ void copy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   const auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
-  // Re-construct since MLPKriging is not copyable (contains unique_ptr)
-  auto mk_copy = buildObject<MLPKriging>(mk->hidden_dims(), mk->d_out(), mk->activation(), mk->kernel());
-  if (mk->is_fitted()) {
-    auto* mk_ptr = reinterpret_cast<MLPKriging*>(mk_copy);
-    mk_ptr->fit(mk->y(), mk->X());
-  }
+  auto mk_copy = buildObject<MLPKriging>(*mk, ExplicitCopySpecifier{});  // deep copy, no refit
   output.set(0, mk_copy, "copied object reference");
 }
 

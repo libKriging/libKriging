@@ -262,12 +262,13 @@ response Vecchia loses accuracy when the noise is large relative to the signal (
 | `regmodel` | `mlpKriging_regmodel(obj)` | `obj$regmodel()` | `obj.regmodel()` | `regmodel(obj)` | `regmodel(obj)` |
 | `F`, `T`, `M`, `z` | `mlpKriging_F(obj)`, … | `obj$F()`, … | `obj.F()`, … | `F(obj)`, `T(obj)`, `M(obj)`, `z(obj)` | `F(obj)`, `T(obj)`, `M(obj)`, `z(obj)` |
 | `beta`, `theta`, `sigma2` | `mlpKriging_beta(obj)`, … | `obj$beta()`, … | `obj.beta()`, … | `beta(obj)`, `theta(obj)`, `sigma2(obj)` | `beta(obj)`, `theta(obj)`, `sigma2(obj)` |
-| `warp_params` (flat network weights) | `mlpKriging_warpParams(obj)` | `warp_params(obj)` | `obj.warp_params()` | `warp_params(obj)` | `warp_params(obj)` |
+| `mlp_params` (flat network weights) | `mlpKriging_mlpParams(obj)` | `mlp_params(obj)` | `obj.mlp_params()` | `mlp_params(obj)` | `mlp_params(obj)` |
 
 Explicit kernel ranges and network weights (used as is with `optim = "none"`, as starting values
-otherwise), in the constructor and in `fit`: entries `theta` / `warp_params` (numeric vectors) of
+otherwise), in the constructor and in `fit`: entries `theta` / `mlp_params` (numeric vectors) of
 `parameters` in Python (dict), R (list) and Octave/MATLAB (struct), the other entries being tuning
-options; keywords `theta=` / `warp_params=` in Julia.
+options; keywords `theta=` / `mlp_params=` in Julia. (`warp_params` is the name of the WarpKriging
+parameters; for MLPKriging it raises.) `copy()` is a deep copy of the model as it is, not a refit.
 
 ---
 
