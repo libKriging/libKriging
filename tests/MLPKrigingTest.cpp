@@ -236,6 +236,31 @@ static void test_save_load_unfitted() {
   std::cout << "  PASSED\n" << std::endl;
 }
 
+static void test_explicit_parameters() {
+  std::cout << "=== Test: explicit theta / warp_params (Parameters + tuning) ===" << std::endl;
+
+  arma::mat X(8, 2);
+  X.col(0) = arma::linspace(0.01, 0.99, 8);
+  X.col(1) = arma::linspace(0.9, 0.1, 8);
+  arma::vec y = arma::sin(3 * X.col(0)) + arma::square(X.col(1));
+
+  MLPKriging model({3}, 2, "tanh", "gauss");
+  model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL");
+  const arma::uword n_w = model.warp_params().n_elem;
+  if (n_w != 17)  // 2*3+3 + 3*2+2
+    throw std::runtime_error("unexpected number of MLP weights");
+  arma::vec w(n_w);
+  for (arma::uword k = 0; k < n_w; ++k)
+    w(k) = static_cast<double>(static_cast<int>(((k + 1) * 7) % 11) - 5) / 10;
+
+  MLPKriging::Parameters p{arma::vec{0.3, 0.4}, w};
+  model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p, {{"max_iter_adam", "3"}});
+  if (arma::any(model.theta() != arma::vec{0.3, 0.4}) || arma::any(model.warp_params() != w))
+    throw std::runtime_error("explicit theta / warp_params not kept with optim none");
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
 // ==========================================================================
 //  Test: default single-start optimiser actually optimises (issue #382)
 //
@@ -306,6 +331,7 @@ int main() {
     test_predict_derivative();
     test_save_load_dispatch();
     test_save_load_unfitted();
+    test_explicit_parameters();
     test_default_optim_branin();
 
     std::cout << "============================================\n"

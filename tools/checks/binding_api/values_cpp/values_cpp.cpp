@@ -143,6 +143,24 @@ int main(int argc, char** argv) {
   put("mk.simulate", mk.simulate(2, 123, Xn));
   put("mk.simulate.noise", mk.simulate(2, 123, Xn, false, with_noise));
 
+  // MLPKriging with explicit theta and network weights (17 weights for d=2, hidden [3], d_out 2)
+  arma::vec w(17);
+  for (arma::uword k = 1; k <= 17; ++k)
+    w(k - 1) = static_cast<double>(static_cast<int>((k * 7) % 11) - 5) / 10;
+  MLPKriging::Parameters mkp{arma::vec{0.3, 0.4}, w};
+  MLPKriging mke({3}, 2, "tanh", "gauss");
+  mke.fit(y, X, constant, false, "none", "LL", mkp);
+  put("mke.theta", arma::mat(mke.theta()));
+  put("mke.warp_params", arma::mat(mke.warp_params()));
+  auto pe = mke.predict(Xn, true, false, false);
+  put("mke.predict.mean", arma::mat(std::get<0>(pe)));
+  put("mke.predict.stdev", arma::mat(std::get<1>(pe)));
+  put("mke.simulate", mke.simulate(2, 123, Xn));
+  MLPKriging::Parameters mkp2{arma::vec{0.5, 0.6}, arma::vec(-w)};
+  mke.fit(y, X, constant, false, "none", "LL", mkp2);
+  put("mke.fit.theta", arma::mat(mke.theta()));
+  put("mke.fit.predict.mean", arma::mat(std::get<0>(mke.predict(Xn, false, false, false))));
+
   // C++ has no "nothing" value of its own: the omitted noise is the reference
   put("k0.empty_noise.predict.mean", arma::mat(std::get<0>(k0.predict(Xn, false, false, false))));
 

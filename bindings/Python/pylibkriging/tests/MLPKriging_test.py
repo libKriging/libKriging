@@ -207,3 +207,20 @@ def test_fit_does_not_depend_on_an_earlier_simulate_seed():
         theta, pred = fit()
         np.testing.assert_array_equal(theta, theta0)
         np.testing.assert_array_equal(pred, pred0)
+
+
+def test_explicit_theta_and_warp_params():
+    """theta and the network weights given in `parameters` are used as is with
+    optim="none", in the constructor and in fit()."""
+    X = np.column_stack([np.linspace(0.01, 0.99, 8), np.linspace(0.9, 0.1, 8)])
+    y = np.sin(3 * X[:, 0]) + X[:, 1] ** 2
+    k0 = lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL")
+    n_w = np.ravel(k0.warp_params()).size
+    w = np.array([((k * 7) % 11 - 5) / 10 for k in range(1, n_w + 1)])
+    k = lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL",
+                      {"theta": np.array([0.3, 0.4]), "warp_params": w})
+    np.testing.assert_array_equal(np.ravel(k.theta()), [0.3, 0.4])
+    np.testing.assert_array_equal(np.ravel(k.warp_params()), w)
+    k.fit(y, X, "constant", False, "none", "LL", {"theta": np.array([0.5, 0.6]), "warp_params": -w})
+    np.testing.assert_array_equal(np.ravel(k.theta()), [0.5, 0.6])
+    np.testing.assert_array_equal(np.ravel(k.warp_params()), -w)

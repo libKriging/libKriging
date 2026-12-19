@@ -88,7 +88,10 @@ mk = MLPKriging(y, X, [16, 8], 2;    # hidden_dims, d_out
                 optim="BFGS4",       # default since 2.0: 4 parallel joint L-BFGS-B starts
                                      # (MLP weights + θ); "BFGS" = one joint start
                                      # (1.2.2 default: "BFGS+Adam")
-                objective="LL")
+                objective="LL")      # theta=..., warp_params=...: kernel ranges (d_out
+                                     # values) and network weights, used as is with
+                                     # optim="none"; parameters=Dict(...) for tuning options
+warp_params(mk)                      # flat network weights
 ```
 Prefer `activation="tanh"` over the default `"selu"` if a single-start fit
 looks unstable: SELU has a non-smooth kink at `z=0` that can make the

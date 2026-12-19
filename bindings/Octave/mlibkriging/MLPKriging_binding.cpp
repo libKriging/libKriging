@@ -4,6 +4,7 @@
 #include "libKriging/Trend.hpp"
 
 #include <map>
+#include <memory>
 #include <string>
 #include "common_binding.hpp"
 #include "tools/MxMapper.hpp"
@@ -40,6 +41,46 @@ static std::map<std::string, std::string> structToStringMap(const mxArray* s) {
     }
   }
   return result;
+}
+
+// Split a MATLAB parameters struct into typed MLPKriging parameters (theta, warp_params as numeric
+// vectors) and string tuning options (max_iter_adam, lr, ...).
+static void splitParameters(const mxArray* s,
+                            MLPKriging::Parameters& mparams,
+                            std::map<std::string, std::string>& tuning) {
+  if (s == nullptr || mxIsEmpty(s))
+    return;
+  if (!mxIsStruct(s)) {
+    throw MxException(LOCATION(), "mLibKriging:badType", "parameters must be a struct");
+  }
+  int nfields = mxGetNumberOfFields(s);
+  for (int i = 0; i < nfields; ++i) {
+    const char* fname = mxGetFieldNameByNumber(s, i);
+    mxArray* val = mxGetFieldByNumber(s, 0, i);
+    if (val == nullptr)
+      continue;
+    const std::string key{fname};
+    if (key == "theta" || key == "warp_params") {
+      if (!mxIsDouble(val) || mxIsComplex(val))
+        throw MxException(LOCATION(), "mLibKriging:badType", "parameter '", fname, "' must be a real double vector");
+      if (mxIsEmpty(val))
+        continue;
+      const double* p = mxGetPr(val);
+      arma::vec v(p, mxGetNumberOfElements(val));
+      if (key == "theta")
+        mparams.theta = v;
+      else
+        mparams.warp_params = v;
+      continue;
+    }
+    std::map<std::string, std::string> one;
+    mxArray* sub = mxCreateStructMatrix(1, 1, 0, nullptr);
+    mxAddField(sub, fname);
+    mxSetField(sub, 0, fname, mxDuplicateArray(val));
+    one = structToStringMap(sub);
+    mxDestroyArray(sub);
+    tuning.insert(one.begin(), one.end());
+  }
 }
 
 // Convert an arma::rowvec of doubles (as given by the user) to std::vector<arma::uword>
@@ -80,23 +121,14 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   auto normalize = input.getOptional<bool>(7, "normalize").value_or(false);
   auto optim = input.getOptional<std::string>(8, "optim").value_or("BFGS4");
   auto objective = input.getOptional<std::string>(9, "objective").value_or("LL");
-  std::map<std::string, std::string> params;
-  if (nrhs > 10 && !mxIsEmpty(prhs[10]))
-    params = structToStringMap(prhs[10]);
+  MLPKriging::Parameters mparams;
+  std::map<std::string, std::string> tuning;
+  if (nrhs > 10)
+    splitParameters(prhs[10], mparams, tuning);
   auto method = input.getOptional<std::string>(11, "method").value_or("exact");
-  auto mk = buildObject<MLPKriging>(y_vec,
-                                    X_mat,
-                                    hidden_dims,
-                                    d_out,
-                                    activation,
-                                    kernel,
-                                    Trend::fromString(regmodel),
-                                    normalize,
-                                    optim,
-                                    objective,
-                                    params,
-                                    method);
-  output.set(0, mk, "new object reference");
+  auto mk = std::make_unique<MLPKriging>(hidden_dims, d_out, activation, kernel);
+  mk->fit(y_vec, X_mat, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
+  output.set(0, ObjectCollector::registerObject(mk.release()), "new object reference");
 }
 
 void destroy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -119,9 +151,10 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   auto normalize = input.getOptional<bool>(4, "normalize").value_or(false);
   auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS4");
   auto objective = input.getOptional<std::string>(6, "objective").value_or("LL");
-  std::map<std::string, std::string> params;
-  if (nrhs > 7 && !mxIsEmpty(prhs[7]))
-    params = structToStringMap(prhs[7]);
+  MLPKriging::Parameters mparams;
+  std::map<std::string, std::string> tuning;
+  if (nrhs > 7)
+    splitParameters(prhs[7], mparams, tuning);
   auto method = input.getOptional<std::string>(8, "method").value_or("exact");
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
   mk->fit(input.get<arma::vec>(1, "y vector"),
@@ -130,7 +163,8 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
           normalize,
           optim,
           objective,
-          params,
+          mparams,
+          tuning,
           method);
 }
 
@@ -384,6 +418,16 @@ void beta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
   output.set(0, mk->beta(), "beta");
+}
+
+void warp_params(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
+  output.set(0, mk->warp_params(), "warp_params vector");
 }
 
 void theta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {

@@ -102,7 +102,9 @@ model = lk.MLPKriging(
                            # (MLP weights + θ); "BFGS10" for 10 starts, "BFGS" one
                            # joint start; 1.2.2 default: "BFGS+Adam"
     objective="LL",
-    parameters={},
+    parameters={},         # {"theta": ..., "warp_params": ...} (numeric arrays) set the
+                           # kernel ranges (d_out values) and the network weights, used as
+                           # is with optim="none"; other keys are tuning options
 )
 ```
 Prefer `activation="tanh"` over the default `"selu"` when fitting with a

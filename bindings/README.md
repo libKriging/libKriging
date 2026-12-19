@@ -17,7 +17,7 @@ is missing).
 The names say nothing of the results: each binding, and C++ (a program built against the
 installed library with `find_package(libKriging)`), also computes the same values on a fixed
 problem, `tools/checks/binding_api/values_*` (noise-free, nugget and heterogeneous models
-with fixed hyperparameters, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`, the default of `simulate`,
+with fixed hyperparameters, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging` (fitted, and with explicit `theta` and network weights), the default of `simulate`,
 `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
 language: `None`, `NULL`, `[]`, `nothing`), and `compare_values.py` fails on any difference
 with C++ beyond the rounding (rtol 1e-6). A scenario added to one `values_*` script is added to
@@ -262,6 +262,12 @@ response Vecchia loses accuracy when the noise is large relative to the signal (
 | `regmodel` | `mlpKriging_regmodel(obj)` | `obj$regmodel()` | `obj.regmodel()` | `regmodel(obj)` | `regmodel(obj)` |
 | `F`, `T`, `M`, `z` | `mlpKriging_F(obj)`, … | `obj$F()`, … | `obj.F()`, … | `F(obj)`, `T(obj)`, `M(obj)`, `z(obj)` | `F(obj)`, `T(obj)`, `M(obj)`, `z(obj)` |
 | `beta`, `theta`, `sigma2` | `mlpKriging_beta(obj)`, … | `obj$beta()`, … | `obj.beta()`, … | `beta(obj)`, `theta(obj)`, `sigma2(obj)` | `beta(obj)`, `theta(obj)`, `sigma2(obj)` |
+| `warp_params` (flat network weights) | `mlpKriging_warpParams(obj)` | `warp_params(obj)` | `obj.warp_params()` | `warp_params(obj)` | `warp_params(obj)` |
+
+Explicit kernel ranges and network weights (used as is with `optim = "none"`, as starting values
+otherwise), in the constructor and in `fit`: entries `theta` / `warp_params` (numeric vectors) of
+`parameters` in Python (dict), R (list) and Octave/MATLAB (struct), the other entries being tuning
+options; keywords `theta=` / `warp_params=` in Julia.
 
 ---
 

@@ -11,12 +11,23 @@
 
 namespace lk = libKriging;
 
-static std::map<std::string, std::string> dict_to_string_map(const py::dict& dict) {
-  std::map<std::string, std::string> result;
+// Split a `parameters` dict into the typed seeds (numeric `theta` /
+// `warp_params`) and the string optimiser knobs, as WarpKriging does.
+static std::pair<lk::MLPKriging::Parameters, std::map<std::string, std::string>> split_mlp_parameters(
+    const py::dict& dict) {
+  lk::MLPKriging::Parameters mp;
+  std::map<std::string, std::string> tuning;
   for (auto item : dict) {
-    result[py::str(item.first)] = py::str(item.second);
+    const std::string key = py::str(item.first);
+    if (key == "theta" || key == "warp_params") {
+      auto arr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(item.second);
+      arma::vec v(carma::arr_to_col_view<double>(arr));  // owned copy
+      (key == "theta" ? mp.theta : mp.warp_params) = v;
+    } else {
+      tuning[key] = py::str(item.second);
+    }
   }
-  return result;
+  return {mp, tuning};
 }
 
 static std::vector<arma::uword> to_arma_uwords(const std::vector<std::size_t>& v) {
@@ -61,18 +72,12 @@ PyMLPKriging::PyMLPKriging(const py::array_t<double>& y,
                            const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
-  m_internal = std::make_unique<lk::MLPKriging>(mat_y,
-                                                mat_X,
-                                                to_arma_uwords(hidden_dims),
-                                                static_cast<arma::uword>(d_out),
-                                                activation,
-                                                kernel,
-                                                Trend::fromString(regmodel),
-                                                normalize,
-                                                optim,
-                                                objective,
-                                                dict_to_string_map(parameters),
-                                                method);
+  m_internal = std::make_unique<lk::MLPKriging>(
+      to_arma_uwords(hidden_dims), static_cast<arma::uword>(d_out), activation, kernel);
+  auto [mparams, tuning] = split_mlp_parameters(parameters);
+  without_gil(m_call, [&] {
+    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
+  });
 }
 
 PyMLPKriging::~PyMLPKriging() {}
@@ -87,9 +92,9 @@ void PyMLPKriging::fit(const py::array_t<double>& y,
                        const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
-  const auto string_parameters = dict_to_string_map(parameters);
+  auto [mparams, tuning] = split_mlp_parameters(parameters);
   without_gil(m_call, [&] {
-    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, string_parameters, method);
+    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
   });
 }
 
@@ -219,6 +224,10 @@ py::array_t<double> PyMLPKriging::beta() {
 
 py::array_t<double> PyMLPKriging::theta() {
   return vec_to_arr(m_internal->theta());
+}
+
+py::array_t<double> PyMLPKriging::warp_params() {
+  return vec_to_arr(m_internal->warp_params());
 }
 
 double PyMLPKriging::sigma2() {

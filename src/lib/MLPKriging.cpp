@@ -81,10 +81,22 @@ void MLPKriging::fit(const arma::vec& y,
                      const std::string& objective,
                      const Parameters& parameters,
                      const std::string& method) {
+  fit(y, X, regmodel, normalize, optim, objective, parameters, {}, method);
+}
+
+void MLPKriging::fit(const arma::vec& y,
+                     const arma::mat& X,
+                     const Trend::RegressionModel& regmodel,
+                     bool normalize,
+                     const std::string& optim,
+                     const std::string& objective,
+                     const Parameters& parameters,
+                     const std::map<std::string, std::string>& tuning,
+                     const std::string& method) {
   WarpKrigingParameters wp;
   wp.theta = parameters.theta;
   wp.warp_params = parameters.warp_params;
-  m_impl.fit(y, X, regmodel, normalize, optim, objective, wp, {}, method);
+  m_impl.fit(y, X, regmodel, normalize, optim, objective, wp, tuning, method);
 }
 
 // -------------------------------------------------------------------------

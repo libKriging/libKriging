@@ -14,6 +14,16 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Added
+
+- MLPKriging: explicit `theta` and network weights `warp_params` in every binding, as for
+  WarpKriging: entries `theta` / `warp_params` (numeric vectors) of `parameters` in Python, R and
+  Octave/MATLAB (the other entries stay tuning options: `max_iter_adam`, `lr`, ...), keywords
+  `theta=` / `warp_params=` in Julia, for the constructor and `fit`. With `optim = "none"` they are
+  used as is. New accessor `warp_params()` (C++ and every binding) for the flat weights (their
+  count follows from `hidden_dims`, `d_out` and `d`), and C++ `fit(..., Parameters, tuning,
+  method)` taking both. They were refused (Python, Octave) or turned into strings (R, Julia).
+
 ### Fixed
 
 - WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
@@ -66,8 +76,10 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 - `binding-api.yml` compares what the bindings compute, not only their method names: each
   binding and a C++ program built against the installed library compute the same values on a
   fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
-  models, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`, the default of
-  `simulate`, `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the language), and
+  models, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`
+  (fitted, and with explicit `theta` and network weights), the default of `simulate`,
+  `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
+  language), and
   `compare_values.py` fails on any difference with C++. It would have caught the `simulate`
   default of a nugget model (C++ against the bindings), the R `logLikelihoodFun` of a noise
   model and the Octave `[]` arguments fixed in #549 and here. The R listing keeps only the

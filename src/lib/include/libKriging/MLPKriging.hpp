@@ -91,6 +91,20 @@ class MLPKriging {
                              const Parameters& parameters,
                              const std::string& method = "exact");
 
+  /// Typed seeds (theta, warp_params) together with the string optimiser
+  /// knobs ("adam_lr", "max_iter_adam", "max_iter_bfgs",
+  /// "calibration_folds"), as WarpKriging::fit: what the bindings call when
+  /// their `parameters` mix both.
+  LIBKRIGING_EXPORT void fit(const arma::vec& y,
+                             const arma::mat& X,
+                             const Trend::RegressionModel& regmodel,
+                             bool normalize,
+                             const std::string& optim,
+                             const std::string& objective,
+                             const Parameters& parameters,
+                             const std::map<std::string, std::string>& tuning,
+                             const std::string& method = "exact");
+
   // -----------------------------------------------------------------------
   //  Prediction / simulation / update
   // -----------------------------------------------------------------------
@@ -152,6 +166,8 @@ class MLPKriging {
   double chol_jitter() const { return m_impl.chol_jitter(); }
   double model_chol_jitter() const { return m_impl.model_chol_jitter(); }
   arma::vec theta() const { return m_impl.theta(); }
+  /// Packed network weights and biases (the `warp_params` of a fit's Parameters).
+  arma::vec warp_params() const { return m_impl.warp_params(); }
   double sigma2() const { return m_impl.sigma2(); }
   /// Calibration factor of the predictive variance (see WarpKriging::var_scale).
   double var_scale() const { return m_impl.var_scale(); }

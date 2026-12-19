@@ -11,6 +11,8 @@
 #include <libKriging/WarpKriging.hpp>
 #include <libKriging/utils/ExplicitCopySpecifier.hpp>
 
+#include <memory>
+
 #include <cctype>
 #include <cstring>
 #include <limits>
@@ -1502,6 +1504,28 @@ void* lk_mlp_kriging_new(const int* hidden_dims, int n_hidden, int d_out, const 
   CATCH_RETURN_NULL
 }
 
+// Split the Julia key/value string pairs into MLPKriging's typed seeds
+// (numeric `theta` / `warp_params`, passed as number-list strings) and the
+// string optimiser knobs.
+static std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> to_mlp_params(const char** keys,
+                                                                                           const char** vals,
+                                                                                           int n) {
+  MLPKriging::Parameters mp;
+  std::map<std::string, std::string> tuning;
+  if (keys && vals) {
+    for (int i = 0; i < n; ++i) {
+      const std::string key = keys[i];
+      if (key == "theta")
+        mp.theta = parse_double_list(vals[i]);
+      else if (key == "warp_params")
+        mp.warp_params = parse_double_list(vals[i]);
+      else
+        tuning[key] = vals[i];
+    }
+  }
+  return {mp, tuning};
+}
+
 void* lk_mlp_kriging_new_fit(const double* y,
                              int n,
                              const double* X,
@@ -1522,17 +1546,18 @@ void* lk_mlp_kriging_new_fit(const double* y,
   try {
     arma::vec y_vec(const_cast<double*>(y), n, false, true);
     arma::mat X_mat(const_cast<double*>(X), nX, d, false, true);
-    return new MLPKriging(y_vec,
-                          X_mat,
-                          to_uword_vec(hidden_dims, n_hidden),
-                          static_cast<arma::uword>(d_out),
-                          activation,
-                          kernel,
-                          Trend::fromString(regmodel ? regmodel : "constant"),
-                          normalize != 0,
-                          optim,
-                          objective,
-                          to_param_map(param_keys, param_vals, n_params));
+    auto [mparams, tuning] = to_mlp_params(param_keys, param_vals, n_params);
+    auto mk = std::make_unique<MLPKriging>(
+        to_uword_vec(hidden_dims, n_hidden), static_cast<arma::uword>(d_out), activation, kernel);
+    mk->fit(y_vec,
+            X_mat,
+            Trend::fromString(regmodel ? regmodel : "constant"),
+            normalize != 0,
+            optim,
+            objective,
+            mparams,
+            tuning);
+    return mk.release();
   }
   CATCH_RETURN_NULL
 }
@@ -1569,13 +1594,15 @@ int lk_mlp_kriging_fit(void* ptr,
   try {
     arma::vec y_vec(const_cast<double*>(y), n, false, true);
     arma::mat X_mat(const_cast<double*>(X), nX, d, false, true);
+    auto [mparams, tuning] = to_mlp_params(param_keys, param_vals, n_params);
     static_cast<MLPKriging*>(ptr)->fit(y_vec,
                                        X_mat,
                                        Trend::fromString(regmodel ? regmodel : "constant"),
                                        normalize != 0,
                                        optim,
                                        objective,
-                                       to_param_map(param_keys, param_vals, n_params));
+                                       mparams,
+                                       tuning);
     return 0;
   }
   CATCH_RETURN
@@ -1898,6 +1925,18 @@ int lk_mlp_kriging_get_z(void* ptr, double* out, int* n) {
 int lk_mlp_kriging_get_beta(void* ptr, double* out, int* n) {
   try {
     const arma::vec& v = static_cast<MLPKriging*>(ptr)->beta();
+    if (n)
+      *n = static_cast<int>(v.n_elem);
+    if (out)
+      std::memcpy(out, v.memptr(), v.n_elem * sizeof(double));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_mlp_kriging_get_warp_params(void* ptr, double* out, int* n) {
+  try {
+    arma::vec v = static_cast<MLPKriging*>(ptr)->warp_params();
     if (n)
       *n = static_cast<int>(v.n_elem);
     if (out)

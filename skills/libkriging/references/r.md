@@ -89,7 +89,11 @@ mk <- MLPKriging(y, X, hidden_dims = c(16, 8),
                                        # (MLP weights + theta); "BFGS" = one joint start
                                        # (1.2.2 default: "BFGS+Adam")
                  objective = "LL",
-                 parameters = NULL)
+                 parameters = NULL)    # list(theta = ..., warp_params = ...) to set the
+                                       # kernel ranges (d_out values) and the network weights
+                                       # (used as is with optim = "none"); other entries are
+                                       # tuning options (max_iter_adam, ...)
+warp_params(mk)                        # flat network weights
 ```
 Prefer `activation = "tanh"` over the default `"selu"` if the user reports
 an unstable/stuck fit with a single-start optimizer: SELU's kink at `z = 0`

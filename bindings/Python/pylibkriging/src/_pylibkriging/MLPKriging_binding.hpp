@@ -86,6 +86,7 @@ class PyMLPKriging {
   py::array_t<double> z();
   py::array_t<double> beta();
   py::array_t<double> theta();
+  py::array_t<double> warp_params();
   double sigma2();
   bool is_fitted();
   int feature_dim();

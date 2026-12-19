@@ -171,3 +171,17 @@ test_that("MLPKriging predict with cov returns finite covariance", {
   expect_true(all(is.finite(p$cov)))
   expect_true(max(abs(p$cov - t(p$cov))) < 1e-10)
 })
+
+test_that("MLPKriging uses explicit theta and warp_params", {
+  X <- cbind(seq(0.01, 0.99, length.out = 8), seq(0.9, 0.1, length.out = 8))
+  y <- sin(3 * X[, 1]) + X[, 2]^2
+  k0 <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL")
+  w <- ((seq_along(warp_params(k0)) * 7) %% 11 - 5) / 10
+  k <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL",
+                  parameters = list(theta = c(0.3, 0.4), warp_params = w))
+  expect_equal(as.numeric(theta(k)), c(0.3, 0.4), tolerance = 0)
+  expect_equal(as.numeric(warp_params(k)), w, tolerance = 0)
+  fit(k, y, X, "constant", FALSE, "none", "LL", parameters = list(theta = c(0.5, 0.6), warp_params = -w))
+  expect_equal(as.numeric(theta(k)), c(0.5, 0.6), tolerance = 0)
+  expect_equal(as.numeric(warp_params(k)), -w, tolerance = 0)
+})

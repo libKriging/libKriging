@@ -159,7 +159,26 @@ catch err
     n_failed = n_failed + 1;
 end
 
+% Test 7: explicit theta and network weights (optim "none" keeps them as is)
+try
+    X = [linspace(0.01, 0.99, 8)', linspace(0.9, 0.1, 8)'];
+    y = sin(3 * X(:, 1)) + X(:, 2) .^ 2;
+    k0 = MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", false, "none", "LL");
+    w = (mod((1:numel(k0.warp_params()))' * 7, 11) - 5) / 10;
+    k = MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", false, "none", "LL", ...
+                   struct("theta", [0.3; 0.4], "warp_params", w));
+    assert(max(abs(k.theta() - [0.3; 0.4])) < 1e-15);
+    assert(max(abs(k.warp_params() - w)) < 1e-15);
+    k.fit(y, X, "constant", false, "none", "LL", struct("theta", [0.5; 0.6], "warp_params", -w));
+    assert(max(abs(k.theta() - [0.5; 0.6])) < 1e-15);
+    assert(max(abs(k.warp_params() + w)) < 1e-15);
+    fprintf("  Test 7 MLP explicit theta / warp_params OK\n");
+catch err
+    fprintf("  Test 7 FAILED: %s\n", err.message);
+    n_failed = n_failed + 1;
+end
+
 if n_failed > 0
     error("MLPKriging tests: %d failed", n_failed);
 end
-fprintf("MLPKriging tests: all 6 passed\n");
+fprintf("MLPKriging tests: all 7 passed\n");

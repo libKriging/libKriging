@@ -1231,13 +1231,16 @@ function MLPKriging(y::Vector{Float64}, X::Matrix{Float64},
                     normalize::Bool=false,
                     optim::String="BFGS4",
                     objective::String="LL",
-                    parameters::Union{Nothing,Dict{String,String}}=nothing,
+                    parameters::Union{Nothing,AbstractDict}=nothing,
+                    theta::Union{Nothing,AbstractVector}=nothing,
+                    warp_params::Union{Nothing,AbstractVector}=nothing,
                     method::String="exact")
     _check_exact_method(method, "MLPKriging")
     n, d = size(X)
     @assert length(y) == n
     c_dims = Cint.(hidden_dims)
-    n_params = parameters === nothing ? 0 : length(parameters)
+    parameters = _wk_param_dict(parameters, theta, warp_params)
+    n_params = length(parameters)
     if n_params > 0
         keys_arr = collect(keys(parameters))
         vals_arr = [parameters[k] for k in keys_arr]
@@ -1279,12 +1282,15 @@ function fit!(mk::MLPKriging, y::Vector{Float64}, X::Matrix{Float64};
               normalize::Bool=false,
               optim::String="BFGS4",
               objective::String="LL",
-              parameters::Union{Nothing,Dict{String,String}}=nothing,
+              parameters::Union{Nothing,AbstractDict}=nothing,
+              theta::Union{Nothing,AbstractVector}=nothing,
+              warp_params::Union{Nothing,AbstractVector}=nothing,
               method::String="exact")
     _check_exact_method(method, "MLPKriging")
     n, d = size(X)
     @assert length(y) == n
-    n_params = parameters === nothing ? 0 : length(parameters)
+    parameters = _wk_param_dict(parameters, theta, warp_params)
+    n_params = length(parameters)
     if n_params > 0
         keys_arr = collect(keys(parameters))
         vals_arr = [parameters[k] for k in keys_arr]
@@ -1444,6 +1450,7 @@ M(mk::MLPKriging) = _get_mat(:lk_mlp_kriging_get_M, mk.ptr)
 z(mk::MLPKriging) = _get_vec(:lk_mlp_kriging_get_z, mk.ptr)
 beta(mk::MLPKriging) = _get_vec(:lk_mlp_kriging_get_beta, mk.ptr)
 theta(mk::MLPKriging) = _get_vec(:lk_mlp_kriging_get_theta, mk.ptr)
+warp_params(mk::MLPKriging) = _get_vec(:lk_mlp_kriging_get_warp_params, mk.ptr)
 sigma2(mk::MLPKriging) = ccall(dlsym(_lk(), :lk_mlp_kriging_get_sigma2), Float64, (Ptr{Nothing},), mk.ptr)
 
 function hidden_dims(mk::MLPKriging)

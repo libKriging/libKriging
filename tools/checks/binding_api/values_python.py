@@ -105,6 +105,20 @@ put("mk.predict.stdev", p[1])
 put("mk.simulate", mk.simulate(2, 123, Xn))
 put("mk.simulate.noise", mk.simulate(2, 123, Xn, with_noise=with_noise))
 
+# MLPKriging with explicit theta and network weights (17 weights for d=2, hidden [3], d_out 2)
+w = np.array([((k * 7) % 11 - 5) / 10 for k in range(1, 18)])
+mke = lk.MLPKriging(y, X, [3], 2, "tanh", "gauss", "constant", False, "none", "LL",
+                    {"theta": np.array([0.3, 0.4]), "warp_params": w})
+put("mke.theta", mke.theta())
+put("mke.warp_params", mke.warp_params())
+p = mke.predict(Xn, True, False, False)
+put("mke.predict.mean", p[0])
+put("mke.predict.stdev", p[1])
+put("mke.simulate", mke.simulate(2, 123, Xn))
+mke.fit(y, X, "constant", False, "none", "LL", {"theta": np.array([0.5, 0.6]), "warp_params": -w})
+put("mke.fit.theta", mke.theta())
+put("mke.fit.predict.mean", mke.predict(Xn, False, False, False)[0])
+
 # the "nothing" value of the language for an optional argument: as if omitted
 put("k0.empty_noise.predict.mean", kriging(parameters=fixed, noise=None).predict(Xn, False, False, False)[0])
 
