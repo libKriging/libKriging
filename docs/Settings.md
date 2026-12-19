@@ -8,7 +8,8 @@ changed by their setters only: the library reads no environment variable since
 ## Rule
 
 - **Every user setting has a setter and a getter**, with the same name and the
-  same meaning in C++ and in every binding (table below). The binding API check
+  same meaning in C++ and in every binding (table below), except
+  `LinearAlgebra::set_chol_warning` (setter only). The binding API check
   (`.github/workflows/binding-api.yml`) fails when one of them is missing from a
   binding, and its smoke test sets and reads each one back
   (`tools/checks/binding_api/smoke_setters.tsv`).
@@ -31,14 +32,18 @@ changed by their setters only: the library reads no environment variable since
 
 | C++ | Python | R | Julia | Octave / MATLAB |
 |---|---|---|---|---|
-| `Optim::set_x(v)` / `Optim::get_x()` | `pylibkriging.Optim.set_x(v)` | `optim_set_x(v)` | `jlibkriging.Optim.set_x(v)` | `Optim.set_x(v)` |
-| `Parallel::set_x(v)` | `pylibkriging.Parallel.set_x(v)` | `parallel_set_x(v)` | `jlibkriging.Parallel.set_x(v)` | `Parallel.set_x(v)` |
-| `LinearAlgebra::set_x(v)` | `pylibkriging.LinearAlgebra.set_x(v)` | `linalg_set_x(v)` | `jlibkriging.set_x(v)` (exported) | `LinearAlgebra.set_x(v)` |
+| `Optim::set_x(v)` / `Optim::get_x()` | `pylibkriging.Optim.set_x(v)` | `optim_set_x(v)` | `JLibKriging.Optim.set_x(v)` | `Optim.set_x(v)` |
+| `Parallel::set_x(v)` | `pylibkriging.Parallel.set_x(v)` | `parallel_set_x(v)` | `JLibKriging.Parallel.set_x(v)` | `Parallel.set_x(v)` |
+| `LinearAlgebra::set_x(v)` | `pylibkriging.LinearAlgebra.set_x(v)` | `linalg_set_x(v)` | `JLibKriging.set_x(v)` (exported) | `LinearAlgebra.set_x(v)` |
+
+Julia: the module is `JLibKriging` when installed from
+[JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl), `jlibkriging` in a
+build from this repository (`bindings/Julia/jlibkriging`); same API.
 
 Moved in 2.0: the thread settings of `Optim` (`set_num_threads_percent`,
 `get_num_threads_percent`, `get_num_threads`, `set_thread_pool_size`,
 `get_thread_pool_size`, `set_thread_start_delay_ms`,
-`get_thread_start_delay_ms`; C++ also `set_blas_threads_min_n` /
+`get_thread_start_delay_ms`, `set_blas_threads_min_n`,
 `get_blas_threads_min_n`) are in `Parallel` only, with the same names (R:
 `optim_<name>` becomes `parallel_<name>`).
 
@@ -60,12 +65,20 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` | 1000 | result | when a BFGS run of a `Kriging` fit (exact) ends with ranges at their upper bound, their bound is multiplied by 10 and BFGS continues, up to this factor times the range of each input; a value <= the theta upper factor: off, the fits of 2.0.0-rc2; finite, >= 0 (#519). New in 2.0 | `LK_THETA_UPPER_LIMIT_FACTOR` |
 | `Optim::use_reparametrize` / `is_reparametrized` | true | result | optimize log(theta) instead of theta | `LK_REPARAMETRIZE` |
 | `LinearAlgebra::set_chol_jitter` / `get_chol_jitter` | -1 (per kernel) | result | jitter on the correlation diagonal of noise-free fits: < 0 per kernel (gauss 1e-9, matern5_2 1e-10, others 0), 0 off, > 0 this value (`docs/dev/CholJitter.md`) | `LK_CHOL_JITTER` |
+| `LinearAlgebra::set_num_nugget` / `get_num_nugget` | 1e-10 | result | nugget added to the diagonal when a Cholesky factorization fails (or fails the rcond test below), increased tenfold at each retry | — |
+| `LinearAlgebra::check_chol_rcond` / `chol_rcond_checked` | true | result | also retry with the numerical nugget when the reciprocal condition number of the factor is too small (not on a matrix already conditioned by a jitter, nugget or noise; #465, #496) | — |
+| `LinearAlgebra::set_chol_warning` (no getter) | false | output | warn when the fallback adds the numerical nugget | — |
 | `Optim::set_log_level` / `get_log_level` | 0 | output | 0 none, 1 error, 2 warning, 3 info, 4 debug, 5 trace | `LK_LOG_LEVEL` |
 | `Parallel::set_num_threads_percent` / `get_num_threads_percent` | 0 (100 %) | performance | thread budget: share of the physical cores, x <= 1 a ratio, x > 1 a percentage; `get_num_threads()` gives the resulting count (`docs/dev/parallel.md`) | `LK_NUM_THREADS_PERCENT` |
 | `Parallel::set_thread_pool_size` / `get_thread_pool_size` | 0 (the budget) | performance | number of multistart workers (>= 0) | `LK_THREAD_POOL_SIZE` |
 | `Parallel::set_thread_start_delay_ms` / `get_thread_start_delay_ms` | 0 (10 before 2.0) | performance | delay of the first start of worker k by k times this, in ms (WarpKriging, MLPKriging multistart; >= 0); the fits do not depend on it (`docs/dev/parallel.md`) | `LK_THREAD_START_DELAY_MS` |
 | `Parallel::set_blas_threads_min_n` / `get_blas_threads_min_n` | -1 (automatic) | performance | OpenBLAS on 1 thread below this number of observations; 0 off (>= -1) | `LK_BLAS_THREADS_MIN_N` |
 | `Parallel::set_omp_min_rows` / `get_omp_min_rows` | build value (200 on Linux / MSVC, 800 elsewhere) | performance | rows from which the covariance and gradient loops run on the OpenMP threads | `LK_OMP_MIN_ROWS` |
+
+C++ only, for the developers' studies (`bench/thread-budget/rcond_study.cpp`):
+`LinearAlgebra::set_chol_residual_tol` / `get_chol_residual_tol` (1e-5), the
+largest interpolation residual max |y - F b - R alpha| / sd(y) of a noise-free
+model factorized exactly before it is factorized again with the rcond test (#496).
 
 Also removed during the 2.0 cycle, ignored:
 - `LK_LONG_RANGE_RESTART`, `LK_MAX_LONG_RANGE_RESTART`, with the long-range
@@ -99,9 +112,9 @@ linalg_set_chol_jitter(0)
 ```
 
 ```julia
-using jlibkriging
-jlibkriging.Optim.set_max_restart(0)
-jlibkriging.Parallel.set_num_threads_percent(0.5)
+using JLibKriging   # jlibkriging in a build from this repository
+JLibKriging.Optim.set_max_restart(0)
+JLibKriging.Parallel.set_num_threads_percent(0.5)
 set_chol_jitter(0.0)
 ```
 

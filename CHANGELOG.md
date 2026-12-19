@@ -82,6 +82,17 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
   Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
   now passes the flag to C++ (it relied on the former latent default). Documented in
   `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
+- Documentation (rc5 review, points 7 to 14): README, the Matlab job of `main.yml` runs (Linux, R2024b,
+  through `matlab-actions`) and a Matlab package is released for Linux since 2.0.0-rc1, where the README
+  said the job was disabled; the Python notebooks of `bindings/Python` re-executed with 2.0 (they showed
+  1.2.2 outputs); `docs/Settings.md` lists `set_num_nugget`, `check_chol_rcond`, `set_chol_warning`
+  (all bindings) and `set_chol_residual_tol` (C++); `bindings/README.md`, R `linalg_<name>` (exported)
+  instead of `rlibkriging:::`; `commands/simulate.md`, a plain double holding an integer is accepted as
+  `nsim` / `seed` in Octave / MATLAB, and a nugget model simulates the noisy response by default;
+  `commands/fit.md`, `vecchia` / `nystrom` also take a nugget or noise model with `objective = "LL"`;
+  `docs/math/Warping-MLP.md`, the `"BFGS"` default restarts a run ended on a bound (`max_restart`);
+  Julia module named `JLibKriging` (installed package) or `jlibkriging` (build from this repository)
+  consistently in the user documentation; typo in `Kriging.hpp`.
 - C++ API: a program built against the installed library (`find_package(libKriging)`,
   target `libKriging::Kriging`) gets the Armadillo definitions of the library (`ARMA_32BIT_WORD`,
   the `lkalloc` allocator), exported with the target: without them `arma::mat` had another

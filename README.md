@@ -304,7 +304,7 @@ Using the previous linked examples (in Python, R, Octave, Matlab or Julia), you 
 
 ## Tested installation
 
-Continuous integration (`main.yml`, libKriging 1.2) builds and tests each binding on the following platforms:
+Continuous integration (`main.yml`, libKriging 2.0) builds and tests each binding on the following platforms:
 
 <!-- ✔ ⌛️ ✘ -->
 
@@ -313,15 +313,16 @@ Continuous integration (`main.yml`, libKriging 1.2) builds and tests each bindin
 | Python | <span style="color:green">✔</span> 3.10, 3.11, 3.13, 3.14 | <span style="color:green">✔</span> 3.12 | <span style="color:green">✔</span> 3.10, 3.14 |
 | R      | <span style="color:green">✔</span> latest release | <span style="color:green">✔</span> latest release | <span style="color:green">✔</span> latest release |
 | Octave | <span style="color:green">✔</span> distribution package (6.x) | <span style="color:green">✔</span> Homebrew (latest) | <span style="color:green">✔</span> 9.2 |
-| Matlab | <span style="color:orange"><b>?</b></span> CI job disabled | no pre-built package or CI | no pre-built package or CI |
+| Matlab | <span style="color:green">✔</span> R2024b | <span style="color:orange"><b>?</b></span> no CI | <span style="color:orange"><b>?</b></span> no CI |
 | Julia  | <span style="color:green">✔</span> 1.x (latest stable) | <span style="color:green">✔</span> 1.x (latest stable) | <span style="color:green">✔</span> 1.x (latest stable) |
 
-* <span style="color:orange"><b>?</b></span> : requires manual verification. The Matlab job needs a MathWorks license
-  token and has been disabled since v0.9.3; Matlab ≥ R2021 is supported by the code but not checked on each change.
+* <span style="color:orange"><b>?</b></span> : requires manual verification. The Matlab job runs on Linux only, through the
+  `matlab-actions` GitHub actions (licensed for public repositories, no token); Matlab ≥ R2021 on macOS / Windows
+  is supported by the code but not checked on each change.
 
 * Pre-built Python wheels: Linux x86-64, macOS and Windows (x86-64) for Python 3.10 to 3.14
   (releases up to v1.2.2: Python 3.9 to 3.12, plus 3.7 on Windows). Pre-built Octave packages: Linux x86-64, macOS ARM and Windows
-  (MinGW-64). See [the releases page](https://github.com/libKriging/libKriging/releases).
+  (MinGW-64); pre-built Matlab package: Linux x86-64 (built with R2024b), since 2.0.0-rc1. See [the releases page](https://github.com/libKriging/libKriging/releases).
 
 * Julia ≥ 1.10 is required.
 

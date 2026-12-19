@@ -99,7 +99,7 @@ jobs:
             os: ubuntu-22.04
             mode: Debug
             enable_python: on
-            enable_matlab: off  # disabled: requires MATHWORKS_API_TOKEN secret
+            enable_matlab: off  # Matlab is checked by main.yml (matlab-actions); not under valgrind
             enable_memcheck: on
             force_update: on
             # valgrind run: 1h28 (pull_request) to > 2h (push, cancelled at
