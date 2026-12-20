@@ -1,6 +1,6 @@
 ---
-title: "libKriging"
-subtitle: "Krigeage / processus gaussiens : fonctionnalités, mathématiques, comparaisons"
+title: "libKriging 2"
+subtitle: "Krigeage / processus gaussiens en Python : fonctionnalités, mathématiques, comparaisons"
 author: "libKriging"
 date: "`r format(Sys.Date(), '%Y-%m-%d')`"
 output:
@@ -9,563 +9,602 @@ output:
     smaller: true
     self_contained: true
 params:
-  run_lk: false   # TRUE : exécuter les exemples rlibkriging (rlibkriging >= 2.0 requis)
+  python: ""   # interpréteur Python avec pylibkriging >= 2.0, numpy, matplotlib, scikit-learn
 ---
 
 <style>
-pre { font-size: 15px; line-height: 1.25em; }
+pre { font-size: 14px; line-height: 1.22em; }
 table { font-size: 15px; }
 .small { font-size: 80%; }
 .tiny  { font-size: 65%; }
 .col2 { columns: 2; -webkit-columns: 2; }
+slides > slide { overflow: hidden; }
 </style>
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
-                      fig.align = "center", comment = "#>")
-# Les exemples rlibkriging ne sont exécutés que si demandé et si le paquet est présent
-run_lk <- isTRUE(params$run_lk) && requireNamespace("rlibkriging", quietly = TRUE)
-if (run_lk) library(rlibkriging)
+                      fig.align = "center", comment = "#>", fig.width = 10, fig.height = 3.6,
+                      results = "hide", collapse = TRUE)
+py <- if (nzchar(params$python)) params$python else Sys.getenv("RETICULATE_PYTHON")
+if (nzchar(py)) reticulate::use_python(py, required = TRUE)
 duq <- "../../bench/duqling"
 img <- "../math/images"
 ```
 
+```{python pysetup, include = FALSE}
+import time, warnings
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pylibkriging as lk
+warnings.filterwarnings("ignore")
+BLUE, RED, ORANGE, TEAL, GREY = "#2a6fdb", "#d1495b", "#edae49", "#00798c", "#555555"
+plt.rcParams.update({"figure.dpi": 110, "axes.spines.top": False, "axes.spines.right": False,
+                     "font.size": 11, "legend.frameon": False})
+def band(ax, x, m, s, col=BLUE, lab="IC 95 %"):
+    ax.fill_between(x.ravel(), m - 1.96 * s, m + 1.96 * s, color=col, alpha=0.18, lw=0, label=lab)
+f = lambda x: 1 - 0.5 * (np.sin(12 * x) / (1 + x) + 2 * np.cos(7 * x) * x**5 + 0.7)
+def branin(X):
+    x1, x2 = 15 * X[:, 0] - 5, 15 * X[:, 1]
+    return (x2 - 5.1 / (4 * np.pi**2) * x1**2 + 5 / np.pi * x1 - 6)**2 + 10 * (1 - 1 / (8 * np.pi)) * np.cos(x1) + 10
+```
+
 ## Plan
 
-1. libKriging en bref : architecture, classes, liaisons
-2. Fondements mathématiques (d'après `docs/math`)
-    - modèle, noyaux, vraisemblance concentrée, bruit
-    - critères LOO et LMP, prédiction, mise à jour par complément de Schur
-    - grands plans d'expérience, déformations d'entrée
-3. Exemples de code (R, Python)
-4. Comparaison avec les autres paquets
-5. Focus : banc d'essai de Rumsey, Gibson, Francom & Morris (arXiv:2512.09060)
+1. libKriging 2 en bref
+2. Fondements mathématiques (d'après `docs/math`), chacun illustré en Python
+    - modèle et noyaux, vraisemblance, critères LOO / LMP, bruit
+    - prédiction, simulation, mise à jour
+    - déformations d'entrée, grands plans d'expérience
+3. Intégration scikit-learn
+4. Comparaison avec les autres paquets Python
+5. Focus : banc d'essai de Rumsey, Gibson, Francom & Morris (arXiv:2512.09060), en R
 
 <div class="small">
-Version visée : libKriging 2.0 (branche `master`, après 2.0.0-rc5). Les exemples R sont
-affichés sans exécution par défaut (`params$run_lk = FALSE`) ; les figures de principe
-sont calculées en R de base.
+Tous les graphiques Python sont produits par le code affiché, exécuté avec
+`pylibkriging` `r reticulate::py_eval("lk.__version__")` au rendu du document.
 </div>
 
-# libKriging en bref
+# libKriging 2 en bref
 
 ## Positionnement
 
 - Bibliothèque **C++** de krigeage / régression par processus gaussien (GP) : ajustement,
   prédiction, simulation conditionnelle, mise à jour.
-- Cœur d'algèbre linéaire : **Armadillo** (BLAS/LAPACK) ; optimisation : **L-BFGS-B**
-  (`lbfgsb_cpp`) avec gradients analytiques ; parallélisme **OpenMP**.
-- **Liaisons** : Python (`pylibkriging`, PyPI), R (`rlibkriging`, CRAN), Octave, Matlab,
-  Julia — même cœur, mêmes résultats numériques.
-- Échange de modèles inter-langages : `save()` / `load()` au format JSON.
-- Python : estimateurs compatibles **scikit-learn** (`Pipeline`, `GridSearchCV`).
+- Algèbre linéaire **Armadillo** (BLAS/LAPACK), optimisation **L-BFGS-B** à gradients
+  analytiques, multi-départs parallèles **OpenMP**.
+- Un seul cœur, plusieurs langages : **Python** (`pylibkriging`), R, Octave, Matlab, Julia ;
+  modèles échangeables par `save()` / `load()` (JSON).
+- Python : estimateurs **scikit-learn** (`pylibkriging.sklearn`).
 - Licence Apache 2.0.
 
-Cible affichée : applications industrielles (plans d'expériences, métamodélisation,
-optimisation bayésienne).
+```{python, eval = FALSE}
+pip install pylibkriging              # ou la roue de la release GitHub
+pip install "pylibkriging[sklearn]"   # + interface scikit-learn
+```
 
-## Classes et fonctionnalités
+## Classes et opérations
 
 | Classe | Rôle | Options clés |
 |---|---|---|
-| `Kriging` | GP de base | `kernel`, `regmodel`, `objective` (`LL`/`LOO`/`LMP`), `noise` (aucun / `"nugget"` / vecteur), `method` (`exact`/`vecchia(m)`/`nystrom(k)`) |
+| `Kriging` | GP de base | `kernel`, `regmodel`, `objective` (`"LL"`/`"LOO"`/`"LMP"`), `noise` (`None` / `"nugget"` / variances), `method` (`"exact"`/`"vecchia(m)"`/`"nystrom(k)"`) |
 | `WarpKriging` | GP sur entrées déformées | une déformation par colonne : `affine`, `boxcox`, `kumaraswamy`, `neural_mono(H)`, `knots(K)`, `mlp(...)`, `categorical(L,q)`, `ordinal(L)` |
-| `MLPKriging` | noyau profond | réseau `mlp_joint` sur toutes les entrées + noyau GP |
+| `MLPKriging` | noyau profond | réseau conjoint sur toutes les entrées + noyau GP |
 | `NestedKriging` | très grands n | partition en p groupes + agrégation (`PoE`, `gPoE`, `BCM`, `rBCM`, `NK`) |
-| `subsetOfData()` | réduction de plan | k-means, points réels conservés |
+| `Kriging.subsetOfData` | réduction de plan | k-means, points réels conservés |
 
-Opérations communes : `fit`, `predict` (moyenne, écart-type, covariance, dérivées),
-`simulate`, `update`, `update_simulate`, `logLikelihood`, `leaveOneOut`, `logMargPost`,
-`save`/`load`.
+Opérations communes : `predict` (moyenne, écart-type, covariance, dérivées), `simulate`,
+`update`, `update_simulate`, `logLikelihood`, `leaveOneOut`, `logMargPost`, `save` / `load`.
 
-## Installation
+## Premier modèle
 
-```{bash, eval = FALSE}
-pip install pylibkriging            # Python
-pip install "pylibkriging[sklearn]" # + interface scikit-learn
+```{python first}
+import pylibkriging as lk
+X = np.array([0.0, 0.25, 0.33, 0.45, 0.5, 0.75, 1.0]).reshape(-1, 1)
+y = f(X).ravel()
+k = lk.Kriging(y, X, "matern5_2")           # défauts : regmodel="constant", optim="BFGS4", objective="LL"
+x = np.linspace(0, 1, 301).reshape(-1, 1)
+m, s, cov, dm, ds = k.predict(x, return_stdev=True)
+k.theta(), k.sigma2(), k.beta()             # hyperparamètres estimés
 ```
 
-```{r, eval = FALSE}
-install.packages("rlibkriging")     # R (CRAN)
+```{python first-plot, echo = FALSE, fig.height = 2.6}
+fig, ax = plt.subplots(figsize=(10, 2.5))
+ax.plot(x, f(x), "--", color=GREY, label="fonction vraie"); band(ax, x, m, s)
+ax.plot(x, m, color=BLUE, lw=2, label="moyenne"); ax.plot(X, y, "ko", label="observations")
+ax.set_title(f"θ = {k.theta()[0]:.3f}, σ² = {k.sigma2():.3f}, β = {k.beta()[0]:.3f}", fontsize=11)
+ax.legend(ncol=4, loc="lower left"); plt.show()
 ```
-
-- Binaires publiés pour {Linux, macOS, Windows} × {x86-64, ARM} (Octave, Matlab, Julia :
-  page *Releases* GitHub).
-- Compilation depuis les sources : CMake ≥ 3.13, sous-modules git
-  (`git clone --recurse-submodules`).
-- Passage de 1.x à 2.0 : défauts modifiés (`optim = "BFGS4"`), `method=` remplace les
-  objectifs `LLVecchia` / `LLNystrom` — voir `docs/Migration-2.0.md`.
 
 # Fondements mathématiques
 
 ## Modèle
 
 $$
-y(x) = f(x)^\top \beta + Z(x), \qquad Z \sim \mathcal{GP}\big(0,\ \sigma^2 \rho(x, x'; \theta)\big)
+y(x) = f(x)^\top \beta + Z(x), \qquad Z \sim \mathcal{GP}\big(0,\ \sigma^2 \rho(x, x'; \theta)\big),
+\qquad \rho(x - x'; \theta) = \prod_{k=1}^d \rho_1\!\left(\frac{x_k - x'_k}{\theta_k}\right)
 $$
 
-- **Tendance** $f(x)^\top\beta$ (`regmodel`) : `"none"`, `"constant"` (krigeage
-  ordinaire), `"linear"`, `"interactive"`, `"quadratic"`.
-- **Corrélation** $\rho$ séparable, une portée par dimension (ARD) :
-  $$\rho(x - x'; \theta) = \prod_{k=1}^d \rho_1\!\left(\frac{x_k - x'_k}{\theta_k}\right)$$
-- $\beta$ et $\sigma^2$ sont **profilés** analytiquement : seul $\theta$ (plus la part de
-  pépite) est optimisé numériquement.
+- **Tendance** $f(x)^\top\beta$ (`regmodel`) : `"none"`, `"constant"`, `"linear"`,
+  `"interactive"`, `"quadratic"`.
+- **Corrélation** séparable, une portée $\theta_k$ par dimension (ARD).
+- $\beta$ et $\sigma^2$ **profilés** analytiquement : seuls $\theta$ (et la part de pépite) sont optimisés.
 
-Référence : Rasmussen & Williams (2006) ; Roustant, Ginsbourger & Deville (2012).
+```{python trend, echo = FALSE, fig.height = 2.3}
+Xs = np.linspace(0, 1, 6).reshape(-1, 1); ys = 2 * Xs.ravel() + 0.3 * np.sin(8 * Xs.ravel())
+xx = np.linspace(-0.3, 1.3, 300).reshape(-1, 1)
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.2), sharey=True)
+for ax, reg in zip(axs, ["constant", "linear"]):
+    mk = lk.Kriging(ys, Xs, "matern5_2", regmodel=reg)
+    mm, ss, *_ = mk.predict(xx, return_stdev=True)
+    band(ax, xx, mm, ss); ax.plot(xx, mm, color=BLUE, lw=2); ax.plot(Xs, ys, "ko")
+    ax.axvspan(-0.3, 0, color=GREY, alpha=0.08); ax.axvspan(1, 1.3, color=GREY, alpha=0.08)
+    ax.set_title(f'regmodel="{reg}" : extrapolation vers la tendance', fontsize=11)
+plt.show()
+```
 
 ## Noyaux (`kernel`)
 
-<div class="col2">
+<div class="small">
 
-| `kernel` | $\rho_1(u)$ | Régularité |
+| `kernel` | $\rho_1(u)$ | Régularité des trajectoires |
 |---|---|---|
-| `gauss` | $e^{-u^2/2}$ | $C^\infty$ |
-| `matern5_2` | $(1+\sqrt5|u|+\tfrac53u^2)e^{-\sqrt5|u|}$ | 2 fois dérivable (m.q.) |
-| `matern3_2` | $(1+\sqrt3|u|)e^{-\sqrt3|u|}$ | 1 fois dérivable |
-| `exp` | $e^{-|u|}$ | continu, non dérivable |
-
-`matern5_2` : défaut recommandé. `gauss` : matrice $R$ vite mal conditionnée.
-
-```{r kernels, echo = FALSE, fig.width = 4.6, fig.height = 3.6}
-u <- seq(0, 3, length.out = 301)
-k <- cbind(gauss = exp(-u^2 / 2),
-           matern5_2 = (1 + sqrt(5) * u + 5 * u^2 / 3) * exp(-sqrt(5) * u),
-           matern3_2 = (1 + sqrt(3) * u) * exp(-sqrt(3) * u),
-           exp = exp(-u))
-cols <- c("#2a6fdb", "#d1495b", "#edae49", "#00798c")
-par(mar = c(4, 4, 1, 1))
-matplot(u, k, type = "l", lty = 1, lwd = 2, col = cols,
-        xlab = "u = |dx| / theta", ylab = "rho_1(u)", las = 1)
-legend("topright", colnames(k), col = cols, lwd = 2, bty = "n")
-```
+| `"gauss"` | $e^{-u^2/2}$ | $C^\infty$ (matrice $R$ vite mal conditionnée) |
+| `"matern5_2"` | $(1+\sqrt5|u|+\tfrac53u^2)e^{-\sqrt5|u|}$ | 2 fois dérivable — **défaut recommandé** |
+| `"matern3_2"` | $(1+\sqrt3|u|)e^{-\sqrt3|u|}$ | 1 fois dérivable |
+| `"exp"` | $e^{-|u|}$ | continue, non dérivable |
 
 </div>
 
-## Vraisemblance concentrée (`objective = "LL"`)
+```{python kernels, echo = FALSE, fig.height = 2.7}
+rho = {"gauss": lambda u: np.exp(-u**2 / 2),
+       "matern5_2": lambda u: (1 + np.sqrt(5) * u + 5 * u**2 / 3) * np.exp(-np.sqrt(5) * u),
+       "matern3_2": lambda u: (1 + np.sqrt(3) * u) * np.exp(-np.sqrt(3) * u),
+       "exp": lambda u: np.exp(-u)}
+cols = [BLUE, RED, ORANGE, TEAL]
+u = np.linspace(0, 3, 300); t = np.linspace(0, 1, 400); rng = np.random.default_rng(3)
+z = rng.standard_normal(len(t))
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.5))
+for (name, r), c in zip(rho.items(), cols):
+    axs[0].plot(u, r(u), color=c, lw=2, label=name)
+    C = r(np.abs(t[:, None] - t[None, :]) / 0.2) + 1e-8 * np.eye(len(t))
+    axs[1].plot(t, np.linalg.cholesky(C) @ z, color=c, lw=1.4)
+axs[0].set_xlabel("u = |dx| / θ"); axs[0].set_title("corrélation ρ₁(u)", fontsize=11); axs[0].legend()
+axs[1].set_title("une trajectoire a priori par noyau (θ = 0.2, même aléa)", fontsize=11)
+plt.show()
+```
 
-Pour $\theta$ donné, $R(\theta) = LL^\top$ (Cholesky), $F$ la matrice de tendance :
+## Vraisemblance concentrée (`objective="LL"`)
 
-$$
-\hat\beta(\theta) = (F^\top R^{-1} F)^{-1} F^\top R^{-1} y, \qquad
-\hat\sigma^2(\theta) = \tfrac1n (y - F\hat\beta)^\top R^{-1} (y - F\hat\beta)
-$$
+Pour $\theta$ donné, $R(\theta) = LL^\top$, $F$ matrice de tendance :
+$\hat\beta = (F^\top R^{-1} F)^{-1} F^\top R^{-1} y$,
+$\ \hat\sigma^2 = \tfrac1n (y - F\hat\beta)^\top R^{-1} (y - F\hat\beta)$
 
 $$
 \mathrm{LL}(\theta) = -\frac n2\left[1 + \log 2\pi + \log\hat\sigma^2(\theta)\right] - \frac12 \log|R(\theta)|
 $$
 
-- Coût : $O(n^3)$ par évaluation (factorisation), gradient $\partial\mathrm{LL}/\partial\theta$
-  analytique (théorème de l'enveloppe pour $\hat\beta$).
-- Optimiseur : L-BFGS-B, `optim = "BFGS4"` par défaut en 2.0 (4 départs aléatoires
-  parallèles), `"BFGSk"`, ou `"none"` (paramètres imposés).
-- Garde-fous (issus du banc d'essai, voir fin) : départs « plats » ($R \approx I$)
-  déplacés (#518), borne supérieure de $\theta$ élargie si atteinte (#520).
+Coût $O(n^3)$ par évaluation, gradient analytique, `optim="BFGS4"` : 4 départs L-BFGS-B en parallèle.
 
-## Modèles de bruit (`noise`)
+```{python llprof}
+th = np.logspace(-2, 0.5, 120)
+ll = [k.logLikelihoodFun(np.array([[t]]), return_grad=False)[0] for t in th]   # LL(θ), gradient en option
+```
+
+```{python llprof-plot, echo = FALSE, fig.height = 2.3}
+fig, ax = plt.subplots(figsize=(10, 2.2))
+ax.semilogx(th, ll, color=BLUE, lw=2); ax.axvline(k.theta()[0], color=RED, ls="--", label="θ estimé")
+ax.set_xlabel("θ"); ax.set_ylabel("LL(θ)"); ax.legend(); plt.show()
+```
+
+## Trois critères d'ajustement (`objective=`)
+
+<div class="col2">
+
+**`"LOO"`** — erreur de validation croisée, sans réajustement (Dubrule, 1983) :
+$Q = R^{-1} - R^{-1}F(F^\top R^{-1}F)^{-1}F^\top R^{-1}$,
+$e_{\text{LOO},i} = (Qy)_i / Q_{ii}$, $\sigma^2_{\text{LOO},i} = 1/Q_{ii}$,
+$\mathrm{LOO}(\theta) = \frac1n \sum_i e_{\text{LOO},i}^2$.
+
+**`"LMP"`** — log-postérieure marginale (Gu, Wang & Berger, 2018) : $\beta$ intégré,
+loi a priori « jointement robuste »
+$\log p(\theta) = a\log t - b\,t$, $t = \sum_k CL_k/\theta_k$, $a = 0.2$,
+$b = (a+d)/n^{1/d}$ : pénalise $\theta\to0$ ($R\to I$) et $\theta\to\infty$.
+
+<br><br><br>
+
+```{python crit, echo = FALSE, fig.width = 5, fig.height = 4.4}
+fig, axs = plt.subplots(3, 1, figsize=(5, 4.4), sharex=True)
+for ax, (lab, fun, sgn), c in zip(axs, [("LL", k.logLikelihoodFun, 1), ("−LOO", k.leaveOneOutFun, -1),
+                                        ("LMP", k.logMargPostFun, 1)], [BLUE, ORANGE, TEAL]):
+    v = np.array([fun(np.array([[t]]), return_grad=False)[0] for t in th]) * sgn
+    ax.semilogx(th, v, color=c, lw=2); ax.set_ylabel(lab)
+    ax.axvline(th[np.nanargmax(v)], color=c, ls="--")
+axs[-1].set_xlabel("θ")
+fig.suptitle("Même données, trois critères : optimum (tirets)", fontsize=11); plt.tight_layout(); plt.show()
+```
+
+</div>
+
+## Validation croisée : `leaveOneOutVec`
+
+```{python loo}
+X2 = np.random.default_rng(0).uniform(size=(30, 1)); y2 = f(X2).ravel()
+k2 = lk.Kriging(y2, X2, "matern5_2")
+yloo, sloo = k2.leaveOneOutVec(k2.theta())    # n prédictions LOO exactes, une seule factorisation
+k2.leaveOneOut()                              # critère LOO(θ̂)
+```
+
+```{python loo-plot, echo = FALSE, fig.height = 2.8}
+
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.7))
+axs[0].errorbar(y2, yloo.ravel(), yerr=1.96 * sloo.ravel(), fmt="o", color=BLUE, ecolor="#2a6fdb55")
+axs[0].plot([y2.min(), y2.max()], [y2.min(), y2.max()], color=GREY)
+axs[0].set_xlabel("observé"); axs[0].set_ylabel("prédit LOO")
+zs = (y2 - yloo.ravel()) / sloo.ravel()
+axs[1].axhspan(-1.96, 1.96, color=BLUE, alpha=0.12); axs[1].plot(X2.ravel(), zs, "o", color=BLUE)
+axs[1].axhline(0, color=GREY, lw=0.8); axs[1].set_xlabel("x")
+axs[1].set_title(f"résidus LOO standardisés : {np.mean(np.abs(zs) < 1.96):.0%} dans ±1.96", fontsize=11)
+plt.show()
+```
+
+## Bruit d'observation (`noise=`)
 
 $$
-R_{\text{none}} = \rho(\theta), \quad
-R_{\text{nugget}} = \alpha\,\rho(\theta) + (1-\alpha) I, \quad
+R_{\text{none}} = \rho(\theta), \quad R_{\text{nugget}} = \alpha\,\rho(\theta) + (1-\alpha) I,
+\ \alpha = \tfrac{\sigma^2}{\sigma^2+\tau^2}, \quad
 R_{\text{het}} = \rho(\theta) + \mathrm{diag}(\tau_i^2)/\sigma^2
 $$
 
-- `noise = "nugget"` : variance de bruit homogène **estimée**,
-  $\alpha = \sigma^2/(\sigma^2+\tau^2)$ optimisé conjointement avec $\theta$.
-  - paramétrage $-\log(1-\alpha)$, part de pépite bornée inférieurement par $3n\varepsilon$
-    (#521/#522) : évite la zone où $R$ est numériquement singulière.
-- `noise = <vecteur>` : variances **connues** par observation (hétérogène), non optimisées.
-- Remplace les anciennes classes `NuggetKriging` / `NoiseKriging` (supprimées en 2.0).
-- Un modèle bruité **n'interpole pas** : la moyenne prédite au point d'apprentissage est
-  tirée vers la tendance.
-
-## Critère LOO (`objective = "LOO"`)
-
-Validation croisée « un contre tous » **sans réajustement** (Dubrule, 1983) :
-
-$$
-Q = R^{-1} - R^{-1}F(F^\top R^{-1}F)^{-1}F^\top R^{-1}
-$$
-
-$$
-\sigma^2_{\text{LOO},i} = \frac1{Q_{ii}}, \qquad
-e_{\text{LOO},i} = \frac{(Qy)_i}{Q_{ii}} = y_i - \hat y_{-i}(x_i), \qquad
-\mathrm{LOO}(\theta) = \frac1n \sum_i e_{\text{LOO},i}^2
-$$
-
-- Une seule factorisation au lieu de $n$ ajustements.
-- Gradient analytique : $\partial Q_{ii}/\partial\theta_k = -[Q\,\partial_k R\,Q]_{ii}$.
-- Critère prédictif, moins dépendant de l'adéquation de la famille de covariance ;
-  en contrepartie, plus variable que la vraisemblance pour petit $n$.
-
-## Critère LMP (`objective = "LMP"`)
-
-Log-postérieure marginale (Gu, Wang & Berger, 2018 — défaut de RobustGaSP) :
-
-$$
-\log p(y\mid\theta) = -\sum\log\mathrm{diag}\,L - \sum\log\mathrm{diag}\,L_F
-- \frac{n-p}2\log\frac{S^2}{n-p}
-$$
-
-$\beta$ **intégré** (et non profilé), $L_F$ : Cholesky de $F^\top R^{-1}F$.
-
-Loi a priori « jointement robuste » :
-$$
-t(\theta) = \sum_k \frac{CL_k}{\theta_k} \;(+\text{ rapport de pépite}),\qquad
-\log p(\theta) = a\log t - b\,t,\quad a = 0.2,\ b = \frac{a+d}{n^{1/d}}
-$$
-
-- Pénalise les deux dégénérescences $\theta\to 0$ ($R\to I$) et $\theta\to\infty$
-  ($R\to \mathbf{1}\mathbf{1}^\top$), sans hyperparamètre utilisateur.
-- `logMargPostFun` de libKriging coïncide avec la log-postérieure de RobustGaSP au même
-  point (écart 0.00, vérifié dans `bench/duqling`).
-
-## Prédiction et simulation
-
-En $X_n$, krigeage universel (loi a posteriori gaussienne exacte) :
-
-$$
-m(X_n) = F_n\hat\beta + r_n^\top R^{-1}(y - F\hat\beta)
-$$
-$$
-\Sigma(X_n) = \sigma^2\Big(R_{nn} - r_n^\top R^{-1} r_n
-+ U^\top (F^\top R^{-1} F)^{-1} U\Big), \quad U = F_n^\top - F^\top R^{-1} r_n
-$$
-
-- Le dernier terme traduit l'incertitude sur $\beta$.
-- `predict` : moyenne, écart-type, covariance complète, dérivées en $x$.
-- `simulate(nsim, seed, x)` : trajectoires conditionnelles (Cholesky de $\Sigma$).
-- Tout réutilise la factorisation mise en cache (Cholesky + QR de $L^{-1}F$).
-
-## Mise à jour : complément de Schur
-
-$$
-M = \begin{bmatrix} A & B\\ B^\top & C\end{bmatrix},\quad
-L_M = \begin{bmatrix} L_A & 0\\ (L_A^{-1}B)^\top & L_S\end{bmatrix},\quad
-S = C - B^\top A^{-1}B = L_S L_S^\top
-$$
-
-- `update(y_u, X_u)` : $A = R_o$ déjà factorisée, coût $O(n\,n_u^2 + n_u^3)$ au lieu de
-  $O((n+n_u)^3)$ ; `refit = TRUE` réoptimise les hyperparamètres.
-- Covariance conditionnelle = complément de Schur de $\sigma^2 R_o$.
-- `update_simulate(y_u, X_u)` : recale des trajectoires **déjà simulées** sur de nouvelles
-  observations réelles, sans resimuler — utile en optimisation bayésienne / plans
-  séquentiels (simuler une fois, conditionner à chaque nouvelle évaluation).
-
-## Illustration : krigeage 1D (calcul direct des formules)
-
-```{r gp1d, echo = FALSE, fig.width = 9, fig.height = 3.6}
-m52 <- function(d, th) { u <- abs(d) / th; (1 + sqrt(5) * u + 5 * u^2 / 3) * exp(-sqrt(5) * u) }
-f <- function(x) 1 - 1 / 2 * (sin(12 * x) / (1 + x) + 2 * cos(7 * x) * x^5 + 0.7)
-X <- c(0.0, 0.25, 0.5, 0.75, 1.0); y <- f(X); xn <- seq(0, 1, length.out = 301)
-th <- 0.2; n <- length(X); Fm <- matrix(1, n)
-R <- m52(outer(X, X, "-"), th); Ri <- solve(R)
-b <- solve(t(Fm) %*% Ri %*% Fm, t(Fm) %*% Ri %*% y)
-s2 <- drop(t(y - Fm %*% b) %*% Ri %*% (y - Fm %*% b)) / n
-r <- m52(outer(X, xn, "-"), th)
-mu <- drop(b) + drop(t(r) %*% Ri %*% (y - Fm %*% b))
-U <- 1 - colSums(r * (Ri %*% Fm %*% matrix(1, 1, length(xn))))
-v <- s2 * pmax(1 - colSums(r * (Ri %*% r)) + U^2 / drop(t(Fm) %*% Ri %*% Fm), 0)
-par(mar = c(4, 4, 1, 1))
-plot(xn, f(xn), type = "l", lty = 2, col = "grey40", ylim = range(mu - 2 * sqrt(v), mu + 2 * sqrt(v), f(xn)),
-     xlab = "x", ylab = "y", las = 1)
-polygon(c(xn, rev(xn)), c(mu - 1.96 * sqrt(v), rev(mu + 1.96 * sqrt(v))), col = "#2a6fdb33", border = NA)
-lines(xn, mu, col = "#2a6fdb", lwd = 2); points(X, y, pch = 19)
-legend("topleft", c("fonction vraie", "moyenne de krigeage", "IC 95 %", "observations"),
-       lty = c(2, 1, NA, NA), pch = c(NA, NA, 15, 19), col = c("grey40", "#2a6fdb", "#2a6fdb55", "black"), bty = "n")
+```{python noise}
+rng = np.random.default_rng(1)
+Xb = rng.uniform(size=(40, 1)); yb = f(Xb).ravel() + rng.normal(scale=0.08, size=40)   # τ² = 0.0064
+k0 = lk.Kriging(yb, Xb, "matern5_2")                                   # interpolation
+kn = lk.Kriging(yb, Xb, "matern5_2", noise="nugget")                   # τ² estimé : kn.nugget()
+kh = lk.Kriging(yb, Xb, "matern5_2", noise=np.full(40, 0.08**2))       # τ²ᵢ connus
 ```
 
-<div class="small">Matérn 5/2, tendance constante, $\theta = 0.2$ fixé (non optimisé), formules
-de la diapositive « Prédiction » ; calcul en R de base, sans libKriging.</div>
+```{python noise-plot, echo = FALSE, fig.height = 2.4}
+models = {"noise=None (interpolation)": k0, f'noise="nugget" (τ² estimé = {kn.nugget():.4f})': kn,
+          "noise=τ²ᵢ connus": kh}
+fig, axs = plt.subplots(1, 3, figsize=(10, 2.4), sharey=True)
+for ax, (lab, mk) in zip(axs, models.items()):
+    mm, ss, *_ = mk.predict(x, return_stdev=True)
+    band(ax, x, mm, ss); ax.plot(x, mm, color=BLUE); ax.plot(x, f(x), "--", color=GREY)
+    ax.plot(Xb, yb, "k.", ms=4); ax.set_title(lab, fontsize=10)
+plt.show()
+```
+
+## Prédiction : krigeage universel
+
+$$
+m(X_n) = F_n\hat\beta + r_n^\top R^{-1}(y - F\hat\beta), \qquad U = F_n^\top - F^\top R^{-1} r_n
+$$
+$$
+\Sigma(X_n) = \sigma^2\Big(R_{nn} - r_n^\top R^{-1} r_n + U^\top (F^\top R^{-1} F)^{-1} U\Big)
+$$
+
+Le dernier terme : incertitude sur $\beta$. `predict` renvoie aussi la covariance et les dérivées.
+
+```{python pred}
+xg = np.linspace(0, 1, 60).reshape(-1, 1)
+m, s, cov, dm, ds = k.predict(xg, return_stdev=True, return_cov=True, return_deriv=True)
+```
+
+```{python pred-plot, echo = FALSE, fig.height = 2.4}
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.3))
+axs[0].plot(xg, m, color=BLUE, lw=2, label="m(x)"); axs[0].plot(xg, dm.ravel() / 10, color=RED, label="dm/dx (÷10)")
+axs[0].plot(X, y, "ko"); axs[0].legend()
+im = axs[1].imshow(cov, extent=[0, 1, 1, 0], cmap="Blues"); fig.colorbar(im, ax=axs[1])
+axs[1].set_title("covariance a posteriori Σ(xᵢ, xⱼ)", fontsize=11); plt.show()
+```
+
+## Simulation conditionnelle et `update_simulate`
+
+Complément de Schur : $S = C - B^\top A^{-1}B$ ; covariance conditionnelle, mise à jour du
+Cholesky et recalage de trajectoires reposent sur cette seule identité.
+
+```{python sim}
+S0 = k.simulate(nsim=30, seed=123, X=x, will_update=True)   # (301, 30) trajectoires conditionnelles
+Xu = np.array([[0.88]]); yu = f(Xu).ravel()                 # nouvelle observation réelle
+S1 = k.update_simulate(yu, Xu)                              # mêmes trajectoires, recalées
+```
+
+```{python sim-plot, echo = FALSE, fig.height = 2.5}
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.5), sharey=True)
+for ax, S, t in zip(axs, [S0, S1], ["simulate", "update_simulate(y_u, X_u) : sans resimuler"]):
+    ax.plot(x, S, color=BLUE, alpha=0.25, lw=0.8); ax.plot(X, y, "ko"); ax.set_title(t, fontsize=11)
+axs[1].plot(Xu, yu, "o", color=RED, ms=8); plt.show()
+```
+
+## Mise à jour du modèle : `update`
+
+$L_{ou} = \begin{bmatrix} L_o & 0\\ (L_o^{-1}R_{ou})^\top & \mathrm{chol}(R_{uu} - R_{ou}^\top R_o^{-1}R_{ou})\end{bmatrix}$ :
+coût $O(n\,n_u^2 + n_u^3)$ au lieu de $O((n+n_u)^3)$ ; `refit=True` réoptimise $\theta$.
+
+```{python upd}
+ku = lk.Kriging(y, X, "matern5_2")
+for i in range(3):                                   # plan séquentiel : point de variance maximale
+    mm, ss, *_ = ku.predict(x, return_stdev=True)
+    xn = x[[np.argmax(ss)]]
+    ku.update(f(xn).ravel(), xn, refit=True)         # Schur + réoptimisation de θ
+```
+
+```{python upd-plot, echo = FALSE, fig.height = 2.4}
+ku = lk.Kriging(y, X, "matern5_2")
+fig, axs = plt.subplots(1, 3, figsize=(10, 2.3), sharey=True)
+for i, ax in enumerate(axs):
+    mm, ss, *_ = ku.predict(x, return_stdev=True)
+    band(ax, x, mm, ss); ax.plot(x, mm, color=BLUE); ax.plot(ku.X(), ku.y(), "ko")
+    ax.set_title(f"n = {len(ku.y())}", fontsize=11)
+    xn = x[[np.argmax(ss)]]
+    ax.axvline(xn[0, 0], color=RED, ls="--")
+    ku.update(f(xn).ravel(), xn, refit=True)
+plt.show()
+```
+
+## Déformations d'entrée (`WarpKriging`)
+
+$k(x, x') = \sigma^2 \rho\big(\Phi(x) - \Phi(x'); \theta\big)$, une déformation par colonne,
+paramètres de $\Phi$ et $\theta$ optimisés conjointement ; ex. `kumaraswamy` :
+$\phi(x) = 1-(1-x^a)^b$, $a, b \in [1/3, 3]$.
+
+```{python warp}
+g = lambda x: np.sin(3 * np.pi * x**2.5)                     # non stationnaire
+Xw = np.linspace(0, 1, 12).reshape(-1, 1); yw = g(Xw).ravel()
+kw = lk.Kriging(yw, Xw, "matern5_2")
+ww = lk.WarpKriging(yw, Xw, ["kumaraswamy"], "matern5_2")
+a, b = np.exp(ww.warp_params())                              # paramètres de la déformation
+```
+
+```{python warp-plot, echo = FALSE, fig.height = 2.3}
+fig, axs = plt.subplots(1, 3, figsize=(10, 2.2))
+for ax, mk, lab in [(axs[0], kw, "Kriging"), (axs[1], ww, "WarpKriging kumaraswamy")]:
+    mm, ss, *_ = mk.predict(x, return_stdev=True)
+    band(ax, x, mm, ss); ax.plot(x, mm, color=BLUE); ax.plot(x, g(x), "--", color=GREY); ax.plot(Xw, yw, "ko")
+    ax.set_title(f"{lab} — RMSE {np.sqrt(np.mean((mm - g(x).ravel())**2)):.3f}", fontsize=10)
+axs[2].plot(x, 1 - (1 - x**a)**b, color=RED, lw=2); axs[2].plot(x, x, ":", color=GREY)
+axs[2].set_title(f"φ appris (a = {a:.2f}, b = {b:.2f})", fontsize=10); plt.show()
+```
+
+<div class="tiny">Gain non systématique : avec 20 points au lieu de 12 sur cette fonction, le krigeage
+simple devient meilleur. Garde-fou anti-effondrement (#406) : pénalité si la pente locale de φ
+tombe sous 10 % de sa pente moyenne.</div>
+
+## Variables catégorielles : `categorical(L,q)`
+
+Chaque niveau $\ell$ est plongé en $E_\ell \in \mathbb{R}^q$ ; la distance entre plongements est
+apprise par la vraisemblance.
+
+```{python cat}
+rng = np.random.default_rng(1)
+lev = rng.integers(0, 4, 60); xc = rng.uniform(size=60)
+Xc = np.column_stack([lev.astype(float), xc])
+yc = np.array([0.0, 1.5, 1.5, -2.0])[lev] + np.sin(6 * xc)        # niveaux 1 et 2 identiques
+wc = lk.WarpKriging(yc, Xc, ["categorical(4,2)", "none"], "gauss")
+E = np.asarray(wc.warp_params()).reshape(4, 2, order="F")          # plongements appris
+```
+
+```{python cat-plot, echo = FALSE, fig.height = 2.4}
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.5))
+for l, c in zip(range(4), [BLUE, RED, ORANGE, TEAL]):
+    xs = np.column_stack([np.full(100, l), np.linspace(0, 1, 100)])
+    axs[0].plot(xs[:, 1], wc.predict(xs, return_stdev=False)[0], color=c, label=f"niveau {l}")
+    axs[1].scatter(*E[l], s=120, color=c); axs[1].annotate(f" {l}", E[l])
+axs[0].legend(ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.22), fontsize=9); axs[1].set_title("plongement E ∈ ℝ² : 1 et 2 confondus", fontsize=11); plt.show()
+```
 
 ## Grands plans d'expérience
 
 | Méthode | Coût | Approximation | Dimension |
 |---|---|---|---|
-| `method = "vecchia(m)"` | $O(n\,m^3)$ / éval. | conditionnement local (m voisins) | se dégrade pour $d \gtrsim 5$ |
-| `method = "nystrom(k)"` | $O(n\,k^2)$ / éval. | rang faible global (k points d'appui) | robuste |
-| `NestedKriging` | $O(n^3/p^2)$ ajustement | partition + agrégation | robuste |
-| `subsetOfData()` | ajustement exact sur $n_{max}$ | aucune : points écartés | — |
-| OpenMP | même ordre, constante réduite | aucune | — |
+| `method="vecchia(m)"` | $O(n\,m^3)$ / évaluation | conditionnement local (m voisins) | se dégrade pour $d \gtrsim 5$ |
+| `method="nystrom(k)"` | $O(n\,k^2)$ / évaluation | rang faible global (k points d'appui) | robuste |
+| `NestedKriging` | $O(n^3/p^2)$ | partition + agrégation | robuste |
+| `Kriging.subsetOfData` | exact sur $n_{max}$ points | aucune : points écartés | — |
 
-- La méthode est **explicite à chaque étape** : un ajustement Vecchia/Nystrom ne garde
-  pas de factorisation exacte, `predict(method = "exact")` y lève une erreur.
-- Défaut raisonnable : krigeage exact tant que $n$ reste de l'ordre de $10^2$–$10^3$.
-- Non implémenté : GPU, méthodes variationnelles à points inducteurs (SVGP, KISS-GP).
-
-## Grands plans : structure des approximations
-
-<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; font-size: 14px; text-align: center;">
-<div>`method = "vecchia(m)"`<br><img src="`r file.path(img, 'scalability_vecchia.png')`" style="width: 100%;"></div>
-<div>`method = "nystrom(k)"`<br><img src="`r file.path(img, 'scalability_nystrom.png')`" style="width: 100%;"></div>
-<div>`NestedKriging`<br><img src="`r file.path(img, 'scalability_nested.png')`" style="width: 100%;"></div>
-<div>`subsetOfData()`<br><img src="`r file.path(img, 'scalability_subsetofdata.png')`" style="width: 100%;"></div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; font-size: 13px; text-align: center;">
+<div>`vecchia(m)`<br><img src="`r file.path(img, 'scalability_vecchia.png')`" style="width: 100%;"></div>
+<div>`nystrom(k)`<br><img src="`r file.path(img, 'scalability_nystrom.png')`" style="width: 100%;"></div>
 </div>
 
-<div class="tiny">Colonnes : (a) points couplés à $x_i$ ; (b) partie de $R$ factorisée ; (c) $|\tilde R - R|$.
-n = 160, tailles jouets (m = 8, k = 16, p = 6, $n_{max}$ = 40). Source : `docs/math/Scalability.md`.</div>
+<div class="tiny">Colonnes : (a) points couplés à $x_i$ ; (b) partie de $R$ conservée ; (c) $|\tilde R - R|$.
+Source : `docs/math/Scalability.md`.</div>
 
-## Déformations d'entrée (`WarpKriging`)
+## Grands plans : coût et précision mesurés
 
-$$
-k(x, x') = \sigma^2 \rho\big(\Phi(x) - \Phi(x'); \theta\big), \qquad \Phi = (\phi_1(x_1), \dots, \phi_d(x_d))
-$$
-
-<div class="small">
-
-| Spécification | $\phi$ | Paramètres |
-|---|---|---|
-| `kumaraswamy` | $1-(1-x^a)^b$ | $a, b \in [1/3, 3]$ |
-| `boxcox` | transformation de Box-Cox | $\lambda$ |
-| `knots(K)` | linéaire par morceaux monotone | K nœuds |
-| `neural_mono(H)` | réseau monotone | H neurones |
-| `categorical(L,q)` | plongement $E \in \mathbb{R}^{L\times q}$ | $L\,q$ |
-| `ordinal(L)` | niveaux ordonnés monotones | $L-1$ |
-| `mlp(...)` / `mlp_joint(...)` | réseau (par variable / conjoint, `MLPKriging`) | poids |
-
-</div>
-
-<div class="small">$\Phi$ et $\theta$ optimisés conjointement (L-BFGS-B). Garde-fou anti-effondrement (#406) :
-pénalité $100\log^2(\text{ratio}/0.1)$ si la pente locale de $\phi$ tombe sous 10 % de sa pente moyenne.</div>
-
-# Exemples de code
-
-## Ajustement et prédiction (R)
-
-```{r ex-fit, eval = run_lk}
-library(rlibkriging)
-f <- function(x) 1 - 1 / 2 * (sin(12 * x) / (1 + x) + 2 * cos(7 * x) * x^5 + 0.7)
-X <- as.matrix(c(0.0, 0.25, 0.33, 0.45, 0.5, 0.75, 1.0))
-y <- f(X)
-
-k <- Kriging(y, X, kernel = "matern5_2", regmodel = "constant",
-             optim = "BFGS4", objective = "LL")
-print(k)                    # theta, sigma2, beta estimés
-k$theta(); k$sigma2(); k$logLikelihood()
-
-x <- as.matrix(seq(0, 1, length.out = 101))
-p <- predict(k, x, return_stdev = TRUE)
-plot(x, p$mean, type = "l"); points(X, y, pch = 19)
-lines(x, p$mean + 1.96 * p$stdev, lty = 2); lines(x, p$mean - 1.96 * p$stdev, lty = 2)
+```{python large-api, eval = FALSE}
+lk.Kriging(y, X, "matern5_2")                                  # exact, O(n³)
+lk.Kriging(y, X, "matern5_2", method="vecchia(30)")            # predict(..., method="vecchia")
+lk.Kriging(y, X, "matern5_2", method="nystrom(50)")            # predict(..., method="nystrom")
+lk.NestedKriging(y, X, "matern5_2", nb_groups=n // 250)        # agrégation "NK" par défaut
+idx = lk.Kriging.subsetOfData(X, n_max=2000, method="kmeans", seed=123).ravel()
 ```
 
-## Critères, bruit, validation
-
-```{r ex-noise, eval = run_lk}
-# Autres critères d'ajustement
-k_loo <- Kriging(y, X, "matern5_2", objective = "LOO")
-k_lmp <- Kriging(y, X, "matern5_2", objective = "LMP")   # comme RobustGaSP
-leaveOneOut(k); logMargPost(k_lmp)
-
-# Observations bruitées : pépite estimée
-set.seed(1)
-Xb <- matrix(runif(40)); yb <- f(Xb) + rnorm(40, sd = 0.05)
-kn <- Kriging(yb, Xb, "matern5_2", noise = "nugget")
-kn$nugget(); kn$sigma2()
-
-# Variances de bruit connues, une par observation
-kh <- Kriging(yb, Xb, "matern5_2", noise = rep(0.05^2, 40))
-kh$noise_model()   # "heterogeneous"
+```{python large, echo = FALSE}
+def bench_large(sizes):
+    h = lambda X: np.sin(2 * np.pi * X[:, 0]) + X[:, 1]**2 + 0.5 * X[:, 2]
+    rng = np.random.default_rng(1); Xt = rng.uniform(size=(2000, 3)); yt = h(Xt); res = {}
+    for n in sizes:
+        Xn = rng.uniform(size=(n, 3)); yn = h(Xn)
+        fits = {"exact": (lambda: lk.Kriging(yn, Xn, "matern5_2"), None),
+                "vecchia(30)": (lambda: lk.Kriging(yn, Xn, "matern5_2", method="vecchia(30)"), "vecchia"),
+                "nystrom(50)": (lambda: lk.Kriging(yn, Xn, "matern5_2", method="nystrom(50)"), "nystrom"),
+                "NestedKriging": (lambda: lk.NestedKriging(yn, Xn, "matern5_2", nb_groups=n // 250), None)}
+        for name, (fit, meth) in fits.items():
+            t0 = time.time(); mk = fit(); tf = time.time() - t0
+            p = mk.predict(Xt, return_stdev=False, method=meth)[0] if meth else mk.predict(Xt, return_stdev=False)[0]
+            res.setdefault(name, []).append((n, tf, np.sqrt(np.mean((p - yt)**2))))
+    return res
+res = bench_large([500, 1000, 2000, 4000])
 ```
 
-## Simulation et mise à jour séquentielle
-
-```{r ex-sim, eval = run_lk}
-x <- as.matrix(seq(0, 1, length.out = 101))
-
-# Trajectoires conditionnelles, préparées pour une mise à jour ultérieure
-s <- simulate(k, nsim = 100, seed = 123, x = x, will_update = TRUE)   # 101 x 100
-
-# Une nouvelle évaluation réelle arrive : recaler les trajectoires sans resimuler
-X_u <- as.matrix(0.9); y_u <- f(X_u)
-s_u <- update_simulate(k, y_u, X_u)
-
-# Intégrer la donnée au modèle (Schur), avec ou sans réoptimisation
-update(k, y_u, X_u, refit = FALSE)
-
-# Persistance JSON, relisible depuis Python, Julia, Octave, Matlab
-save(k, "k.json"); k2 <- load("k.json")
+```{python large-plot, echo = FALSE, fig.height = 2.6}
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.3))
+for (name, r), c in zip(res.items(), [GREY, BLUE, ORANGE, TEAL]):
+    r = np.array(r); axs[0].loglog(r[:, 0], r[:, 1], "o-", color=c, label=name)
+    axs[1].loglog(r[:, 0], r[:, 2], "o-", color=c)
+axs[0].set_title("temps d'ajustement (s)", fontsize=11); axs[1].set_title("RMSE test", fontsize=11)
+axs[1].legend(*axs[0].get_legend_handles_labels(), fontsize=9, loc="upper left", bbox_to_anchor=(1, 1))
+for a in axs: a.set_xlabel("n"); a.set_xticks([500, 1000, 2000, 4000], ["500", "1000", "2000", "4000"], minor=False); a.minorticks_off()
+plt.tight_layout(); plt.show()
 ```
 
-## Déformations et noyau profond
+<div class="tiny">d = 3, fonction lisse, 4 cœurs, une seule répétition : ordres de grandeur, pas une mesure
+de référence. Sur cette fonction lisse, NestedKriging est à la fois le plus rapide et proche de l'exact ;
+Nystrom (k = 50) perd en précision, comme attendu d'un rang faible avec des portées courtes.</div>
 
-```{r ex-warp, eval = run_lk}
-set.seed(2)
-n <- 80
-lev <- sample(0:3, n, replace = TRUE)          # variable catégorielle à 4 niveaux
-x1 <- runif(n)
-Xw <- cbind(lev, x1)
-yw <- c(0, 1.5, 1.5, -2)[lev + 1] + sin(6 * x1^3)
+# scikit-learn
 
-wk <- WarpKriging(yw, Xw, warping = c("categorical(4,2)", "kumaraswamy"),
-                  kernel = "gauss")
-predict(wk, x = cbind(c(1, 2), c(0.5, 0.5)), return_stdev = TRUE)
+## `pylibkriging.sklearn` : pipelines et recherche d'hyperparamètres
 
-# MLP conjoint sur toutes les entrées (projection vers d_out = 2)
-mk <- MLPKriging(yw, Xw, hidden_dims = c(16, 8), d_out = 2,
-                 activation = "tanh", kernel = "gauss")
-```
-
-<div class="small">`kumaraswamy` suppose une entrée dans [0, 1] (application affine sur
-l'étendue d'apprentissage ; prolongement linéaire au-delà).</div>
-
-## Grands plans (R)
-
-```{r ex-large, eval = run_lk}
-set.seed(3)
-N <- 20000; d <- 3
-XL <- matrix(runif(N * d), ncol = d)
-yL <- sin(2 * pi * XL[, 1]) + XL[, 2]^2 + 0.5 * XL[, 3]
-
-kv <- Kriging(yL, XL, "matern5_2", method = "vecchia(30)")  # d faible
-kv$predict(XL[1:5, ], method = "vecchia")
-
-kny <- Kriging(yL, XL, "matern5_2", method = "nystrom(50)") # d plus grand
-kny$predict(XL[1:5, ], method = "nystrom")
-
-nk <- NestedKriging(yL, XL, kernel = "matern5_2", nb_groups = 20,
-                    aggregation = "NK", partition = "kmeans", seed = 123)
-predict(nk, x = XL[1:5, ], return_stdev = TRUE)
-
-idx <- subsetOfData(XL, n_max = 2000, method = "kmeans", seed = 123)
-ks  <- Kriging(yL[idx], XL[idx, , drop = FALSE], "matern5_2")
-```
-
-## Python et scikit-learn
-
-```{python, eval = FALSE, python.reticulate = FALSE}
-import numpy as np
-import pylibkriging as lk
+```{python sk}
 from pylibkriging.sklearn import KrigingRegressor
 from sklearn.model_selection import GridSearchCV
+rng = np.random.default_rng(0); Xs = rng.uniform(size=(60, 2)); ys = branin(Xs)
+gs = GridSearchCV(KrigingRegressor(), {"kernel": ["exp", "matern3_2", "matern5_2", "gauss"],
+                                       "regmodel": ["constant", "quadratic"]},
+                  cv=5, scoring="neg_root_mean_squared_error").fit(Xs, ys)   # ordre sklearn : (X, y)
+mu, sd = gs.best_estimator_.predict(Xs[:3], return_std=True)
+```
 
-rng = np.random.default_rng(0)
-X = rng.uniform(size=(40, 2))
-y = np.sin(3 * X[:, 0]) + X[:, 1] ** 2
-
-# API native : ordre (y, X)
-m = lk.Kriging(y, X, "matern5_2", regmodel="constant", objective="LL")
-mean, stdev, _, _, _ = m.predict(X[:5], return_stdev=True)
-
-# API scikit-learn : ordre (X, y), sélection de noyau par validation croisée
-gs = GridSearchCV(KrigingRegressor(),
-                  {"kernel": ["matern3_2", "matern5_2", "gauss"]}, cv=5)
-gs.fit(X, y)
-mu, sd = gs.best_estimator_.predict(X[:5], return_std=True)
-m.save("m.json")      # relisible par rlibkriging::load("m.json")
+```{python sk-plot, echo = FALSE, fig.height = 2.5}
+r = gs.cv_results_
+fig, ax = plt.subplots(figsize=(10, 2.5))
+lab = [f'{p["kernel"]} / {p["regmodel"][:5]}' for p in r["params"]]
+ax.bar(lab, -r["mean_test_score"], color=[RED if i == gs.best_index_ else BLUE for i in range(len(lab))])
+ax.set_ylabel("RMSE (CV 5 plis)"); ax.set_yscale("log"); ax.tick_params(labelsize=9)
+plt.setp(ax.get_xticklabels(), rotation=12, ha="right")
+ax.set_title(f"meilleur : {gs.best_params_}", fontsize=10); plt.tight_layout(); plt.show()
 ```
 
 # Comparaison avec les autres paquets
 
-## Panorama fonctionnel
+## Panorama : écosystème Python
 
 <div class="small">
 
-| Paquet | Langage | Critères | Bruit | Grands n | Spécificité mise en avant |
+| Paquet | Critères | Bruit | Grands n | Spécificité | Équivalent libKriging |
 |---|---|---|---|---|---|
-| **libKriging** | C++ / Py / R / Octave / Matlab / Julia | LL, LOO, LMP | pépite, hétérogène | Vecchia, Nystrom, Nested, sous-ensemble | update/simulate de Schur, déformations, multi-langage |
-| DiceKriging | R | LL, LOO (+ pénalisé) | pépite, hétérogène | — | `km()`, déformation par nœuds, écosystème DiceOptim |
-| RobustGaSP | R | postérieure marginale | pépite | — | loi a priori jointement robuste |
-| hetGP | R | LL | hétéroscédastique estimé | — | répétitions, bruit variable |
-| scikit-learn | Python | LL | `WhiteKernel` | — | API standard, noyaux composables |
+| **pylibkriging** | LL, LOO, LMP | pépite, hétérogène | Vecchia, Nystrom, Nested, sous-ensemble | update/simulate de Schur, déformations, multi-langage | — |
+| scikit-learn | LL | `WhiteKernel` | — | noyaux composables, API standard | `noise="nugget"`, `KrigingRegressor` |
+| GPy | LL | oui | points inducteurs | GP creux | `method="nystrom(k)"` |
+| GPflow | LL / ELBO, MCMC | oui | variationnel | bayésien complet (HMC) | `objective="LMP"` |
+| GPyTorch | LL / ELBO | oui | CG/Lanczos, GPU, SVGP | passage à l'échelle sur GPU | `nystrom(k)`, `NestedKriging` |
+| SMT | LL | oui | KPLS | réduction de dimension | — |
+| OpenTURNS | LL | oui | — | chaîne complète d'incertitudes | `simulate` |
 
 </div>
 
-## Panorama fonctionnel (suite)
+<div class="tiny">Synthèse qualitative d'après `docs/comparisons/` (un carnet par paquet). Hors périmètre de
+libKriging : GPU, GP variationnels, noyaux composés (somme / produit).</div>
 
-<div class="small">
+## pylibkriging face à scikit-learn (Branin, d = 2)
 
-| Paquet | Langage | Critères | Bruit | Grands n | Spécificité mise en avant |
-|---|---|---|---|---|---|
-| GPy / GPflow | Python | LL / ELBO, HMC | oui | inducteurs, variationnel | modèles creux, bayésien complet |
-| GPyTorch | Python | LL / ELBO | oui | CG/Lanczos, GPU, SVGP | passage à l'échelle GPU |
-| SMT | Python | LL | oui | KPLS | réduction de dimension |
-| OpenTURNS | Python / C++ | LL | oui | — | chaîne incertitudes complète |
-| STK | Octave / Matlab | LL, REML, postérieure | oui | — | outil pédagogique et de recherche |
+```{python skcomp, echo = FALSE, fig.height = 2.8}
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import Matern, ConstantKernel
+def bench_sklearn(ns):
+    rng = np.random.default_rng(0); Xt = rng.uniform(size=(2000, 2)); yt = branin(Xt); rows = []
+    for n in ns:
+        for rep in range(5):
+            Xn = rng.uniform(size=(n, 2)); yn = branin(Xn)
+            t0 = time.time(); mk = lk.Kriging(yn, Xn, "matern5_2"); t1 = time.time() - t0
+            e1 = np.sqrt(np.mean((mk.predict(Xt, return_stdev=False)[0] - yt)**2))
+            gp = GaussianProcessRegressor(ConstantKernel(1.0, (1e-3, 1e6)) * Matern([0.3, 0.3], (1e-3, 1e2), nu=2.5),
+                                          normalize_y=True, n_restarts_optimizer=3, random_state=rep)
+            t0 = time.time(); _ = gp.fit(Xn, yn); t2 = time.time() - t0
+            e2 = np.sqrt(np.mean((gp.predict(Xt) - yt)**2))
+            rows.append((n, t1, e1, t2, e2))
+    return np.array(rows)
+ns = [20, 50, 100, 200, 400]
+R = bench_sklearn(ns)
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.7))
+for j, (lab, c) in enumerate([("pylibkriging (BFGS4)", BLUE), ("scikit-learn (4 départs)", ORANGE)]):
+    for ax, col in zip(axs, [1 + 2 * j, 2 + 2 * j]):
+        med = [np.median(R[R[:, 0] == n, col]) for n in ns]
+        ax.loglog(R[:, 0] * (1 + 0.04 * (2 * j - 1)), R[:, col], ".", color=c, alpha=0.4)
+        ax.loglog(ns, med, "o-", color=c, label=lab)
+axs[0].set_title("temps d'ajustement (s)", fontsize=11); axs[1].set_title("RMSE test (2000 points)", fontsize=11)
+axs[0].legend()
+for a in axs: a.set_xlabel("n"); a.minorticks_off(); a.set_xticks(ns, [str(n) for n in ns])
+plt.show()
+```
 
-</div>
-
-<div class="tiny">Synthèse qualitative, établie d'après `docs/comparisons/` (un carnet par paquet :
-imitation du réglage par défaut + fonction spécifique du paquet) ; elle n'est pas
-exhaustive et ne vaut pas mesure de performance.</div>
-
-## Protocole de comparaison (`bench/comparison`, CI)
-
-- Fonctions : Branin (d = 2), Hartmann-3, Hartmann-6, Borehole (d = 8) ;
-  $n$ de 50 à 1000 ; 10 répétitions ; plans LHS **identiques** pour tous les paquets ;
-  2000 points de test communs.
-- Modèle commun : Matérn 5/2 anisotrope, tendance constante, interpolation, EMV avec
-  l'optimiseur par défaut de chaque paquet.
-- Mesures : temps d'ajustement et de prédiction, RMSE, $Q^2$, NLPD ; budget 300 s par
-  ajustement.
-- Paquets : pylibkriging, scikit-learn, GPy, GPyTorch, SMT, OpenTURNS ; rlibkriging,
-  DiceKriging, RobustGaSP ; STK.
-
-**Limites à garder en tête**
-
-- Compare des **réglages par défaut**, pas des réglages optimisés.
-- L'adaptateur pylibkriging impose `optim = "BFGS"` : le défaut 2.0 (`"BFGS4"`) n'est
-  pas mesuré.
-- Bornes de portée corrigées pour GPy, scikit-learn, OpenTURNS (sinon prédicteur quasi
-  constant sur `borehole`) : intervention favorable à ces paquets, mais asymétrique.
-- Les résultats sont des artefacts CI, non versionnés dans le dépôt.
+<div class="tiny">Matérn 5/2 anisotrope, tendance constante (`normalize_y=True` pour sklearn), interpolation,
+4 départs de part et d'autre, 5 répétitions (points : répétitions, courbe : médiane), 4 cœurs. Les bornes de
+portée et de variance de sklearn sont fixées à la main : un autre choix change son résultat.
+Protocole complet multi-paquets (GPy, GPyTorch, SMT, OpenTURNS…) : `bench/comparison`, exécuté en CI.</div>
 
 # Focus : banc d'essai de Rumsey et al. (Morris)
 
 ## L'article et le protocole
 
-> Rumsey, K. N., Gibson, G. C., Francom, D., & Morris, R. (2025, v3 2026).
+> Rumsey, K. N., Gibson, G. C., Francom, D., & Morris, R. (2025).
 > *All emulators are wrong, many are useful, and some are more useful than others:
 > a reproducible comparison of computer model surrogates.* arXiv:2512.09060.
 
-- Paquet R **`duqling`** : études reproductibles, mise à l'échelle automatique des entrées.
-- 60 fonctions tests (`get_paper_funcs()`), $d$ = 1 à 100, entrées sur $[0,1]^d$.
-- Plans LHS maximin, $n_{train} \in \{500, 1000\}$ ; NSR $\in \{0, 0.1\}$ ;
-  10 répétitions ; 1000 points de test ; **graines de l'article** (mêmes données pour
-  toutes les méthodes, vérifié avec la méthode déterministe `baseline`).
-- Critère principal : **CRPS** (1000 tirages prédictifs), rang moyen par scénario.
-- 32 méthodes de l'article fournies avec `duqling` + `libkriging` = 33.
+- Paquet R **`duqling`** : études reproductibles, entrées remises à l'échelle automatiquement.
+- 60 fonctions tests, $d$ = 1 à 100 ; plans LHS maximin, $n_{train} \in \{500, 1000\}$ ;
+  rapport bruit/signal NSR $\in \{0, 0.1\}$ ; 10 répétitions ; 1000 points de test ;
+  **graines de l'article** (mêmes données pour toutes les méthodes).
+- Critère : **CRPS** (1000 tirages prédictifs), méthodes classées par scénario, rang moyen.
+- 32 méthodes de l'article + libKriging = 33.
 
-Configuration libKriging, fixée avant tout résultat, **sans réglage** :
-`Kriging(y, X, "matern5_2", "constant", normalize = TRUE, optim = "BFGS4",
-objective = "LL", noise = "nugget")` — symétrique de `rgasp` (`nugget.est = TRUE`) et
-`gp` (hetGP).
+Configuration libKriging fixée avant tout résultat, réglages par défaut (binding R, seul
+langage du protocole) :
+
+```{r, eval = FALSE}
+Kriging(y, X, kernel = "matern5_2", regmodel = "constant", normalize = TRUE,
+        optim = "BFGS4", objective = "LL", noise = "nugget")
+```
 
 ## Résultats : rang CRPS moyen (33 méthodes)
 
-```{r duq-table, echo = FALSE}
-tab <- do.call(rbind, lapply(c("n500-NSR0", "n500-NSR0.1", "n1000-NSR0", "n1000-NSR0.1"), function(s) {
-  d <- read.delim(file.path(duq, "results-page", paste0("summary-", s, ".tsv")))
-  d <- d[order(d$mean_rank_CRPS), ]
-  lk <- d[d$method == "libkriging", ]; rg <- d[d$method == "rgasp", ]
-  oth <- d[!d$method %in% c("libkriging", "rgasp"), ][1, ]
-  data.frame(scenario = sub("-", ", ", sub("n", "n = ", s)),
-             libkriging = sprintf("%.2f", lk$mean_rank_CRPS),
-             rgasp = sprintf("%.2f", rg$mean_rank_CRPS),
-             suivant = sprintf("%s %.2f", oth$method, oth$mean_rank_CRPS),
-             `victoires lk` = lk$wins_CRPS, `victoires rgasp` = rg$wins_CRPS,
-             `temps médian lk (s)` = signif(lk$median_time_s, 3),
-             `temps médian rgasp (s)` = signif(rg$median_time_s, 3),
-             check.names = FALSE)
-}))
-knitr::kable(tab, align = "lccccccc")
+```{r duq-bars, echo = FALSE, fig.width = 10, fig.height = 2.7}
+sc <- c("n500-NSR0", "n500-NSR0.1", "n1000-NSR0", "n1000-NSR0.1")
+lab <- c("n = 500, NSR = 0", "n = 500, NSR = 0.1", "n = 1000, NSR = 0", "n = 1000, NSR = 0.1")
+par(mfrow = c(1, 4), mar = c(3.5, 5.5, 2, 0.5))
+for (i in seq_along(sc)) {
+  d <- read.delim(file.path(duq, "results-page", paste0("summary-", sc[i], ".tsv")))
+  d <- head(d[order(d$mean_rank_CRPS), ], 8)
+  col <- ifelse(d$method == "libkriging", "#2a6fdb", ifelse(d$method == "rgasp", "#edae49", "grey75"))
+  barplot(rev(d$mean_rank_CRPS), names.arg = rev(d$method), horiz = TRUE, las = 1, col = rev(col),
+          border = NA, xlim = c(0, 13), main = lab[i], cex.names = 0.9, cex.main = 1)
+  mtext("rang CRPS moyen", side = 1, line = 2.3, cex = 0.7)
+}
 ```
 
-- libKriging 1er dans les 4 configurations, rgasp 2e ; écart important avec le 3e
-  (hetgp / gp, rang ≈ 7–8).
-- Classé seul, l'objectif LMP (n = 500) : 4.29 (NSR 0) et 3.81 (NSR 0.1), également 1er.
-- **Temps** : ceux de `rgasp` proviennent de la machine des auteurs → non comparables
-  (voir diapositive suivante pour une mesure sur machine commune).
+<div class="tiny">
 
-## Rangs CRPS par méthode (n = 1000, NSR = 0)
+```{r duq-table, echo = FALSE, results = "markup"}
+tab <- do.call(rbind, lapply(seq_along(sc), function(i) {
+  d <- read.delim(file.path(duq, "results-page", paste0("summary-", sc[i], ".tsv")))
+  lk <- d[d$method == "libkriging", ]; rg <- d[d$method == "rgasp", ]
+  data.frame(scénario = lab[i], `rang lk` = sprintf("%.2f", lk$mean_rank_CRPS),
+             `rang rgasp` = sprintf("%.2f", rg$mean_rank_CRPS),
+             `1er (lk / rgasp)` = paste(lk$wins_CRPS, "/", rg$wins_CRPS),
+             `couverture 95 % (lk / rgasp)` = sprintf("%.3f / %.3f", lk$median_COVER95, rg$median_COVER95),
+             check.names = FALSE)
+}))
+knitr::kable(tab, align = "lcccc")
+```
 
-<img src="`r file.path(duq, 'results-page', 'rankplot-CRPS-n1000-NSR0.png')`" style="height: 500px; display: block; margin: auto;">
+</div>
 
-## Scénario par scénario face à rgasp
+## Profil des rangs (n = 1000, NSR = 0)
 
-```{r duq-scatter, echo = FALSE, fig.width = 9.5, fig.height = 4.2}
+<img src="`r file.path(duq, 'results-page', 'rankplot-CRPS-n1000-NSR0.png')`" style="height: 470px; display: block; margin: auto;">
+
+<div class="tiny">Part des scénarios où chaque méthode est classée au rang r ou mieux : plus la courbe monte tôt, mieux c'est.</div>
+
+## Fonction par fonction face à rgasp
+
+```{r duq-scatter, echo = FALSE, fig.width = 10, fig.height = 4}
 pf <- read.delim(file.path(duq, "results-page", "per-function-median-CRPS.tsv"))
 pf <- pf[is.finite(pf$libkriging) & is.finite(pf$rgasp) & pf$libkriging > 0 & pf$rgasp > 0, ]
-par(mfrow = c(1, 2), mar = c(4, 4.2, 2, 1))
+par(mfrow = c(1, 2), mar = c(4, 4.5, 2, 1))
 for (nsr in c(0, 0.1)) {
   s <- pf[pf$NSR == nsr, ]
   plot(s$rgasp, s$libkriging, log = "xy", pch = ifelse(s$n_train == 500, 1, 19),
@@ -578,73 +617,79 @@ for (nsr in c(0, 0.1)) {
 }
 ```
 
-<div class="small">Un point = une fonction × $n_{train}$ (médiane sur 10 répétitions). Sous la
-diagonale : libKriging meilleur. CRPS libKriging < rgasp dans 59 % des 2400 scénarios ;
-médiane > 2 × rgasp dans 10 cellules sur 240.</div>
+<div class="small">Un point = une fonction × $n_{train}$ (médiane sur 10 répétitions). Sous la diagonale :
+libKriging meilleur. CRPS libKriging < rgasp dans 59 % des 2400 scénarios.</div>
 
 ## Temps d'ajustement sur machine commune
 
-Même machine (4 cœurs, OpenBLAS 0.3.26), mêmes jeux de données (répétition 1) :
+```{r duq-time, echo = FALSE, fig.width = 10, fig.height = 3.4}
+tl <- readLines(file.path(duq, "timing-rgasp.md"))
+i0 <- grep("^\\|function", tl)[1]; i1 <- i0 + 1 + which(!grepl("^\\|", tl[(i0 + 2):length(tl)]))[1] - 1
+rows <- strsplit(trimws(tl[(i0 + 2):i1]), "\\|")
+tt <- do.call(rbind, lapply(rows, function(r) { r <- trimws(r[-1])
+  data.frame(fn = r[1], d = as.numeric(r[2]), n = as.numeric(r[3]), nsr = r[4],
+             rgasp = as.numeric(r[5]), lk4 = as.numeric(r[6]), lk1 = as.numeric(r[7])) }))
+par(mar = c(4, 5.5, 1, 1), mgp = c(4, 1, 0))
+plot(tt$rgasp, tt$lk4, log = "xy", pch = ifelse(tt$n == 500, 1, 19), col = "#2a6fdb", las = 1,
+     xlim = range(c(tt$rgasp, tt$lk1)), ylim = range(c(tt$lk4, tt$lk1, tt$rgasp)),
+     xlab = "temps rgasp (s)", ylab = "temps libKriging (s)")
+points(tt$rgasp, tt$lk1, pch = ifelse(tt$n == 500, 2, 17), col = "#d1495b")
+for (r in c(1, 10, 30)) abline(-log10(r), 1, lty = 3, col = "grey50")
+text(c(700, 700, 700), c(700, 70, 700 / 30), c("×1", "×10", "×30"), col = "grey40", pos = 1, cex = 0.8)
+legend("topleft", c("libKriging 4 threads, n = 500", "n = 1000", "libKriging 1 thread, n = 500", "n = 1000"),
+       pch = c(1, 19, 2, 17), col = c("#2a6fdb", "#2a6fdb", "#d1495b", "#d1495b"), bty = "n", cex = 0.8)
+```
 
-| | rgasp / libKriging 4 threads | rgasp / libKriging 1 thread |
-|---|---|---|
-| n = 500 (24 cas) | **12.1** (3.2 à 24.9) | 6.2 (2.4 à 12.3) |
-| n = 1000 (4 cas) | **25.7** (15.9 à 37.4) | 13.1 (7.1 à 18.8) |
+<div class="small">28 cas, 4 cœurs, OpenBLAS (`bench/duqling/timing-rgasp.md`). Rapport moyen (géométrique)
+rgasp / libKriging : 12 (n = 500) et 26 (n = 1000) sur 4 threads ; 6 et 13 sur 1 thread.
+rgasp : 2 départs, 1 thread ; libKriging : 4 départs.</div>
 
-<div class="small">Moyennes géométriques des rapports de temps (source : `bench/duqling/timing-rgasp.md`).</div>
+## Ce que le banc d'essai a fait corriger dans la 2.0
 
-- `rgasp` : 2 départs, mono-thread ; libKriging : 4 départs (`BFGS4`).
-- Le rapport à 1 thread (6 à 13) isole l'effet d'implémentation de celui du parallélisme.
-- Mesure faite après #518/#520, **non refaite après #522** ; échantillon restreint
-  (28 cas, dont seulement 4 à n = 1000).
+Avec 2.0.0-rc2, libKriging était 2e (rangs 5.3 à 5.8). Quatre causes, corrigées dans les défauts :
 
-## Ce que le banc d'essai a révélé (2.0.0-rc2 → rc3)
+```{r duq-fix, echo = FALSE, fig.width = 10, fig.height = 2.8}
+v <- rbind(rc2 = c(5.79, 5.60, 5.38, 5.27), `#518 + #520` = c(4.24, 4.41, 3.86, 3.83),
+           `#518 + #520 + #522` = c(4.11, 4.35, 3.68, 3.82), rgasp = c(4.67, 4.45, 4.59, 4.11))
+par(mar = c(2.5, 4.5, 0.5, 12), xpd = TRUE)
+barplot(v, beside = TRUE, names.arg = lab, col = c("grey80", "#9cbcf0", "#2a6fdb", "#edae49"),
+        border = NA, ylab = "rang CRPS moyen", las = 1, ylim = c(0, 6.5))
+legend("topright", inset = c(-0.25, 0), rownames(v), fill = c("grey80", "#9cbcf0", "#2a6fdb", "#edae49"), bty = "n", border = NA)
+```
 
-Avec 2.0.0-rc2, libKriging était 2e (rangs 5.3–5.8). Quatre causes identifiées :
+<div class="small">
 
-1. **Plateau $R \approx I$** en grande dimension ($d \ge 30$) : départs à portée courte,
-   vraisemblance exactement constante, gradient nul → prédicteur constant.
-   *Correctif #518* : départ « plat » déplacé vers de grandes portées.
-2. **Borne supérieure de $\theta$** trop basse (entrées inactives / linéaires).
-   *Correctif #520* : borne ×10 si atteinte, jusqu'à 1000 × l'étendue.
-3. **Plafond de 20 itérations BFGS** avec borne élargie (traité par #520 pour ces cas).
-4. **Part de pépite** : paramétrage arrêtant BFGS à $\alpha = 1$.
-   *Correctif #522* : $-\log(1-\alpha)$, borne $3n\varepsilon$.
+1. **Plateau $R \approx I$** en grande dimension : départs à portée courte, vraisemblance plate → départ déplacé (#518).
+2. **Borne supérieure de $\theta$** atteinte (entrées inactives / linéaires) : borne ×10, jusqu'à 1000 × l'étendue (#520).
+3. **Plafond d'itérations** de BFGS avec borne élargie (traité par #520).
+4. **Part de pépite** : paramétrage $-\log(1-\alpha)$, borne $3n\varepsilon$ (#522).
 
-Effets : `friedman20` rapport de CRPS à rgasp 11.9 → 0.40 ; `linear21_s1` 223 → 0.09 ;
-`moon31` 33.4 → 1.01. Ce sont des défauts de la bibliothèque, non des réglages propres
-au banc d'essai.
+</div>
 
 ## Lecture critique
 
-- **Pas un test indépendant** : les correctifs ont été conçus et vérifiés sur ce même
-  banc ($n$ = 500, répétition 1). Les 9 autres répétitions et $n$ = 1000 n'ont pas été
-  examinées pendant leur mise au point, mais appartiennent au même protocole.
-- Résultat **non publié par les auteurs** de l'article : exécution par l'équipe
-  libKriging du protocole `duqling` ; on suppose que duqling 2.1.0 a produit les
-  résultats de l'article (vérifié pour la génération des données, pas pour chaque mesure).
-- Écart avec rgasp **faible** à NSR = 0.1 (3.82 contre 4.11 ; CRPS relatif médian 1.01
-  pour les deux).
-- Faiblesse résiduelle : fonctions lisses sans bruit, $d \le 4$ (`forrester1`,
-  `dms_simple`, `lim_polynomial`…) : CRPS 1.5 à 5 × rgasp, FVU $10^{-12}$ contre
-  $10^{-14}$ — limite liée à la gigue numérique $10^{-10}$ et au test de conditionnement.
-- $n_{train}$ = 5000 (traité dans l'article pour les méthodes rapides) non exécuté.
-- Incohérences documentaires relevées : `RESULTS.md` attribue l'article à « Rumsey,
-  Francom, Shen and Huang » (auteurs réels : Rumsey, Gibson, Francom, Morris) ; le résumé
-  arXiv annonce 29 émulateurs, 32 méthodes sont livrées avec `duqling`.
+- **Pas un test indépendant** : correctifs conçus sur ce même banc ($n$ = 500, répétition 1) ;
+  les 9 autres répétitions et $n$ = 1000 n'ont pas servi à leur mise au point.
+- **Pas une publication des auteurs** : protocole `duqling` exécuté par l'équipe libKriging ;
+  duqling 2.1.0 supposé identique à celui de l'article (vérifié pour les données).
+- **Écart faible à NSR = 0.1** : 3.82 contre 4.11 ; CRPS relatif médian 1.01 pour les deux.
+- **Faiblesse résiduelle** : fonctions lisses sans bruit en $d \le 4$ (`forrester1`,
+  `dms_simple`, …) : CRPS 1.5 à 5 × rgasp (FVU $10^{-12}$ contre $10^{-14}$), lié à la gigue
+  numérique $10^{-10}$.
+- $n_{train}$ = 5000 non exécuté.
+- Temps : ceux des 32 autres méthodes viennent de la machine des auteurs, non comparables.
 
 ## Synthèse
 
-- libKriging : cœur C++ unique, 5 langages, krigeage « classique » complet (LL / LOO /
-  LMP, bruit, update, simulate) + déformations d'entrée + 4 voies de passage à l'échelle.
-- Mathématiques documentées dans `docs/math` (une page par modèle, critère, méthode).
-- Sur le banc indépendant de Rumsey et al. : 1er en rang CRPS moyen sur 33 méthodes,
-  6 à 26 × plus rapide que RobustGaSP sur machine commune — avec les réserves listées
-  (correctifs mis au point sur ce banc, exécution non indépendante).
-- Hors périmètre : GPU, GP variationnels, noyaux composables arbitraires.
+- libKriging 2 : krigeage complet (LL / LOO / LMP, bruit, update, simulate, dérivées),
+  déformations d'entrée, 4 voies de passage à l'échelle ; même cœur C++ en Python, R, Julia,
+  Octave, Matlab.
+- En Python : API native + estimateurs scikit-learn.
+- Banc de Rumsey et al. : 1er en rang CRPS moyen parmi 33 méthodes dans les 4 configurations,
+  6 à 26 × plus rapide que RobustGaSP sur machine commune — avec les réserves ci-dessus.
 
-**Ressources** : `README.md`, `bindings/README.md`, `docs/math/`, `docs/comparisons/`,
-`bench/duqling/` — <https://github.com/libKriging/libKriging>
+**Ressources** : <https://github.com/libKriging/libKriging> — `docs/math/`, `docs/comparisons/`,
+`bindings/README.md`, `bench/duqling/`.
 
 ## Références
 
