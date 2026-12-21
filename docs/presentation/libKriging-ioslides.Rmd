@@ -446,32 +446,30 @@ axs[1].plot(Xu, yu, "o", color=RED, ms=8); plt.show()
 ## Incremental updates: cost against starting again
 
 ```{python upd-api, eval = FALSE}
-k.update(y_u, X_u, refit=False)          # vs lk.Kriging(y_all, X_all, optim="none", parameters=<same θ, σ²>)
-k.update(y_u, X_u, refit=True)           # vs lk.Kriging(y_all, X_all)  (full refit, BFGS4)
-k.update_simulate(y_u, X_u)              # vs simulate() on the enlarged model
+k.update(y_u, X_u, refit=False)   # vs lk.Kriging(y_all, X_all, optim="none", parameters=<same θ, σ²>)
+k.update_simulate(y_u, X_u)       # vs simulate() on the enlarged model
 ```
 
-```{python upd-plot, echo = FALSE, fig.height = 2.9}
+```{python upd-plot, echo = FALSE, fig.height = 3.9}
 D = read_csv("update.csv"); ns = np.unique(D["n"])
-med = lambda col: np.array([np.median(D[col][D["n"] == n]) for n in ns])
-fig, axs = plt.subplots(1, 2, figsize=(10, 2.8))
-axs[0].loglog(ns, med("refactorize_s"), "o-", color=GREY, label="new model, same θ (refactorize)")
-axs[0].loglog(ns, med("update_s"), "o-", color=BLUE, label="update(refit=False)")
-for n, r in zip(ns, med("refactorize_s") / med("update_s")):
-    axs[0].annotate(f"÷{r:.1f}", (n, med("update_s")[list(ns).index(n)]), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color=BLUE)
-axs[0].set_title("adding 10 points (s)", fontsize=11)
-axs[1].loglog(ns, med("simulate_s"), "o-", color=GREY, label="simulate again")
-axs[1].loglog(ns, med("update_simulate_s"), "o-", color=BLUE, label="update_simulate")
-for n, r in zip(ns, med("simulate_s") / med("update_simulate_s")):
-    axs[1].annotate(f"÷{r:.1f}", (n, med("update_simulate_s")[list(ns).index(n)]), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color=BLUE)
-axs[1].set_title("1000 paths at 500 points, conditioned on 10 new points (s)", fontsize=10)
-for a in axs: a.set_xlabel("n"); a.legend(fontsize=8, loc="upper left"); a.minorticks_off(); a.set_xticks(ns, [str(int(n)) for n in ns])
+def med(col, nu): return np.array([np.median(D[col][(D["n"] == n) & (D["n_u"] == nu)]) for n in ns])
+fig, axs = plt.subplots(2, 2, figsize=(10, 3.9), sharex=True)
+for row, nu in enumerate([10, 100]):
+    for ax, (ref, new, lref, lnew, title) in zip(axs[row], [
+            ("refactorize_s", "update_s", "new model, same θ", "update(refit=False)", f"model update, +{nu} points (s)"),
+            ("simulate_s", "update_simulate_s", "simulate again", "update_simulate", f"1000 paths at 500 points, +{nu} points (s)")]):
+        a, b = med(ref, nu), med(new, nu)
+        ax.loglog(ns, a, "o-", color=GREY, label=lref); ax.loglog(ns, b, "o-", color=BLUE, label=lnew)
+        for n, ya, r in zip(ns, b, a / b):
+            ax.annotate(f"÷{r:.1f}", (n, ya), textcoords="offset points", xytext=(0, -12), ha="center", fontsize=8, color=BLUE)
+        ax.set_ylim(min(b.min(), a.min()) / 3, max(a.max(), b.max()) * 1.6); ax.set_title(title, fontsize=10); ax.legend(fontsize=7, loc="upper left")
+        ax.minorticks_off(); ax.set_xticks(ns, [str(int(v)) for v in ns])
+for a in axs[1]: a.set_xlabel("n")
 plt.tight_layout(); plt.show()
 ```
 
-<div class="tiny">÷r: time divided by r against starting again. d = 3, Matérn 5/2, 10 new points, median of 3 repetitions, 4 cores (`bench.py update`).
-A full refit (θ re-optimized, `BFGS4`) costs about 0.5 s at n = 250 and 40 s at n = 2000, i.e. 100 to 300 ×
-`update(refit=False)`; the refit is what `update` saves when θ can be kept.</div>
+<div class="tiny">÷r: time divided by r. d = 3, Matérn 5/2, median of 3 runs, 4 cores (`bench.py update`).
+Full refit (θ re-optimized): about 0.5 s at n = 250, 40 s at n = 2000.</div>
 
 ## Sequential design with `update`
 
@@ -695,6 +693,10 @@ OpenTURNS…): `bench/comparison`, run in CI.</div>
 - 60 test functions, $d$ = 1 to 100; maximin LHS designs, $n_{train} \in \{500, 1000\}$;
   noise-to-signal ratio NSR $\in \{0, 0.1\}$; 10 replications; 1000 test points;
   **the paper's seeds** (same data for every method).
+- **NSR** (noise-to-signal ratio): training outputs are $y_i = f(x_i) + \varepsilon_i$,
+  $\varepsilon_i \sim \mathcal N(0, \tau^2)$ with $\tau^2 = \mathrm{NSR} \times \mathrm{Var}\big(f(x_1), \dots, f(x_n)\big)$
+  (variance of the true function over the training design). NSR = 0: deterministic simulator;
+  NSR = 0.1: noise standard deviation ≈ 32 % of the function's.
 - Score: **CRPS** (next slide); methods ranked within each scenario, ranks averaged.
 - 32 methods from the paper + libKriging = 33.
 

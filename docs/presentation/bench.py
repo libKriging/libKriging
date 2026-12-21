@@ -50,7 +50,7 @@ def bench_large(sizes=(500, 1000, 2000, 4000)):
     write("large_n.csv", ["method", "n", "fit_s", "rmse"], rows)
 
 
-def bench_update(sizes=(250, 500, 1000, 2000, 4000), n_u=10, nsim=1000, q=500, reps=3):
+def bench_update(sizes=(250, 500, 1000, 2000, 4000), n_us=(10, 100), nsim=1000, q=500, reps=3):
     rng = np.random.default_rng(0)
     Xn = rng.uniform(size=(q, 3)); rows = []
     for n in sizes:
@@ -58,17 +58,18 @@ def bench_update(sizes=(250, 500, 1000, 2000, 4000), n_u=10, nsim=1000, q=500, r
         k = lk.Kriging(y, X, "matern5_2")
         par = {"theta": np.atleast_2d(k.theta()), "is_theta_estim": False,
                "sigma2": k.sigma2(), "is_sigma2_estim": False}
-        for rep in range(reps):
-            Xu = rng.uniform(size=(n_u, 3)); yu = h3(Xu)
-            Xa, ya = np.r_[X, Xu], np.r_[y, yu]
-            k1 = k.copy(); t0 = time.time(); k1.update(yu, Xu, refit=False); t_upd = time.time() - t0
-            t0 = time.time(); k2 = lk.Kriging(ya, Xa, "matern5_2", optim="none", parameters=par); t_new = time.time() - t0
-            k3 = k.copy(); k3.simulate(nsim=nsim, seed=rep, X=Xn, will_update=True)
-            t0 = time.time(); k3.update_simulate(yu, Xu); t_usim = time.time() - t0
-            t0 = time.time(); k2.simulate(nsim=nsim, seed=rep, X=Xn); t_sim = time.time() - t0
-            rows.append((n, rep, t_upd, t_new, t_usim, t_sim))
-            print(rows[-1], flush=True)
-    write("update.csv", ["n", "rep", "update_s", "refactorize_s", "update_simulate_s", "simulate_s"], rows)
+        for n_u in n_us:
+          for rep in range(reps):
+              Xu = rng.uniform(size=(n_u, 3)); yu = h3(Xu)
+              Xa, ya = np.r_[X, Xu], np.r_[y, yu]
+              k1 = k.copy(); t0 = time.time(); k1.update(yu, Xu, refit=False); t_upd = time.time() - t0
+              t0 = time.time(); k2 = lk.Kriging(ya, Xa, "matern5_2", optim="none", parameters=par); t_new = time.time() - t0
+              k3 = k.copy(); k3.simulate(nsim=nsim, seed=rep, X=Xn, will_update=True)
+              t0 = time.time(); k3.update_simulate(yu, Xu); t_usim = time.time() - t0
+              t0 = time.time(); k2.simulate(nsim=nsim, seed=rep, X=Xn); t_sim = time.time() - t0
+              rows.append((n, n_u, rep, t_upd, t_new, t_usim, t_sim))
+              print(rows[-1], flush=True)
+    write("update.csv", ["n", "n_u", "rep", "update_s", "refactorize_s", "update_simulate_s", "simulate_s"], rows)
 
 
 def bench_sklearn(sizes=(50, 100, 200, 400, 800, 1600), reps=3):
