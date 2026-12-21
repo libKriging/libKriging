@@ -86,12 +86,66 @@ from `data/*.csv`, written by `bench.py`.
     - robust fits by default: multi-start, safeguards on flat likelihoods and bounds.
 - **One core, six languages**: C++, **Python** (`pylibkriging`), R (`rlibkriging`), Julia,
   Octave, Matlab — same numerical results; models exchanged with `save()` / `load()` (JSON).
-- Python: **scikit-learn** estimators (`pylibkriging.sklearn`). Apache 2.0 license.
+- Apache 2.0 license.
 
 ```{python, eval = FALSE}
 pip install pylibkriging              # or the wheel attached to the GitHub release
 pip install "pylibkriging[sklearn]"   # + scikit-learn interface
 ```
+
+## One core, six languages: the same fit
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px;">
+<div>
+**Python** (`pip install pylibkriging`)
+
+```python
+import numpy as np, pylibkriging as lk
+X = np.random.rand(20, 2)
+y = np.sin(3 * X[:, 0]) + X[:, 1]**2
+k = lk.Kriging(y, X, "matern5_2")
+m, s, *_ = k.predict(Xn, return_stdev=True)
+k.save("k.json")
+```
+</div>
+<div>
+**R** (`install.packages("rlibkriging")`)
+
+```r
+library(rlibkriging)
+X <- matrix(runif(40), ncol = 2)
+y <- sin(3 * X[, 1]) + X[, 2]^2
+k <- Kriging(y, X, kernel = "matern5_2")
+p <- predict(k, Xn, return_stdev = TRUE)
+k_py <- load("k.json")   # saved in Python
+```
+</div>
+<div>
+**Octave / Matlab** (`mlibkriging`)
+
+```matlab
+X = rand(20, 2);
+y = sin(3 * X(:, 1)) + X(:, 2).^2;
+k = Kriging(y, X, "matern5_2");
+[m, s] = k.predict(Xn, true, false, false);
+```
+</div>
+<div>
+**Julia** (`JLibKriging`)
+
+```julia
+using JLibKriging
+X = rand(20, 2)
+y = sin.(3 .* X[:, 1]) .+ X[:, 2] .^ 2
+k = Kriging(y, X, "matern5_2")
+p = predict(k, Xn; return_stdev=true)
+```
+</div>
+</div>
+
+<div class="small">Same C++ core, same defaults (`regmodel="constant"`, `optim="BFGS4"`, `objective="LL"`), same
+fitted values; the C++ API is `Kriging(y, X, "matern5_2")` as well. Every method is listed per language in
+`bindings/README.md`.</div>
 
 ## Classes and operations
 
@@ -247,6 +301,38 @@ fig.suptitle("Same data, three objectives:\noptimum (dashed)", fontsize=11); plt
 
 </div>
 
+## LMP: the jointly robust prior
+
+$$
+\log p(\theta) = a \log t - b\, t, \qquad t = \sum_k \frac{CL_k}{\theta_k}, \quad
+CL_k = \frac{\max X_k - \min X_k}{n^{1/d}}, \quad a = 0.2, \quad b = \frac{a + d}{n^{1/d}}
+$$
+
+$CL_k$ is the typical spacing of the design along input $k$: the prior is set from $n$ and $d$, no tuning.
+
+```{python jrprior, echo = FALSE, fig.height = 2.9}
+n_, d_ = len(y), 1
+CL = (X.max() - X.min()) / n_**(1 / d_); a_ = 0.2; b_ = (a_ + d_) / n_**(1 / d_)
+tt = np.logspace(-2.5, 2, 400)
+fig, axs = plt.subplots(1, 2, figsize=(10, 2.8))
+axs[0].semilogx(tt, a_ * np.log(tt) - b_ * tt, color=TEAL, lw=2)
+axs[0].set_xlabel("t = Σ CLₖ/θₖ"); axs[0].set_ylabel("log p(θ)")
+axs[0].annotate("θ → ∞\n(R → 11ᵀ)", (tt[15], a_ * np.log(tt[15]) - b_ * tt[15]), xytext=(15, -25), textcoords="offset points", fontsize=9)
+axs[0].annotate("θ → 0\n(R → I)", (tt[-40], a_ * np.log(tt[-40]) - b_ * tt[-40]), xytext=(-70, -5), textcoords="offset points", fontsize=9)
+axs[0].set_title(f"prior in t (d = 1, n = {n_}: a = 0.2, b = {b_:.2f})", fontsize=10)
+lp = a_ * np.log(CL / th) - b_ * CL / th
+llv = np.array(ll); lmpv = np.array([k.logMargPostFun(np.array([[t]]), return_grad=False)[0] for t in th])
+for v, c, lab in [(llv, BLUE, "LL"), (lp, TEAL, "log prior"), (lmpv, RED, "LMP")]:
+    axs[1].semilogx(th, v - np.max(v), color=c, lw=2, label=lab)
+axs[1].set_ylim(-8, 0.5); axs[1].set_xlabel("θ"); axs[1].legend(fontsize=9)
+axs[1].set_title("first model (7 points): curves shifted to max 0", fontsize=10)
+plt.tight_layout(); plt.show()
+```
+
+<div class="tiny">The prior vanishes at both ends: it pushes θ away from the identity matrix (every point independent) and from the
+all-ones matrix (a constant), where a likelihood can be flat with few points. LMP also integrates β out, hence a curve
+that differs from LL + prior.</div>
+
 ## Leave-one-out diagnostics: `leaveOneOutVec`
 
 ```{python loo}
@@ -288,10 +374,11 @@ kh = lk.Kriging(yb, Xb, "matern5_2", noise=np.full(25, 0.08**2))       # known �
 ```{python noise-plot, echo = FALSE, fig.height = 2.4}
 models = {"noise=None": k0, f'noise="nugget" (τ²={kn.nugget():.4f})': kn, "noise=τ²ᵢ": kh}
 fig, axs = plt.subplots(1, 3, figsize=(10, 2.35), sharey=True)
+xb = np.sort(np.r_[x.ravel(), Xb.ravel()]).reshape(-1, 1)          # prediction grid incl. the fit points
 for ax, (lab, mk) in zip(axs, models.items()):
-    mm, ss, *_ = mk.predict(x, return_stdev=True)
+    mm, ss, *_ = mk.predict(xb, return_stdev=True)
     mi = mk.predict(Xb, return_stdev=False)[0]
-    band(ax, x, mm, ss); ax.plot(x, mm, color=BLUE); ax.plot(x, f(x), "--", color=GREY)
+    band(ax, xb, mm, ss); ax.plot(xb, mm, color=BLUE); ax.plot(x, f(x), "--", color=GREY)
     ax.vlines(Xb.ravel(), yb, mi, color=RED, lw=1.2)
     ax.plot(Xb, yb, "ko", ms=4, label="observation"); ax.plot(Xb, mi, "o", mfc="white", mec=RED, ms=5, label="mean at xᵢ")
     ax.set_title(f"{lab}: max |yᵢ − m(xᵢ)| = {np.max(np.abs(yb - mi)):.3f}", fontsize=10)
@@ -371,18 +458,18 @@ fig, axs = plt.subplots(1, 2, figsize=(10, 2.8))
 axs[0].loglog(ns, med("refactorize_s"), "o-", color=GREY, label="new model, same θ (refactorize)")
 axs[0].loglog(ns, med("update_s"), "o-", color=BLUE, label="update(refit=False)")
 for n, r in zip(ns, med("refactorize_s") / med("update_s")):
-    axs[0].annotate(f"×{r:.1f}", (n, med("update_s")[list(ns).index(n)]), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color=BLUE)
+    axs[0].annotate(f"÷{r:.1f}", (n, med("update_s")[list(ns).index(n)]), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color=BLUE)
 axs[0].set_title("adding 10 points (s)", fontsize=11)
 axs[1].loglog(ns, med("simulate_s"), "o-", color=GREY, label="simulate again")
 axs[1].loglog(ns, med("update_simulate_s"), "o-", color=BLUE, label="update_simulate")
 for n, r in zip(ns, med("simulate_s") / med("update_simulate_s")):
-    axs[1].annotate(f"×{r:.1f}", (n, med("update_simulate_s")[list(ns).index(n)]), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color=BLUE)
+    axs[1].annotate(f"÷{r:.1f}", (n, med("update_simulate_s")[list(ns).index(n)]), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color=BLUE)
 axs[1].set_title("1000 paths at 500 points, conditioned on 10 new points (s)", fontsize=10)
 for a in axs: a.set_xlabel("n"); a.legend(fontsize=8, loc="upper left"); a.minorticks_off(); a.set_xticks(ns, [str(int(n)) for n in ns])
 plt.tight_layout(); plt.show()
 ```
 
-<div class="tiny">d = 3, Matérn 5/2, 10 new points, median of 3 repetitions, 4 cores (`bench.py update`).
+<div class="tiny">÷r: time divided by r against starting again. d = 3, Matérn 5/2, 10 new points, median of 3 repetitions, 4 cores (`bench.py update`).
 A full refit (θ re-optimized, `BFGS4`) costs about 0.5 s at n = 250 and 40 s at n = 2000, i.e. 100 to 300 ×
 `update(refit=False)`; the refit is what `update` saves when θ can be kept.</div>
 
@@ -672,16 +759,47 @@ for (i in seq_along(sc)) {
 tab <- do.call(rbind, lapply(seq_along(sc), function(i) {
   d <- read.delim(file.path(duq, "results-page", paste0("summary-", sc[i], ".tsv")))
   lk <- d[d$method == "libkriging", ]; rg <- d[d$method == "rgasp", ]
-  data.frame(scenario = lab[i], `lk rank` = sprintf("%.2f", lk$mean_rank_CRPS),
+  fl <- file.path("data", "duqling-lmp", paste0("summary-", sc[i], ".tsv"))
+  lmp <- if (file.exists(fl)) { dl <- read.delim(fl); sprintf("%.2f", dl$mean_rank_CRPS[dl$method == "libkriging_lmp"]) } else "–"
+  data.frame(scenario = lab[i], `lk rank (LL)` = sprintf("%.2f", lk$mean_rank_CRPS), `lk rank (LMP)` = lmp,
              `rgasp rank` = sprintf("%.2f", rg$mean_rank_CRPS),
              `ranked 1st (lk / rgasp)` = paste(lk$wins_CRPS, "/", rg$wins_CRPS),
              `95 % coverage (lk / rgasp)` = sprintf("%.3f / %.3f", lk$median_COVER95, rg$median_COVER95),
              check.names = FALSE)
 }))
-knitr::kable(tab, align = "lcccc")
+knitr::kable(tab, align = "lccccc")
 ```
 
 </div>
+
+## libKriging with `objective = "LMP"` (n = 500)
+
+The same benchmark with the marginal posterior objective of RobustGaSP, ranked among the same 32 methods
+(`data/duqling-lmp/`, from `bench/duqling/results/libkriging_lmp__*`; LMP runs exist for n = 500 only).
+
+```{r duq-lmp, echo = FALSE, fig.width = 10, fig.height = 3.3}
+get <- function(f, m) { d <- read.delim(f); d$mean_rank_CRPS[d$method == m] }
+r <- sapply(c("n500-NSR0", "n500-NSR0.1"), function(s) c(
+  `libKriging LL` = get(file.path(duq, "results-page", paste0("summary-", s, ".tsv")), "libkriging"),
+  `libKriging LMP` = get(file.path("data", "duqling-lmp", paste0("summary-", s, ".tsv")), "libkriging_lmp"),
+  `rgasp` = get(file.path("data", "duqling-lmp", paste0("summary-", s, ".tsv")), "rgasp")))
+ll <- read.delim(file.path(duq, "results-page", "per-function-median-CRPS.tsv"))
+lm <- read.delim(file.path("data", "duqling-lmp", "per-function-median-CRPS.tsv"))
+mm <- merge(ll[ll$n_train == 500, c("id", "NSR", "libkriging")], lm[, c("id", "NSR", "libkriging_lmp")])
+mm <- mm[mm$libkriging > 0 & mm$libkriging_lmp > 0, ]
+layout(matrix(1:2, 1), widths = c(1, 1.3)); par(mar = c(3, 4.5, 2, 1))
+barplot(r, beside = TRUE, names.arg = c("NSR = 0", "NSR = 0.1"), col = c("#2a6fdb", "#00798c", "#edae49"),
+        border = NA, ylim = c(0, 7.5), las = 1, ylab = "mean CRPS rank", main = "rank among 33 methods", cex.main = 1)
+legend("top", rownames(r), horiz = TRUE, fill = c("#2a6fdb", "#00798c", "#edae49"), bty = "n", border = NA, cex = 0.8)
+par(mar = c(4, 4.5, 2, 1))
+plot(mm$libkriging, mm$libkriging_lmp / mm$libkriging, log = "xy", pch = ifelse(mm$NSR == 0, 1, 19), col = "#00798c",
+     xlab = "median CRPS, LL", ylab = "CRPS ratio LMP / LL", las = 1, main = "function by function", cex.main = 1)
+abline(h = 1, col = "grey40"); abline(h = c(0.95, 1.05), lty = 3, col = "grey60")
+legend("topleft", c("NSR = 0", "NSR = 0.1"), pch = c(1, 19), col = "#00798c", bty = "n", cex = 0.8)
+```
+
+<div class="small">Each objective is ranked in a separate analysis (one libKriging variant among the 32 methods).
+Median LMP / LL CRPS ratio: 1.00; within ±5 % on 59 of 60 functions. LMP fits take about 1.36 × the LL fit time.</div>
 
 ## Rank profile (n = 1000, NSR = 0)
 
