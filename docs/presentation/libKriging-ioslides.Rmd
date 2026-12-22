@@ -93,6 +93,17 @@ pip install pylibkriging              # or the wheel attached to the GitHub rele
 pip install "pylibkriging[sklearn]"   # + scikit-learn interface
 ```
 
+## Documentation and gallery
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 15px; line-height: 1.35;">
+<div>**Documentation**: installation, API reference, mathematical background<br><https://libkriging.readthedocs.io></div>
+<div>**Gallery**: 21 executed notebooks (Python, R, Octave, Julia), each checked against a reference<br><https://libkriging.github.io/gallery></div>
+<div><a href="https://libkriging.readthedocs.io"><img src="img/site-readthedocs.png" style="width: 100%; border: 1px solid #ccc;"></a></div>
+<div><a href="https://libkriging.github.io/gallery/"><img src="img/site-gallery.png" style="width: 100%; border: 1px solid #ccc;"></a></div>
+</div>
+
+<div class="tiny">Option names of version 2 (`method=`, `optim=`…): `bindings/README.md` in the repository.</div>
+
 ## One core, six languages: the same fit
 
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px;">
