@@ -31,6 +31,13 @@ Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are m
 
 ### Fixed
 
+- Octave (Linux): the MEX file of the `mLibKriging_*_Linux-x86_64.tgz` archive loads in Octave 6 to
+  11, instead of only the major version it was built with (6): it is no longer linked to
+  `liboctinterp`, and always exports the symbol Octave 10+ requires. The CI and the release workflow
+  run the binding tests on the installed package in Octave 6.4, 7.3, 8.4, 9.4, 10.3 and 11.1
+  (`tools/release/test-octave-package.sh`).
+- Octave/MATLAB: `NestedKriging.m` and `linearalgebra_check.m` were missing from the installed files
+  and the release archives: `NestedKriging` could not be used from them.
 - WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
   `boxcox` warps. These warps map their inputs from the training range onto a reference interval
   and clamped those beyond it onto the bound (below it only, for `boxcox`), so distinct points

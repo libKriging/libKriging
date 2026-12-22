@@ -405,6 +405,13 @@ jobs:
         id: test
         continue-on-error: true
 
+      - name: test the Octave package in other versions of Octave
+        # The installed files (what the release archive contains) in the Octave of each
+        # distribution, from 6 to 11: a single Linux archive serves them all.
+        shell: bash
+        run: tools/release/test-octave-package.sh "${BUILD_DIR:-build}"/installed/bindings/Octave
+        if: matrix.enable_octave == 'on' && runner.os == 'Linux'
+
       - name: test Matlab
         uses: matlab-actions/run-command@v3
         id: test-matlab
