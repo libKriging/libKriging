@@ -102,10 +102,8 @@ GRID = np.stack(np.meshgrid(np.linspace(0, 1, 60), np.linspace(0, 1, 60)), -1).r
 def moon_case(job):
     n, seed = job
     X = np.random.default_rng(seed).uniform(size=(n, 2)); y = moon(X); t = moon(GRID); out = []
-    mlpk = lambda a: lambda: lk.MLPKriging(y, X, hidden_dims=[16, 8], d_out=2, activation=a, kernel="matern5_2")
     fits = {"Kriging": lambda: lk.Kriging(y, X, "matern5_2"),
-            "mlp per column": lambda: lk.WarpKriging(y, X, ["mlp(8:4,2,tanh)"] * 2, "matern5_2", optim="BFGS4"),
-            "MLPKriging selu": mlpk("selu"), "MLPKriging tanh": mlpk("tanh")}
+            "MLPKriging": lambda: lk.MLPKriging(y, X, hidden_dims=[16, 8], d_out=2, activation="tanh", kernel="matern5_2")}
     for name, fit in fits.items():
         t0 = time.time(); m, s, *_ = fit().predict(GRID, return_stdev=True); dt = time.time() - t0
         m, s = np.ravel(m), np.ravel(s)
@@ -113,12 +111,12 @@ def moon_case(job):
     return out
 
 
-def bench_moon(sizes=(200, 100, 50), seeds=range(20), n_map=100, workers=4):
+def bench_moon(sizes=(400, 200, 100, 50, 30), seeds=range(20), workers=4):
     """Oblique moon in 2D: one thread per fit, `workers` fits in parallel.
 
     A network fit is deterministic for a given thread count, but a rounding-level change can lead it to another
-    local optimum (seen on one design: RMSE 0.13 to 0.67). Hence many designs, and maps taken from this very run:
-    the design whose four RMSE are jointly closest to the medians.
+    local optimum. Hence many designs, and maps taken from this very run: for each n, the design whose RMSE are
+    jointly closest to the medians.
     """
     import multiprocessing as mp
     os.environ["OMP_NUM_THREADS"] = "1"  # read by the spawned workers
@@ -126,11 +124,12 @@ def bench_moon(sizes=(200, 100, 50), seeds=range(20), n_map=100, workers=4):
         res = [c for case in pool.imap(moon_case, [(n, s) for n in sizes for s in seeds], chunksize=1) for c in case]
     rows = sorted((r for r, _ in res), key=lambda r: (r[1], r[2]))
     write("moon.csv", ["method", "n", "seed", "rmse", "coverage", "fit_predict_s"], rows)
-    names = list(dict.fromkeys(r[0] for r in rows))
-    e = np.array([[next(r[3] for r in rows if r[:3] == (m, n_map, s)) for m in names] for s in seeds])
-    best = list(seeds)[int(np.argmin(np.abs(np.log(e / np.median(e, 0))).sum(1)))]
-    maps = [next(m for r, m in res if r[:3] == (name, n_map, best)) for name in names]
-    write("moon_maps.csv", ["seed"] + names, [(best, *(f"{v:.4f}" for v in row)) for row in zip(*maps)])
+    names = list(dict.fromkeys(r[0] for r in rows)); val = {r[:3]: (r[3], m) for r, m in res}; maps = []
+    for n in sorted(sizes):
+        e = np.array([[val[m, n, s][0] for m in names] for s in seeds])
+        best = list(seeds)[int(np.argmin(np.abs(np.log(e / np.median(e, 0))).sum(1)))]
+        maps += [(n, best, *(f"{v:.3f}" for v in row)) for row in zip(*(val[m, n, best][1] for m in names))]
+    write("moon_maps.csv", ["n", "seed"] + names, maps)
 
 
 if __name__ == "__main__":
