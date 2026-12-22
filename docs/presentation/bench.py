@@ -1,6 +1,6 @@
 """Timing / accuracy data for libKriging-ioslides.Rmd (written to data/*.csv).
 
-Usage: python bench.py [large|update|sklearn ...]   (default: all)
+Usage: python bench.py [large|update|sklearn|moon ...]   (default: all)
 Requires pylibkriging >= 2.0, numpy, scikit-learn. Run on an otherwise idle machine.
 """
 import csv, os, sys, time, warnings
@@ -91,7 +91,49 @@ def bench_sklearn(sizes=(50, 100, 200, 400, 800, 1600), reps=3):
     write("sklearn_borehole.csv", ["n", "rep", "lk_fit_s", "lk_rmse", "sk_fit_s", "sk_rmse"], rows)
 
 
+def moon(X):
+    r = lambda c: np.hypot(X[:, 0] - c, X[:, 1] - c)
+    return np.tanh(20 * np.maximum(r(0.5 - 0.05 / 2**.5) - 0.38, 0.30 - r(0.5 + 0.15 / 2**.5)))
+
+
+GRID = np.stack(np.meshgrid(np.linspace(0, 1, 60), np.linspace(0, 1, 60)), -1).reshape(-1, 2)
+
+
+def moon_case(job):
+    n, seed = job
+    X = np.random.default_rng(seed).uniform(size=(n, 2)); y = moon(X); t = moon(GRID); out = []
+    mlpk = lambda a: lambda: lk.MLPKriging(y, X, hidden_dims=[16, 8], d_out=2, activation=a, kernel="matern5_2")
+    fits = {"Kriging": lambda: lk.Kriging(y, X, "matern5_2"),
+            "mlp per column": lambda: lk.WarpKriging(y, X, ["mlp(8:4,2,tanh)"] * 2, "matern5_2", optim="BFGS4"),
+            "MLPKriging selu": mlpk("selu"), "MLPKriging tanh": mlpk("tanh")}
+    for name, fit in fits.items():
+        t0 = time.time(); m, s, *_ = fit().predict(GRID, return_stdev=True); dt = time.time() - t0
+        m, s = np.ravel(m), np.ravel(s)
+        out.append(((name, n, seed, np.sqrt(np.mean((m - t) ** 2)), np.mean(np.abs(m - t) <= 1.96 * s), dt), m))
+    return out
+
+
+def bench_moon(sizes=(200, 100, 50), seeds=range(20), n_map=100, workers=4):
+    """Oblique moon in 2D: one thread per fit, `workers` fits in parallel.
+
+    A network fit is deterministic for a given thread count, but a rounding-level change can lead it to another
+    local optimum (seen on one design: RMSE 0.13 to 0.67). Hence many designs, and maps taken from this very run:
+    the design whose four RMSE are jointly closest to the medians.
+    """
+    import multiprocessing as mp
+    os.environ["OMP_NUM_THREADS"] = "1"  # read by the spawned workers
+    with mp.get_context("spawn").Pool(workers) as pool:
+        res = [c for case in pool.imap(moon_case, [(n, s) for n in sizes for s in seeds], chunksize=1) for c in case]
+    rows = sorted((r for r, _ in res), key=lambda r: (r[1], r[2]))
+    write("moon.csv", ["method", "n", "seed", "rmse", "coverage", "fit_predict_s"], rows)
+    names = list(dict.fromkeys(r[0] for r in rows))
+    e = np.array([[next(r[3] for r in rows if r[:3] == (m, n_map, s)) for m in names] for s in seeds])
+    best = list(seeds)[int(np.argmin(np.abs(np.log(e / np.median(e, 0))).sum(1)))]
+    maps = [next(m for r, m in res if r[:3] == (name, n_map, best)) for name in names]
+    write("moon_maps.csv", ["seed"] + names, [(best, *(f"{v:.4f}" for v in row)) for row in zip(*maps)])
+
+
 if __name__ == "__main__":
-    todo = sys.argv[1:] or ["large", "update", "sklearn"]
+    todo = sys.argv[1:] or ["large", "update", "sklearn", "moon"]
     for t in todo:
-        {"large": bench_large, "update": bench_update, "sklearn": bench_sklearn}[t]()
+        {"large": bench_large, "update": bench_update, "sklearn": bench_sklearn, "moon": bench_moon}[t]()
