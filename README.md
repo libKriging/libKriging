@@ -198,6 +198,10 @@ v1.2.2 has one. On Windows and macOS, or with an older MATLAB, build from source
 `-DENABLE_MATLAB_BINDING=ON` (exclusive with `ENABLE_OCTAVE_BINDING=ON`, see
 [docs/dev/AllCMakeOptions.md](docs/dev/AllCMakeOptions.md)).
 
+From the release following 2.0.0-rc5 on, the Linux archive works with Octave 6 to 11 (glibc ≥ 2.35: Ubuntu ≥ 22.04,
+Debian ≥ 12). The Windows and macOS archives only work with the major version of Octave they were built with
+(on Windows, Octave 9).
+
 Download and uncompress the archive from [libKriging releases](https://github.com/libKriging/libKriging/releases)
 
 ```shell

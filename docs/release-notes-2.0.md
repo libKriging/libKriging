@@ -1,6 +1,6 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc6** (2026-12-19) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc6** (2026-12-22) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
 rc2 (2026-12-03) is rc1 with that build fixed. rc3 (2026-12-08) is rc2 with:
 - three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
@@ -43,7 +43,10 @@ rc6 is rc5 with (fits on the training data do not change; draws and values beyon
   (it crashed at the first `fit`; #552);
 - R: `logLikelihoodFun` / `logMargPostFun` of a noise model with `theta` alone (#549), the
   `load.<Class>()` / `class_saved()` loaders exported (#549); `fork()` safety of the
-  committed-residual counters (#547, #548); documentation fixes (#549, #550).
+  committed-residual counters (#547, #548); documentation fixes (#549, #550);
+- Octave (Linux): one package for Octave 6 to 11 (the MEX file no longer links `liboctinterp`; the
+  installed package is tested in Octave 6.4 to 11.1), and `NestedKriging.m` /
+  `linearalgebra_check.m` installed and packaged (#555).
 
 The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its

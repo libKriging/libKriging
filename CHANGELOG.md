@@ -18,7 +18,7 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12), **2.0.0-rc5** (2026-12-13) and **2.0.0-rc6** (2026-12-19) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12), **2.0.0-rc5** (2026-12-13) and **2.0.0-rc6** (2026-12-22) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -953,6 +953,13 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- Octave (Linux): the MEX file of the `mLibKriging_*_Linux-x86_64.tgz` archive loads in Octave 6 to
+  11, instead of only the major version it was built with (6): it is no longer linked to
+  `liboctinterp`, and always exports the symbol Octave 10+ requires. The CI and the release workflow
+  run the binding tests on the installed package in Octave 6.4, 7.3, 8.4, 9.4, 10.3 and 11.1
+  (`tools/release/test-octave-package.sh`) (#555).
+- Octave/MATLAB: `NestedKriging.m` and `linearalgebra_check.m` were missing from the installed files
+  and the release archives: `NestedKriging` could not be used from them (#555).
 - WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
   `boxcox` warps. These warps map their inputs from the training range onto a reference interval
   and clamped those beyond it onto the bound (below it only, for `boxcox`), so distinct points
@@ -1697,7 +1704,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
-| [2.0.0-rc6](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc6) | 2026-12-19 | Sixth release candidate of 2.0.0 (pre-release; Python `2.0.0rc6`, R `1.99-6`): rc5 + C++ `simulate` of a nugget model draws the noisy response as the bindings, `nystrom` simulate with `with_nugget` / `with_noise` (#549, results change), `WarpKriging` warps extended beyond the training range (#553, results change beyond it), MLPKriging explicit `theta` / `mlp_params` and `copy()` without refit (#552), empty WarpKriging noise and Octave `[]` arguments accepted (#551, #552), C++ package ABI fix (#552), fork safety (#548), R fixes and documentation (#549, #550). |
+| [2.0.0-rc6](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc6) | 2026-12-22 | Sixth release candidate of 2.0.0 (pre-release; Python `2.0.0rc6`, R `1.99-6`): rc5 + C++ `simulate` of a nugget model draws the noisy response as the bindings, `nystrom` simulate with `with_nugget` / `with_noise` (#549, results change), `WarpKriging` warps extended beyond the training range (#553, results change beyond it), MLPKriging explicit `theta` / `mlp_params` and `copy()` without refit (#552), empty WarpKriging noise and Octave `[]` arguments accepted (#551, #552), C++ package ABI fix (#552), fork safety (#548), R fixes and documentation (#549, #550), Octave Linux package loading in Octave 6 to 11 and `NestedKriging.m` installed (#555). |
 | [2.0.0-rc5](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc5) | 2026-12-13 | Fifth release candidate of 2.0.0 (pre-release; Python `2.0.0rc5`, R `1.99-5`): rc4 + `load()` of an unfitted `MLPKriging` no longer crashes (#543), R exports `predict` / `simulate` / `update` again (#544). |
 | [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539), shorter CI (#541, #542). |
 | [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
