@@ -121,10 +121,6 @@ if (OCTAVE_MAJOR_VERSION AND OCTAVE_MAJOR_VERSION GREATER_EQUAL 10)
             HINTS ${OCTAVE_LIBRARIES_PATHS}
             )
     set(OCTAVE_LIBRARIES ${OCTAVE_OCTMEX_LIBRARY})
-    
-    # Set MEX SOVERSION for Octave 10+
-    # liboctmex was introduced in Octave 10 with SOVERSION 1 for stable ABI
-    set(OCTAVE_MEX_SOVERSION 1)
 else()
     find_library(OCTAVE_OCTINTERP_LIBRARY
             NAMES octinterp liboctinterp
@@ -137,6 +133,19 @@ else()
     set(OCTAVE_LIBRARIES ${OCTAVE_OCTINTERP_LIBRARY})
     list(APPEND OCTAVE_LIBRARIES ${OCTAVE_OCTAVE_LIBRARY})
 endif()
+
+# On Linux, do not link the Octave libraries: the MEX file only uses the C MEX API (mx*, mex*), whose symbols are
+# resolved from the Octave process that loads it. Linking them records the soname of the Octave used at build time
+# (liboctinterp.so.9 for Octave 6), and the MEX file then loads in no other major version.
+# Windows (import libraries) and macOS (two-level namespace) need the link.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(OCTAVE_LIBRARIES "")
+endif()
+
+# Octave 10+ refuses a MEX file that does not export __octave_mex_soversion__ (see mex_soversion.c). Its value is the
+# version of the MEX ABI, 1 since liboctmex was introduced in Octave 10. Always exported, whatever the Octave used at
+# build time (older ones ignore it), so that a MEX file built with Octave < 10 also loads in Octave 10+.
+set(OCTAVE_MEX_SOVERSION 1)
 
 
 macro(octave_add_mex)
@@ -158,19 +167,10 @@ macro(octave_add_mex)
         logFatalError("octave_add_mex needs SOURCES")
     endif ()
 
-    # For Octave 10+, add soversion source file
-    set(MEX_SOURCES ${ARGS_SOURCES})
-    if(OCTAVE_MEX_SOVERSION)
-        list(APPEND MEX_SOURCES "${LIBKRIGING_SOURCE_DIR}/bindings/Octave/mlibkriging/mex_soversion.c")
-    endif()
-    
-    add_library(${ARGS_NAME} MODULE ${MEX_SOURCES})
+    add_library(${ARGS_NAME} MODULE ${ARGS_SOURCES}
+            "${LIBKRIGING_SOURCE_DIR}/bindings/Octave/mlibkriging/mex_soversion.c")
     target_link_libraries(${ARGS_NAME} ${ARGS_LINK_LIBRARIES} ${OCTAVE_LIBRARIES})
-    
-    # For Octave 10+, define the SOVERSION
-    if(OCTAVE_MEX_SOVERSION)
-        target_compile_definitions(${ARGS_NAME} PRIVATE OCTAVE_MEX_SOVERSION=${OCTAVE_MEX_SOVERSION})
-    endif()
+    target_compile_definitions(${ARGS_NAME} PRIVATE OCTAVE_MEX_SOVERSION=${OCTAVE_MEX_SOVERSION})
     
     # https://cmake.org/cmake/help/latest/manual/cmake-properties.7.html#properties-on-targets
     set_target_properties(${ARGS_NAME} PROPERTIES
