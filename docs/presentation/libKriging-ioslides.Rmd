@@ -15,6 +15,8 @@ params:
 <style>
 pre { font-size: 14px; line-height: 1.22em; }
 table { font-size: 15px; }
+pre b { font-weight: 800; color: #000; }
+pre b span { color: #000 !important; }
 .small { font-size: 80%; }
 .tiny  { font-size: 65%; }
 .col2 { columns: 2; -webkit-columns: 2; }
@@ -88,11 +90,6 @@ from `data/*.csv`, written by `bench.py`.
   Octave, Matlab — same numerical results; models exchanged with `save()` / `load()` (JSON).
 - Apache 2.0 license.
 
-```{python, eval = FALSE}
-pip install pylibkriging              # or the wheel attached to the GitHub release
-pip install "pylibkriging[sklearn]"   # + scikit-learn interface
-```
-
 ## Documentation and gallery
 
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 15px; line-height: 1.35;">
@@ -106,57 +103,51 @@ pip install "pylibkriging[sklearn]"   # + scikit-learn interface
 
 ## One core, six languages: the same fit
 
-<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px;">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px;">
 <div>
 **Python** (`pip install pylibkriging`)
 
-```python
-import numpy as np, pylibkriging as lk
+<pre class='prettyprint lang-python'>import numpy as np, pylibkriging as lk
 X = np.random.rand(20, 2)
 y = np.sin(3 * X[:, 0]) + X[:, 1]**2
-k = lk.Kriging(y, X, "matern5_2")
-m, s, *_ = k.predict(Xn, return_stdev=True)
-k.save("k.json")
-```
+k = lk.<b>Kriging</b>(y, X, "matern5_2")
+m, s, *_ = k.<b>predict</b>(Xn, return_stdev=True)
+k.<b>save</b>("k.json")</pre>
 </div>
 <div>
 **R** (`install.packages("rlibkriging")`)
 
-```r
-library(rlibkriging)
-X <- matrix(runif(40), ncol = 2)
-y <- sin(3 * X[, 1]) + X[, 2]^2
-k <- Kriging(y, X, kernel = "matern5_2")
-p <- predict(k, Xn, return_stdev = TRUE)
-k_py <- load("k.json")   # saved in Python
-```
+<pre class='prettyprint lang-r'>library(rlibkriging)
+X &lt;- matrix(runif(40), ncol = 2)
+y &lt;- sin(3 * X[, 1]) + X[, 2]^2
+k &lt;- <b>Kriging</b>(y, X, kernel = "matern5_2")
+p &lt;- <b>predict</b>(k, Xn, return_stdev = TRUE)
+k_py &lt;- <b>load</b>("k.json")   # saved in Python</pre>
 </div>
 <div>
-**Octave / Matlab** (`mlibkriging`)
+**Octave / Matlab** (archive from the GitHub releases)
 
-```matlab
+<pre class='prettyprint lang-matlab'>untar("mLibKriging_&lt;version&gt;_&lt;OS&gt;.tgz", "mlk")
+addpath("mlk")
 X = rand(20, 2);
 y = sin(3 * X(:, 1)) + X(:, 2).^2;
-k = Kriging(y, X, "matern5_2");
-[m, s] = k.predict(Xn, true, false, false);
-```
+k = <b>Kriging</b>(y, X, "matern5_2");
+[m, s] = k.<b>predict</b>(Xn, true, false, false);</pre>
 </div>
 <div>
 **Julia** (`JLibKriging`)
 
-```julia
-using JLibKriging
+<pre class='prettyprint lang-julia'>using JLibKriging
 X = rand(20, 2)
 y = sin.(3 .* X[:, 1]) .+ X[:, 2] .^ 2
-k = Kriging(y, X, "matern5_2")
-p = predict(k, Xn; return_stdev=true)
-```
+k = <b>Kriging</b>(y, X, "matern5_2")
+p = <b>predict</b>(k, Xn; return_stdev=true)</pre>
 </div>
 </div>
 
 <div class="small">Same C++ core, same defaults (`regmodel="constant"`, `optim="BFGS4"`, `objective="LL"`), same
-fitted values; the C++ API is `Kriging(y, X, "matern5_2")` as well. Every method is listed per language in
-`bindings/README.md`.</div>
+fitted values. Every method per language: `bindings/README.md`. The Linux Octave archive is built for Octave 6
+(Ubuntu 22.04); for another version, build from source.</div>
 
 ## Classes and operations
 
@@ -561,20 +552,23 @@ wo = lk.WarpKriging(yo, Xo, ["ordinal(5)", "none"], "matern5_2")        # level 
 
 ```{python cat-plot, echo = FALSE, fig.height = 3.9}
 xs = np.linspace(0, 1, 200); cols = [BLUE, RED, ORANGE, TEAL, GREY]
-at = lambda m, l: np.ravel(m.predict(np.column_stack([np.full(200, float(l)), xs]), return_stdev=False)[0])
+at = lambda m, l: [np.ravel(v) for v in m.predict(np.column_stack([np.full(200, float(l)), xs]), return_stdev=True)[:2]]
+def curve(ax, m, s, col, lab=None):
+    band(ax, xs, m, s, col=col, lab=None); ax.plot(xs, m, color=col, label=lab)
 E = np.asarray(wc.warp_params()).reshape(4, 2, order="F"); th_c = np.asarray(wc.theta()).ravel()[:2]
 m52 = lambda u: (1 + np.sqrt(5) * u + 5 * u**2 / 3) * np.exp(-np.sqrt(5) * u)
 Cl = np.array([[np.prod(m52(np.abs(E[i] - E[j]) / th_c)) for j in range(4)] for i in range(4)])
 fig, axs = plt.subplots(2, 3, figsize=(10, 3.9), gridspec_kw={"width_ratios": [1.2, 1.2, 0.9]})
 ax = axs[0, 0]
 for l in range(4):
-    ax.plot(xs, at(wc, l), color=cols[l], label=f"level {l}"); ax.plot(xc[lev == l], yc[lev == l], "o", color=cols[l], ms=3)
+    curve(ax, *at(wc, l), cols[l], f"level {l}"); ax.plot(xc[lev == l], yc[lev == l], "o", color=cols[l], ms=3)
 ax.set_title("categorical: 4 levels, 39 points", fontsize=10); ax.legend(fontsize=6, ncol=2, loc="lower left")
 ax = axs[0, 1]; t1 = curves[1](xs)
-p0 = np.ravel(lk.Kriging(yc[lev == 1], xc[lev == 1].reshape(-1, 1), "matern5_2").predict(xs.reshape(-1, 1), return_stdev=False)[0]); p1 = at(wc, 1)
+k1 = lk.Kriging(yc[lev == 1], xc[lev == 1].reshape(-1, 1), "matern5_2")
+p0, s0 = [np.ravel(v) for v in k1.predict(xs.reshape(-1, 1), return_stdev=True)[:2]]; p1, s1 = at(wc, 1)
 ax.plot(xs, t1, "--", color=GREY)
-ax.plot(xs, p0, color=ORANGE, label=f"level 1 alone: RMSE {rmse(p0, t1):.2f}")
-ax.plot(xs, p1, color=RED, label=f"categorical: RMSE {rmse(p1, t1):.2f}")
+curve(ax, p0, s0, ORANGE, f"level 1 alone: RMSE {rmse(p0, t1):.2f}")
+curve(ax, p1, s1, RED, f"categorical: RMSE {rmse(p1, t1):.2f}")
 ax.plot(xc[lev == 1], yc[lev == 1], "o", color=RED); ax.legend(fontsize=7, loc="lower left")
 ax.set_title("level 1 (3 points) borrows from level 0", fontsize=10)
 ax = axs[0, 2]; ax.imshow(Cl, cmap="Blues", vmin=0, vmax=1); ax.set_xticks(range(4)); ax.set_yticks(range(4))
@@ -584,9 +578,9 @@ ax.set_title("learned level correlation", fontsize=10)
 ko = lk.Kriging(yo, Xo, "matern5_2"); T = np.concatenate([h(l, xs) for l in range(5)])
 for ax, m, name in [(axs[1, 0], ko, "Kriging on the level index"), (axs[1, 1], wo, "ordinal")]:
     for l in range(5):
-        ax.plot(xs, h(l, xs), "--", color=cols[l], lw=0.8); ax.plot(xs, at(m, l), color=cols[l], label=f"{l}")
+        ax.plot(xs, h(l, xs), "--", color=cols[l], lw=0.8); curve(ax, *at(m, l), cols[l], f"{l}")
         ax.plot(xo[lo == l], yo[lo == l], "o", color=cols[l], ms=3)
-    ax.set_title(f"{name}: RMSE {rmse(np.concatenate([at(m, l) for l in range(5)]), T):.2f}", fontsize=10)
+    ax.set_title(f"{name}: RMSE {rmse(np.concatenate([at(m, l)[0] for l in range(5)]), T):.2f}", fontsize=10)
 axs[1, 0].legend(fontsize=6, ncol=5, loc="lower left", columnspacing=0.8, handlelength=1)
 z = np.r_[0, np.cumsum(np.exp(np.ravel(wo.warp_params())))]; z = z / z[-1]
 ax = axs[1, 2]
@@ -597,7 +591,7 @@ ax.set_title("level positions (rescaled)", fontsize=10)
 plt.tight_layout(); plt.show()
 ```
 
-<div class="tiny">Dashed: truth. `ordinal` (5 levels, 3 points each) finds that levels 0–2 are close and far from 3–4; the plain index
+<div class="tiny">Dashed: truth; bands: 95 % CI. `ordinal` (5 levels, 3 points each) finds that levels 0–2 are close and far from 3–4; the plain index
 forces equal gaps. Parameters: L·q for `categorical(L,q)`, L − 1 for `ordinal(L)`.</div>
 
 ## Neural warping: `MLPKriging`
