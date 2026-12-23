@@ -1,6 +1,6 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc5** (2026-12-13) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc6** (2026-12-22) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
 rc2 (2026-12-03) is rc1 with that build fixed. rc3 (2026-12-08) is rc2 with:
 - three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
@@ -26,27 +26,49 @@ rc5 is rc4 with:
   `rlibkriging::predict(k, ...)` works as in 1.x (DiceView's `sectionview()`, `sectionview3d()`...
   failed with the R package of the libKriging release).
 
+rc6 is rc5 with (fits on the training data do not change; draws and values beyond the training range do):
+- C++ `Kriging::simulate` of a nugget model draws the noisy response by default, as the bindings
+  did; `simulateVecchia` / `simulateNystrom` too, and `method = "nystrom"` accepts `with_nugget` /
+  `with_noise` in every binding (#549, §21 below; the same model and seed gave different draws in
+  C++ and in the bindings);
+- `WarpKriging`: the `kumaraswamy`, `knots` and `boxcox` warps extend linearly beyond the training
+  range instead of clamping (#553, §28 below): predictions there differ from the one at the bound,
+  and `update(refit = false)` with new points beyond the range no longer makes the covariance
+  singular;
+- `MLPKriging`: explicit `theta` and network weights (`mlp_params`) in every binding, and `copy()`
+  of `MLPKriging` / `WarpKriging` is a copy of the model, no longer a refit (#552);
+- an empty `WarpKriging` noise means "no noise" and Octave / MATLAB take `[]` for any omitted
+  argument (#551, #552);
+- a C++ program built against the installed library gets the Armadillo definitions of the library
+  (it crashed at the first `fit`; #552);
+- R: `logLikelihoodFun` / `logMargPostFun` of a noise model with `theta` alone (#549), the
+  `load.<Class>()` / `class_saved()` loaders exported (#549); `fork()` safety of the
+  committed-residual counters (#547, #548); documentation fixes (#549, #550);
+- Octave (Linux): one package for Octave 6 to 11 (the MEX file no longer links `liboctinterp`; the
+  installed package is tested in Octave 6.4 to 11.1), and `NestedKriging.m` /
+  `linearalgebra_check.m` installed and packaged (#555).
+
 The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
 ## Packages of the release candidate
 
-| Package | Version of `2.0.0-rc5` | Where |
+| Package | Version of `2.0.0-rc6` | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc5"` | archives on the GitHub pre-release `v2.0.0-rc5` |
-| Python `pylibkriging` | `2.0.0rc5` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-5` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc5_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc5_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc5` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc6"` | archives on the GitHub pre-release `v2.0.0-rc6` |
+| Python `pylibkriging` | `2.0.0rc6` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
+| R `rlibkriging` | `1.99-6` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc6_*` | GitHub pre-release |
+| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc6_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
+| Julia | `2.0.0-rc6` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
 
 Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc5` once on an index. A release candidate is for testing: rebuild
+`pip install pylibkriging==2.0.0rc6` once on an index. A release candidate is for testing: rebuild
 and reinstall with the final 2.0.0.
 
 ## Breaking changes
 
-2.0 changes defaults, fitted results and APIs. The 27 items, numbered as the migration guide:
+2.0 changes defaults, fitted results and APIs. The 28 items, numbered as the migration guide:
 
 **Defaults and fitted results** — expect different numbers for the same call:
 
@@ -69,6 +91,9 @@ and reinstall with the final 2.0.0.
   (#534; `set_max_restart(0)` turns it off, with the restarts of §9).
 - §11 `sigma2` / `nugget` exactly 0 when `y` lies in the span of the trend (#450).
 - §12 thread budget, parallel multistart, budget 1 in forked children (#415, #446, #460).
+- §28 (new in rc6) `WarpKriging` `kumaraswamy` / `knots` / `boxcox` extended linearly beyond the
+  training range instead of clamped onto the bound (#553): predictions, simulations and updates
+  beyond the range change, nothing inside it.
 
 **API** — code that may fail or change meaning:
 
@@ -161,7 +186,12 @@ rlibkriging do not.
 - **Bindings**: `var_scale` of `MLPKriging` is not exposed in the bindings (#435); Python
   `MLPKriging` has no `optim()` accessor.
 - **CI**: the `python-notebooks` job hung twice at the 1 h cell timeout on Linux and passed on rerun
-  (#473), not investigated.
+  (#473, #512), not investigated; on #553 (2026-12-19) it failed once on plain `Kriging` fits
+  ("All N optimization attempts failed") and passed on rerun of the same commit, cause not
+  identified.
+- **Multistart optimum**: on some smooth functions `"BFGS10"` ends in a worse local optimum than
+  1.2.2 found (six_hump_camel, n = 30, `matern5_2`: Q2 0.834 vs 0.998; #533, measured in #537, the
+  fits are not changed in 2.0). More starts (`"BFGS50"`) reach it.
 
 ## Validation of the release candidate
 

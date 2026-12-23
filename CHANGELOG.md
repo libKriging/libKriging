@@ -11,127 +11,14 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc5. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
-
-### Added
-
-- MLPKriging: explicit `theta` and network weights `mlp_params` in every binding: entries
-  `theta` / `mlp_params` (numeric vectors) of `parameters` in Python, R and Octave/MATLAB (the
-  other entries stay tuning options: `max_iter_adam`, `adam_lr`, ...), keywords `theta=` /
-  `mlp_params=` in Julia, for the constructor and `fit`. With `optim = "none"` they are used as
-  is. New accessor `mlp_params()` (C++ and every binding) for the flat weights (their count
-  follows from `hidden_dims`, `d_out` and `d`), C++ field `Parameters::mlp_params` and
-  `fit(..., Parameters, tuning, method)` taking both. They were refused (Python, Octave) or
-  turned into strings and ignored (R, Julia). `Parameters::warp_params` (1.2) stays as a
-  deprecated name of `mlp_params` (both at once raise); a `theta` / `mlp_params` / `warp_params`
-  string tuning option, which the fit ignored, now raises.
-- `WarpKriging(other, ExplicitCopySpecifier)` and `MLPKriging(other, ExplicitCopySpecifier)`: deep
-  copy of the model as it is (data, warps, theta, sigma2, settings, fitted or not).
-
-### Fixed
-
-- Octave (Linux): the MEX file of the `mLibKriging_*_Linux-x86_64.tgz` archive loads in Octave 6 to
-  11, instead of only the major version it was built with (6): it is no longer linked to
-  `liboctinterp`, and always exports the symbol Octave 10+ requires. The CI and the release workflow
-  run the binding tests on the installed package in Octave 6.4, 7.3, 8.4, 9.4, 10.3 and 11.1
-  (`tools/release/test-octave-package.sh`).
-- Octave/MATLAB: `NestedKriging.m` and `linearalgebra_check.m` were missing from the installed files
-  and the release archives: `NestedKriging` could not be used from them.
-- WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
-  `boxcox` warps. These warps map their inputs from the training range onto a reference interval
-  and clamped those beyond it onto the bound (below it only, for `boxcox`), so distinct points
-  coincided in the warped space: `update(refit = FALSE)` with two such points made the covariance
-  singular (`sigma2` ~ 1e12, "solve(): system is singular"), and a prediction beyond the range
-  was the one at the bound, a training point (stdev ~ 0). They now extend linearly: slope 1 for
-  `kumaraswamy` (its mean slope), the end slopes for `knots`, the mean slope from the positivity
-  floor for `boxcox`. Inside the range nothing changes (fits are unchanged); predictions,
-  simulations and updates beyond it change.
-- MLPKriging `copy()` (Python, R, Octave/MATLAB, Julia) returns the same model: it built a new
-  model and refitted it on the data with the default options (`optim`, `regmodel`, `normalize`,
-  tuning, explicit seeds lost), so the copy predicted otherwise; the Octave one also cast the
-  object reference to a pointer. WarpKriging `copy()` keeps `optim()` / `objective()` / `method()`
-  (reset by `clone_for_thread()`), and copies an unfitted model as unfitted (Python, R, Octave
-  marked it fitted).
-- WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
-  `Parameters::noise`), so every binding accepts it: Octave/MATLAB `[]` as the `noise` argument
-  of the constructor / `fit` or as the `noise` field of the parameters struct, R `noise =
-  numeric(0)`, Python / Julia an empty array. It raised "parameters.noise has 0 elements but y
-  has n"; a non-empty noise of another length still raises.
-- Fork safety: the mutex of the committed-residual counters, taken at the end of every noise-free
-  fit, is held by the `pthread_atfork` handlers like the `rcond` one, so the child of a `fork()`
-  made while another thread ends a fit no longer inherits it locked (#547).
-- R: `logLikelihoodFun(k, theta)` and `logMargPostFun(k, theta)` of a noise model (`noise =
-  "nugget"` or a variance vector) with `theta` alone (`d` values) use the fitted alpha / sigma2,
-  as C++, Python and Julia do; the vector was cut in rows of `d + 1` values, so `theta_1` was
-  taken as alpha / sigma2 (wrong values, a recycling warning only; e.g. the log-likelihood
-  surface of `bindings/R/noisekriging_branin2d_r.ipynb`, re-executed). `d + 1` values remain
-  one full point and a matrix one point per row, a scalar one point of `d` equal ranges; for a noise model, a
-  vector of another length that is not a multiple of `d` now raises. Noise-free models unchanged
-  (#549).
-- R: `class_saved()`, `load.WarpKriging()`, `load.MLPKriging()` and `load.NestedKriging()`
-  exported, as documented (only `rlibkriging:::` reached them; `load()` was unaffected; #549).
-- Documentation: the Octave example of `README.md` and `bindings/Octave/README.md` calls
-  `simulate(nsim, seed, X, will_update)` (`will_update` is required: the 3-argument call
-  raised); `bindings/README.md`, "Cross-language Load": the Python loaders are
-  `<Class>.load(file)` and `pylibkriging.load(file)` (no `load_kriging` /
-  `load_warp_kriging` / `load_mlp_kriging` in Python), NestedKriging added;
-  `skills/libkriging/SKILL.md` §5 no longer describes the `LK_*` environment variables as
-  read (ignored since #523) (#549).
-- C++ (**changes results**): `Kriging::simulate(nsim, seed, X_n, will_update)`,
-  `simulate(nsim, seed, X_n, method, will_update)`, `simulateVecchia` and `simulateNystrom` of a
-  nugget model draw the noisy response by default (`with_nugget = true`), as the R / Python / Julia
-  bindings; they drew the latent process, so the same model and seed gave different draws in C++
-  and in the bindings (`simulateVecchia` had an explicit `with_nugget = false` default).
-  `simulateNystrom` takes `with_nugget` and `with_noise` (noise variances) as `simulateVecchia`:
-  `method = "nystrom"` (C++ and every binding) now simulates the noisy response of a nugget model
-  by default and accepts `with_nugget` / `with_noise`, where it raised (latent process only).
-  Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
-  now passes the flag to C++ (it relied on the former latent default). Documented in
-  `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
-- Documentation (rc5 review, points 7 to 14): README, the Matlab job of `main.yml` runs (Linux, R2024b,
-  through `matlab-actions`) and a Matlab package is released for Linux since 2.0.0-rc1, where the README
-  said the job was disabled; the Python notebooks of `bindings/Python` re-executed with 2.0 (they showed
-  1.2.2 outputs); `docs/Settings.md` lists `set_num_nugget`, `check_chol_rcond`, `set_chol_warning`
-  (all bindings) and `set_chol_residual_tol` (C++); `bindings/README.md`, R `linalg_<name>` (exported)
-  instead of `rlibkriging:::`; `commands/simulate.md`, a plain double holding an integer is accepted as
-  `nsim` / `seed` in Octave / MATLAB, and a nugget model simulates the noisy response by default;
-  `commands/fit.md`, `vecchia` / `nystrom` also take a nugget or noise model with `objective = "LL"`;
-  `docs/math/Warping-MLP.md`, the `"BFGS"` default restarts a run ended on a bound (`max_restart`);
-  Julia module named `JLibKriging` (installed package) or `jlibkriging` (build from this repository)
-  consistently in the user documentation; typo in `Kriging.hpp`.
-- C++ API: a program built against the installed library (`find_package(libKriging)`,
-  target `libKriging::Kriging`) gets the Armadillo definitions of the library (`ARMA_32BIT_WORD`,
-  the `lkalloc` allocator), exported with the target: without them `arma::mat` had another
-  layout in the program and the first `fit` crashed (segmentation fault).
-- Octave / MATLAB: an optional argument given as `[]` is taken as omitted, whatever its type
-  (`noise_model`, `method`, `regmodel`, a flag...): `Kriging(y, X, k, "constant", false, "none",
-  "LL", P, [], [], [])` raised "parameter 8 'noise_model' is not a string", while `[]` already
-  stood for an unused `parameters` / `noise`.
-
-### Developer
-
-- `binding-api.yml` compares what the bindings compute, not only their method names: each
-  binding and a C++ program built against the installed library compute the same values on a
-  fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
-  models, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`
-  (fitted, and with explicit `theta` and network weights), the default of `simulate`,
-  `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
-  language), and
-  `compare_values.py` fails on any difference with C++. It would have caught the `simulate`
-  default of a nugget model (C++ against the bindings), the R `logLikelihoodFun` of a noise
-  model and the Octave `[]` arguments fixed in #549 and here. The R listing keeps only the
-  exported functions (the non-exported `load.<Class>()` / `class_saved()` of rc5 were listed).
-- `fork() during concurrent fits` (`ConcurrentCallsTest`): a child that hangs in OpenBLAS's
-  buffer allocator lock (`blas_memory_alloc`, held by a parent's thread at `fork()`, OpenBLAS
-  builds without `USE_TLS`) is reported as a warning, any other hang still fails; the OpenBLAS
-  limitation is documented with MKL's in `docs/dev/parallel.md` section 7 (#547).
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12) and **2.0.0-rc5** (2026-12-13) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12), **2.0.0-rc5** (2026-12-13) and **2.0.0-rc6** (2026-12-22) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -304,6 +191,10 @@ only during the 2.0 development cycle (never in a release), and 1.2.x code using
 - **At the version bump (#471)**: shared library `libKriging.so.2` (SONAME = major), CMake package
   `SameMajorVersion` (`find_package(libKriging 1.2)` does not accept 2.0), R package `2.0-0`:
   rebuild what links libKriging (§26).
+- **`WarpKriging` warps `kumaraswamy`, `knots`, `boxcox` extended linearly beyond the training
+  range** (#553; since rc6): inputs beyond the range were clamped onto the bound in 1.2.2 (below it
+  only, for `boxcox`). Predictions, simulations and `update` at such inputs change; fits on the
+  training data do not. No way back (§28).
 
 Not breaking with respect to 1.2.2, although changed during the 2.0 cycle: the long-range restart
 of a single start (added by #426, removed by #466 / #485 before any release: `"BFGS"` in 2.0 is the
@@ -311,6 +202,18 @@ of a single start (added by #426, removed by #466 / #485 before any release: `"B
 cycle, #448, #489) and the `Optim` thread settings other than the four named above.
 
 ### Added
+- MLPKriging: explicit `theta` and network weights `mlp_params` in every binding: entries
+  `theta` / `mlp_params` (numeric vectors) of `parameters` in Python, R and Octave/MATLAB (the
+  other entries stay tuning options: `max_iter_adam`, `adam_lr`, ...), keywords `theta=` /
+  `mlp_params=` in Julia, for the constructor and `fit`. With `optim = "none"` they are used as
+  is. New accessor `mlp_params()` (C++ and every binding) for the flat weights (their count
+  follows from `hidden_dims`, `d_out` and `d`), C++ field `Parameters::mlp_params` and
+  `fit(..., Parameters, tuning, method)` taking both. They were refused (Python, Octave) or
+  turned into strings and ignored (R, Julia). `Parameters::warp_params` (1.2) stays as a
+  deprecated name of `mlp_params` (both at once raise); a `theta` / `mlp_params` / `warp_params`
+  string tuning option, which the fit ignored, now raises (#552).
+- `WarpKriging(other, ExplicitCopySpecifier)` and `MLPKriging(other, ExplicitCopySpecifier)`: deep
+  copy of the model as it is (data, warps, theta, sigma2, settings, fitted or not) (#552).
 - `Optim::set_flat_start_correlation` / `get_flat_start_correlation` in C++ and every binding
   (#517, docs/Settings.md).
 - `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` in C++ and every binding
@@ -1050,6 +953,83 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- Octave (Linux): the MEX file of the `mLibKriging_*_Linux-x86_64.tgz` archive loads in Octave 6 to
+  11, instead of only the major version it was built with (6): it is no longer linked to
+  `liboctinterp`, and always exports the symbol Octave 10+ requires. The CI and the release workflow
+  run the binding tests on the installed package in Octave 6.4, 7.3, 8.4, 9.4, 10.3 and 11.1
+  (`tools/release/test-octave-package.sh`) (#555).
+- Octave/MATLAB: `NestedKriging.m` and `linearalgebra_check.m` were missing from the installed files
+  and the release archives: `NestedKriging` could not be used from them (#555).
+- WarpKriging: inputs beyond the training range stay distinct with the `kumaraswamy`, `knots` and
+  `boxcox` warps. These warps map their inputs from the training range onto a reference interval
+  and clamped those beyond it onto the bound (below it only, for `boxcox`), so distinct points
+  coincided in the warped space: `update(refit = FALSE)` with two such points made the covariance
+  singular (`sigma2` ~ 1e12, "solve(): system is singular"), and a prediction beyond the range
+  was the one at the bound, a training point (stdev ~ 0). They now extend linearly: slope 1 for
+  `kumaraswamy` (its mean slope), the end slopes for `knots`, the mean slope from the positivity
+  floor for `boxcox`. Inside the range nothing changes (fits are unchanged); predictions,
+  simulations and updates beyond it change (#553).
+- MLPKriging `copy()` (Python, R, Octave/MATLAB, Julia) returns the same model: it built a new
+  model and refitted it on the data with the default options (`optim`, `regmodel`, `normalize`,
+  tuning, explicit seeds lost), so the copy predicted otherwise; the Octave one also cast the
+  object reference to a pointer. WarpKriging `copy()` keeps `optim()` / `objective()` / `method()`
+  (reset by `clone_for_thread()`), and copies an unfitted model as unfitted (Python, R, Octave
+  marked it fitted) (#552).
+- WarpKriging: an empty `noise` vector means "no noise", as an absent one, in `fit` (C++
+  `Parameters::noise`), so every binding accepts it: Octave/MATLAB `[]` as the `noise` argument
+  of the constructor / `fit` or as the `noise` field of the parameters struct, R `noise =
+  numeric(0)`, Python / Julia an empty array. It raised "parameters.noise has 0 elements but y
+  has n"; a non-empty noise of another length still raises (#551).
+- Fork safety: the mutex of the committed-residual counters, taken at the end of every noise-free
+  fit, is held by the `pthread_atfork` handlers like the `rcond` one, so the child of a `fork()`
+  made while another thread ends a fit no longer inherits it locked (#547).
+- R: `logLikelihoodFun(k, theta)` and `logMargPostFun(k, theta)` of a noise model (`noise =
+  "nugget"` or a variance vector) with `theta` alone (`d` values) use the fitted alpha / sigma2,
+  as C++, Python and Julia do; the vector was cut in rows of `d + 1` values, so `theta_1` was
+  taken as alpha / sigma2 (wrong values, a recycling warning only; e.g. the log-likelihood
+  surface of `bindings/R/noisekriging_branin2d_r.ipynb`, re-executed). `d + 1` values remain
+  one full point and a matrix one point per row, a scalar one point of `d` equal ranges; for a noise model, a
+  vector of another length that is not a multiple of `d` now raises. Noise-free models unchanged
+  (#549).
+- R: `class_saved()`, `load.WarpKriging()`, `load.MLPKriging()` and `load.NestedKriging()`
+  exported, as documented (only `rlibkriging:::` reached them; `load()` was unaffected; #549).
+- Documentation: the Octave example of `README.md` and `bindings/Octave/README.md` calls
+  `simulate(nsim, seed, X, will_update)` (`will_update` is required: the 3-argument call
+  raised); `bindings/README.md`, "Cross-language Load": the Python loaders are
+  `<Class>.load(file)` and `pylibkriging.load(file)` (no `load_kriging` /
+  `load_warp_kriging` / `load_mlp_kriging` in Python), NestedKriging added;
+  `skills/libkriging/SKILL.md` §5 no longer describes the `LK_*` environment variables as
+  read (ignored since #523) (#549).
+- C++ (**changes results**): `Kriging::simulate(nsim, seed, X_n, will_update)`,
+  `simulate(nsim, seed, X_n, method, will_update)`, `simulateVecchia` and `simulateNystrom` of a
+  nugget model draw the noisy response by default (`with_nugget = true`), as the R / Python / Julia
+  bindings; they drew the latent process, so the same model and seed gave different draws in C++
+  and in the bindings (`simulateVecchia` had an explicit `with_nugget = false` default).
+  `simulateNystrom` takes `with_nugget` and `with_noise` (noise variances) as `simulateVecchia`:
+  `method = "nystrom"` (C++ and every binding) now simulates the noisy response of a nugget model
+  by default and accepts `with_nugget` / `with_noise`, where it raised (latent process only).
+  Octave / MATLAB still take `with_nugget` explicitly. R: `simulate(..., with_noise = FALSE)`
+  now passes the flag to C++ (it relied on the former latent default). Documented in
+  `bindings/README.md`, `docs/Migration-2.0.md` §21, `Kriging.hpp` and the skill references (#549).
+- Documentation (rc5 review, points 7 to 14): README, the Matlab job of `main.yml` runs (Linux, R2024b,
+  through `matlab-actions`) and a Matlab package is released for Linux since 2.0.0-rc1, where the README
+  said the job was disabled; the Python notebooks of `bindings/Python` re-executed with 2.0 (they showed
+  1.2.2 outputs); `docs/Settings.md` lists `set_num_nugget`, `check_chol_rcond`, `set_chol_warning`
+  (all bindings) and `set_chol_residual_tol` (C++); `bindings/README.md`, R `linalg_<name>` (exported)
+  instead of `rlibkriging:::`; `commands/simulate.md`, a plain double holding an integer is accepted as
+  `nsim` / `seed` in Octave / MATLAB, and a nugget model simulates the noisy response by default;
+  `commands/fit.md`, `vecchia` / `nystrom` also take a nugget or noise model with `objective = "LL"`;
+  `docs/math/Warping-MLP.md`, the `"BFGS"` default restarts a run ended on a bound (`max_restart`);
+  Julia module named `JLibKriging` (installed package) or `jlibkriging` (build from this repository)
+  consistently in the user documentation; typo in `Kriging.hpp` (#550).
+- C++ API: a program built against the installed library (`find_package(libKriging)`,
+  target `libKriging::Kriging`) gets the Armadillo definitions of the library (`ARMA_32BIT_WORD`,
+  the `lkalloc` allocator), exported with the target: without them `arma::mat` had another
+  layout in the program and the first `fit` crashed (segmentation fault) (#552).
+- Octave / MATLAB: an optional argument given as `[]` is taken as omitted, whatever its type
+  (`noise_model`, `method`, `regmodel`, a flag...): `Kriging(y, X, k, "constant", false, "none",
+  "LL", P, [], [], [])` raised "parameter 8 'noise_model' is not a string", while `[]` already
+  stood for an unused `parameters` / `noise` (#552).
 - **`load()` of an unfitted `MLPKriging` no longer crashes** (#543): the joint MLP is built at fit
   time from the input dimension of `X`, but `load()` built a 0-input network and read its weights
   from the empty `warp_params` of the file (segfault of the Python process, and of any C++ caller).
@@ -1357,6 +1337,21 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- `binding-api.yml` compares what the bindings compute, not only their method names: each
+  binding and a C++ program built against the installed library compute the same values on a
+  fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
+  models, `vecchia` / `nystrom` fits, a `WarpKriging` with and without noise, an `MLPKriging`
+  (fitted, and with explicit `theta` and network weights), the default of `simulate`,
+  `logLikelihoodFun` with `theta` alone, an optional argument given the "nothing" value of the
+  language), and
+  `compare_values.py` fails on any difference with C++. It would have caught the `simulate`
+  default of a nugget model (C++ against the bindings), the R `logLikelihoodFun` of a noise
+  model and the Octave `[]` arguments fixed in #549 and here. The R listing keeps only the
+  exported functions (the non-exported `load.<Class>()` / `class_saved()` of rc5 were listed) (#552).
+- `fork() during concurrent fits` (`ConcurrentCallsTest`): a child that hangs in OpenBLAS's
+  buffer allocator lock (`blas_memory_alloc`, held by a parent's thread at `fork()`, OpenBLAS
+  builds without `USE_TLS`) is reported as a warning, any other hang still fails; the OpenBLAS
+  limitation is documented with MKL's in `docs/dev/parallel.md` section 7 (#547).
 - **Memcheck job: tests in parallel, the slowest ones not under valgrind** (#541): the job took 2 h 05
   to more than 4 h (cancelled at its 240 min limit on #538), the 303 tests running one after the
   other while valgrind runs the threads of a process one at a time: one core of the runner's 4.
@@ -1709,6 +1704,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc6](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc6) | 2026-12-22 | Sixth release candidate of 2.0.0 (pre-release; Python `2.0.0rc6`, R `1.99-6`): rc5 + C++ `simulate` of a nugget model draws the noisy response as the bindings, `nystrom` simulate with `with_nugget` / `with_noise` (#549, results change), `WarpKriging` warps extended beyond the training range (#553, results change beyond it), MLPKriging explicit `theta` / `mlp_params` and `copy()` without refit (#552), empty WarpKriging noise and Octave `[]` arguments accepted (#551, #552), C++ package ABI fix (#552), fork safety (#548), R fixes and documentation (#549, #550), Octave Linux package loading in Octave 6 to 11 and `NestedKriging.m` installed (#555). |
 | [2.0.0-rc5](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc5) | 2026-12-13 | Fifth release candidate of 2.0.0 (pre-release; Python `2.0.0rc5`, R `1.99-5`): rc4 + `load()` of an unfitted `MLPKriging` no longer crashes (#543), R exports `predict` / `simulate` / `update` again (#544). |
 | [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539), shorter CI (#541, #542). |
 | [2.0.0-rc3](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc3) | 2026-12-08 | Third release candidate of 2.0.0 (pre-release; Python `2.0.0rc3`, R `1.99-3`): rc2 + three `Kriging` fit fixes from the duqling benchmark (flat starts #517, ranges at the upper bound #519, nugget share on a log scale #521) + the `LK_*` environment variables no longer read (#523) + the release workflows pinned to the AVX2 OpenBLAS kernels on Linux + test and benchmark changes (#516, #525 to #528). |
@@ -1741,8 +1737,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc5...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc6...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc6]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc5...v2.0.0-rc6
 [2.0.0-rc5]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc4...v2.0.0-rc5
 [2.0.0-rc4]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...v2.0.0-rc4
 [2.0.0-rc3]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc2...v2.0.0-rc3
