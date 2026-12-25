@@ -23,6 +23,15 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   `python-macos-wheel.yml` runs the Python tests on a wheel installed on an older macOS than the one
   that built it.
 
+### Development (CI, tests, benchmarks, studies)
+- CI: the `python-notebooks` and `binding-api` jobs set `OPENBLAS_CORETYPE=Haswell`, as the other
+  Linux jobs. On some runners, OpenBLAS 0.3.20 of Ubuntu 22.04 picked its `Cooperlake` kernels, which
+  give wrong results ("All N optimization attempts failed"), or its `Prescott` ones, about twice
+  slower at large n (n = 6000 exact fit of `subsetofdata_vs_cholesky.ipynb` over the 1 h cell
+  timeout). The notebooks job logs the CPU and runs `linearalgebra_check()` first, its cell timeout
+  is 30 min, and `run_notebooks.py` reports a timeout as a failure of that notebook, then runs the
+  next ones (#512).
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
