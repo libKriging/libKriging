@@ -1,0 +1,97 @@
+name: Python macOS wheel
+
+# The macOS wheel as release-python.yml builds it (tools/release/python-release.sh), then installed
+# and tested on an older macOS than the one that built it: main.yml only tests the build tree, on the
+# machine that built it, and cannot see a wheel that installs nowhere else.
+
+on:
+  push:
+    branches:
+      - master
+    paths: &paths
+      - 'setup.py'
+      - 'pyproject.toml'
+      - 'bindings/Python/pylibkriging/setup.py'
+      - 'bindings/Python/pylibkriging/CMakeLists.txt'
+      - 'tools/release/python-release.sh'
+      - 'tools/release/check_macos_wheel.py'
+      - '.github/workflows/python-macos-wheel.yml'
+  pull_request:
+    branches:
+      - '*'
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+
+jobs:
+  build:
+    name: Build (${{ matrix.python-version }})
+    runs-on: macOS-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.14"]   # oldest and newest of release-python.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build and check the wheel
+        shell: bash
+        env:
+          BUILD_NAME: linux-macos
+          GIT_TAG: ${{ github.sha }}   # only displayed by the script
+        run: |
+          sw_vers
+          python3 -m pip install -r bindings/Python/pylibkriging/requirements.txt \
+                                 -r bindings/Python/pylibkriging/dev-requirements.txt
+          tools/release/python-release.sh
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.python-version }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  test:
+    name: Test on macOS 15 (${{ matrix.python-version }})
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel-${{ matrix.python-version }}
+          path: dist
+      - name: Install the wheel and run the Python tests
+        shell: bash
+        run: |
+          sw_vers
+          python3 -m pip install dist/*.whl
+          python3 -m pip install -r bindings/Python/pylibkriging/dev-requirements.txt
+          python3 -m pip install --prefer-binary -r bindings/Python/pylibkriging/optional-test-requirements.txt
+          python3 -c "import pylibkriging as lk; print(lk.__version__, lk.__file__)"
+          python3 -m pytest bindings/Python/pylibkriging/tests

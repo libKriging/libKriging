@@ -14,6 +14,15 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Fixed
+- Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
+  macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
+  were tagged `universal2` although they only contain arm64 code: they are now tagged
+  `macosx_11_0_arm64`. On an Intel Mac, `pip` builds the source distribution. The release checks the
+  tag against the binaries (`tools/release/check_macos_wheel.py`), and the new workflow
+  `python-macos-wheel.yml` runs the Python tests on a wheel installed on an older macOS than the one
+  that built it.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
