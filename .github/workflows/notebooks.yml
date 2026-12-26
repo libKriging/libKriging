@@ -30,13 +30,18 @@ env:
   # NestedKriging's OpenMP loop can hang on a 2-core runner (the same class of issue
   # main.yml already works around for the Windows Python/Octave jobs)
   OMP_NUM_THREADS: 1
+  # Ubuntu 22.04's OpenBLAS 0.3.20 picks its kernels from the CPU of the runner: "Cooperlake" gives
+  # wrong results (every exact fit fails), and a CPU it does not know falls back to "Prescott"
+  # (SSE3), about twice slower at large n (#429, #512). The AVX2 kernels are correct and available on
+  # every x86 runner, as in main.yml.
+  OPENBLAS_CORETYPE: Haswell
 
 jobs:
   python-notebooks:
     runs-on: ubuntu-22.04
-    # docs/math/subsetofdata_vs_cholesky.ipynb's full-data exact fit (n=6000,
-    # single-threaded under OMP_NUM_THREADS=1) alone takes ~20 min on a 4-core
-    # machine and up to ~30 min on a slower runner: room for it plus the rest.
+    # The longest cell is the full-data exact fit of docs/math/subsetofdata_vs_cholesky.ipynb
+    # (n=6000, single-threaded under OMP_NUM_THREADS=1): the whole notebook took 90 s to 11 min
+    # from 2026-11-23 to 2026-12-22, depending on the runner.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -60,9 +65,22 @@ jobs:
       - name: Build and install pylibkriging
         run: python -m pip install --no-build-isolation .
 
+      # CPU and OpenBLAS kernels in the log, and a clear failure if this BLAS is wrong on this CPU
+      - name: Check the BLAS
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          python - <<'PY'
+          import sys
+          import pylibkriging as lk
+          check = lk.linearalgebra_check()
+          print(check["backend"])
+          print(check["report"])
+          sys.exit(0 if check["ok"] else 1)
+          PY
+
       - name: Execute the notebooks
         # The "Installation" cells of the notebooks (venv, pip, cmake) are not run:
         # the environment is the one prepared above.
         run: |
-          python tools/notebooks/run_notebooks.py --skip-setup --kernel python3 --timeout 3600 \
+          python tools/notebooks/run_notebooks.py --skip-setup --kernel python3 --timeout 1800 \
             bindings/Python/*.ipynb docs/math/*.ipynb

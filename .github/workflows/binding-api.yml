@@ -96,6 +96,9 @@ jobs:
       - name: Install dependencies
         shell: bash
         run: |
+          # OpenBLAS 0.3.20 of Ubuntu 22.04 (pulled by octave) is wrong with its Cooperlake
+          # kernels: AVX2 kernels, as in main.yml (#429, #512)
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
           tools/linux-macos/apt-install.sh --update liblapack-dev
           case "${{ matrix.binding }}" in
             octave) tools/linux-macos/apt-install.sh --no-install-recommends octave liboctave-dev libopenblas0 ;;

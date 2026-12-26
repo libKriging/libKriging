@@ -185,10 +185,10 @@ rlibkriging do not.
   gauss kernel stdev (#425).
 - **Bindings**: `var_scale` of `MLPKriging` is not exposed in the bindings (#435); Python
   `MLPKriging` has no `optim()` accessor.
-- **CI**: the `python-notebooks` job hung twice at the 1 h cell timeout on Linux and passed on rerun
-  (#473, #512), not investigated; on #553 (2026-12-19) it failed once on plain `Kriging` fits
-  ("All N optimization attempts failed") and passed on rerun of the same commit, cause not
-  identified.
+- **OpenBLAS 0.3.20 (Ubuntu 22.04)**: wrong results with its `Cooperlake` kernels, slow `Prescott`
+  kernels on the CPUs it does not know (FAQ, `linearalgebra_check()`). Set
+  `OPENBLAS_CORETYPE=Haswell` before starting the process. This explains the intermittent failures
+  of the `python-notebooks` CI job (#512).
 - **Multistart optimum**: on some smooth functions `"BFGS10"` ends in a worse local optimum than
   1.2.2 found (six_hump_camel, n = 30, `matern5_2`: Q2 0.834 vs 0.998; #533, measured in #537, the
   fits are not changed in 2.0). More starts (`"BFGS50"`) reach it.
