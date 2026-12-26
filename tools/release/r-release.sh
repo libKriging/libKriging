@@ -75,13 +75,34 @@ case $ARCH in
     tar czvf "${RELEASE_FILE}" -C "${TMP_DIR}" .
     ;;
   Darwin)
-    MACOS_VERSION=$(/usr/libexec/PlistBuddy -c "Print:ProductVersion" /System/Library/CoreServices/SystemVersion.plist)
-    ARCHZ="macOS${MACOS_VERSION}-$(uname -m)"
+    # The oldest macOS the archive is built for (MACOSX_DEPLOYMENT_TARGET), not the one of the runner
+    if [ -z "${MACOSX_DEPLOYMENT_TARGET}" ]; then
+      echo "MACOSX_DEPLOYMENT_TARGET is required, from the build of the library on"
+      exit 1
+    fi
+    ARCHZ="macOS${MACOSX_DEPLOYMENT_TARGET}-$(uname -m)"
     tar xzvf "${PREFIX}_${RVER}.tgz" -C "${TMP_DIR}"
-    cp -a ${BUILD_DIR:-build}/installed/lib/libarmadillo.*.dylib "${TMP_DIR}"/rlibkriging/libs/ || echo "Warning: no armadillo shared lib to copy"
-    cp -a ${BUILD_DIR:-build}/installed/lib/libKriging.*.dylib "${TMP_DIR}"/rlibkriging/libs/ || echo "Warning: no libKriging shared lib to copy"
+    LIBS_DIR="${TMP_DIR}"/rlibkriging/libs
+    cp -a ${BUILD_DIR:-build}/installed/lib/libarmadillo.*.dylib "${LIBS_DIR}"/
+    cp -a ${BUILD_DIR:-build}/installed/lib/libKriging.*.dylib "${LIBS_DIR}"/
+    cp -a ${BUILD_DIR:-build}/installed/lib/liblbfgsb_cpp*.dylib "${LIBS_DIR}"/
+    for lib in "${LIBS_DIR}"/*.dylib "${LIBS_DIR}"/rlibkriging.so; do
+      [ -L "$lib" ] && continue
+      # the libraries are next to rlibkriging.so (@loader_path): drop the paths of the build machine
+      otool -l "$lib" | awk '/LC_RPATH/ { r=1 } r && $1 == "path" { print $2; r=0 }' | grep '^/' | while read -r rpath; do
+        install_name_tool -delete_rpath "$rpath" "$lib"
+      done || true
+      otool -l "$lib" | grep -q "path @loader_path" || install_name_tool -add_rpath @loader_path "$lib"
+      # libR through the link to the current version of R: the path of the R that built the package
+      # (.../Versions/4.2-arm64/...) does not exist with another one
+      otool -L "$lib" | awk '/R.framework\/Versions\// { print $1 }' | while read -r libr; do
+        install_name_tool -change "$libr" "/Library/Frameworks/R.framework/Resources/lib/$(basename "$libr")" "$lib"
+      done
+      codesign --force --sign - "$lib"  # the edits invalidate the signature, required on arm64
+    done
     RELEASE_FILE=${PREFIX}_${GIT_TAG#v}_${ARCHZ}.tgz
     tar czvf "${RELEASE_FILE}" -C "${TMP_DIR}" .
+    python3 tools/release/check_macos_package.py --max-macos "${MACOSX_DEPLOYMENT_TARGET}" "${RELEASE_FILE}"
     ;;
   MSYS_NT*|MINGW64_NT*) # Windows
     ARCHZ="$(uname -s | awk -F- '{ print $1$2 }')-$(uname -m)" # remove trailing release

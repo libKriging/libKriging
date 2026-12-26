@@ -45,7 +45,7 @@ case $ARCH in
     fi
     python3 ./bindings/Python/pylibkriging/setup.py bdist_wheel
     if [[ "$ARCH" == Darwin ]]; then
-      python3 tools/release/check_macos_wheel.py --max-macos "${MACOSX_DEPLOYMENT_TARGET}" dist/*.whl
+      python3 tools/release/check_macos_package.py --max-macos "${MACOSX_DEPLOYMENT_TARGET}" dist/*.whl
     fi
     # Temporarily disable tests to focus on build
     # pip install pylibkriging --no-index -f ./dist
