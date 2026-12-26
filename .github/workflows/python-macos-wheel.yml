@@ -14,7 +14,7 @@ on:
       - 'bindings/Python/pylibkriging/setup.py'
       - 'bindings/Python/pylibkriging/CMakeLists.txt'
       - 'tools/release/python-release.sh'
-      - 'tools/release/check_macos_wheel.py'
+      - 'tools/release/check_macos_package.py'
       - '.github/workflows/python-macos-wheel.yml'
   pull_request:
     branches:

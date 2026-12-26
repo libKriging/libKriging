@@ -1,0 +1,116 @@
+name: macOS archives
+
+# The macOS archives of release-r.yml and release-cpp.yml, installed on another machine with an older
+# macOS and other versions of R than the one that built them: the tests of the release run on the build
+# machine, where the paths of the build exist, and cannot see an archive that loads nowhere else.
+
+on:
+  push:
+    branches:
+      - master
+    paths: &paths
+      - 'bindings/R/rlibkriging/src/Makevars'
+      - 'bindings/R/rlibkriging/DESCRIPTION'
+      - 'bindings/R/tools/**'
+      - 'tools/r-linux-macos/**'
+      - 'tools/release/r-release.sh'
+      - 'tools/release/check_macos_package.py'
+      - '.github/workflows/macos-archives.yml'
+  pull_request:
+    branches:
+      - '*'
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "11.0"   # as release-r.yml and release-cpp.yml
+
+jobs:
+  build:
+    name: Build the archives
+    runs-on: macOS-latest
+    timeout-minutes: 90
+    env:
+      MODE: Release
+      ENABLE_PYTHON_BINDING: "off"
+      ENABLE_OCTAVE_BINDING: "off"
+      GIT_TAG: v0.0.0   # only the name of the archives
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.2'   # as release-r.yml
+      - uses: lukka/get-cmake@v4.3.2
+        with:
+          cmakeVersion: '~3.24.0'
+      - name: R archive
+        shell: bash
+        env:
+          BUILD_NAME: r-linux-macos
+          BUILD_DIR: build
+        run: |
+          sw_vers
+          tools/r-linux-macos/build.sh
+          tools/release/r-release.sh
+          mkdir dist && mv R-package/*.tgz dist/
+      - name: C++ archive
+        shell: bash
+        env:
+          BUILD_DIR: build-cpp
+          BUILD_TEST: "true"   # the bench programs, in the archive
+        run: |
+          tools/linux-macos/build.sh
+          tar czf dist/libKriging-macOS-cpp.tar.gz -C build-cpp/installed .
+          python3 tools/release/check_macos_package.py --max-macos "${MACOSX_DEPLOYMENT_TARGET}" dist/libKriging-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-archives
+          path: dist
+          if-no-files-found: error
+
+  test:
+    name: macOS 15, R ${{ matrix.r-version }}
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        r-version: ['4.2', 'oldrel', 'release']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r-version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-archives
+          path: dist
+      - name: Install the R archive and run the R tests
+        shell: bash
+        run: |
+          sw_vers
+          Rscript -e 'install.packages(c("Rcpp", "testthat", "foreach"))'
+          Rscript -e 'install.packages(Sys.glob("dist/rlibkriging_*.tgz"), repos = NULL)'
+          Rscript -e 'library(rlibkriging); print(sessionInfo())'
+          cd bindings/R/rlibkriging/tests && Rscript testthat.R
+      - name: Run the C++ archive
+        if: matrix.r-version == 'release'
+        shell: bash
+        run: |
+          mkdir cpp && tar xzf dist/libKriging-macOS-cpp.tar.gz -C cpp
+          export DYLD_LIBRARY_PATH="$PWD/cpp/lib"
+          cpp/bin/bench/bench-fit-protocol --optim BFGS --kernel gauss,matern5_2 --noise none \
+            --objective LL --function branin4 --n 15 --sets 1 --ntest 30 --candidates 1 --rcond-check 0

@@ -19,9 +19,16 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
   were tagged `universal2` although they only contain arm64 code: they are now tagged
   `macosx_11_0_arm64`. On an Intel Mac, `pip` builds the source distribution. The release checks the
-  tag against the binaries (`tools/release/check_macos_wheel.py`), and the new workflow
+  tag against the binaries (`tools/release/check_macos_package.py`), and the new workflow
   `python-macos-wheel.yml` runs the Python tests on a wheel installed on an older macOS than the one
   that built it.
+- R (macOS): the `rlibkriging_*_macOS*.tgz` archive of the releases loads outside of the machine that
+  built it. `liblbfgsb_cpp.dylib` was missing from it (at least since 1.2.2), it only accepted R 4.2,
+  and macOS 26. It now holds its libraries, uses the installed R of CRAN whatever its version, and is
+  built for macOS 11 and later (Apple Silicon); its name ends with `macOS11.0-arm64`, no longer with
+  the version of the runner. The package of CRAN was not concerned.
+- C++ (macOS): the `libKriging-*-macOS-cpp.tar.gz` archive is built for macOS 11 and later, no longer
+  for macOS 26 only.
 
 ## [2.0.0] - unreleased
 
