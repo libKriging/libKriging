@@ -110,6 +110,13 @@ jobs:
           echo "ENABLE_OCTAVE_BINDING=off" >> $GITHUB_ENV
           echo "ENABLE_R_BINDING=off"      >> $GITHUB_ENV
 
+      - name: Oldest macOS supported by the archive
+        # otherwise the compiler builds for the macOS of the runner; 11.0 is the first one on arm64
+        shell: bash
+        run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> $GITHUB_ENV
+        if: runner.os == 'macOS'
+
       - name: Define local variables Unix Like
         shell: bash
         run: |
@@ -199,6 +206,12 @@ jobs:
           else
             echo "Warning: build/installed directory not found"
           fi
+
+      - name: Check the macOS package
+        shell: bash
+        run: |
+          python3 tools/release/check_macos_package.py --max-macos "${MACOSX_DEPLOYMENT_TARGET}" cpp-package/*.tar.gz
+        if: runner.os == 'macOS'
 
       - name: Archive build artifacts
         uses: actions/upload-artifact@v4
