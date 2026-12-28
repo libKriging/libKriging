@@ -138,7 +138,7 @@ jobs:
           case "${{ matrix.binding }}" in
             r)      tools/linux-macos/apt-install.sh gfortran ;;
             octave) tools/linux-macos/apt-install.sh --no-install-recommends \
-                      octave liboctave-dev libopenblas0 gnuplot-nox ghostscript ;;
+                      octave liboctave-dev libopenblas0 gnuplot-nox ghostscript fonts-freefont-otf ;;
           esac
           python -m pip install nbclient nbformat ipykernel jupyter_client octave_kernel
 
@@ -173,7 +173,7 @@ jobs:
       - name: Execute the notebooks
         run: |
           case "${{ matrix.binding }}" in
-            r)      python tools/notebooks/run_notebooks.py bindings/R/*.ipynb ;;
+            r)      R_LIBS=${PWD}/bindings/R/Rlibs python tools/notebooks/run_notebooks.py bindings/R/*.ipynb ;;
             octave) python tools/notebooks/run_notebooks.py bindings/Octave/*.ipynb ;;
             julia)  GKSwstype=100 python tools/notebooks/run_notebooks.py --kernel julia-ci bindings/Julia/*.ipynb ;;
           esac
