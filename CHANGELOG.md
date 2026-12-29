@@ -38,6 +38,9 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   timeout). The notebooks job logs the CPU and runs `linearalgebra_check()` first, its cell timeout
   is 30 min, and `run_notebooks.py` reports a timeout as a failure of that notebook, then runs the
   next ones (#512).
+- CI: the R, Octave and Julia notebooks of `bindings/` are executed on pull requests, and those of
+  `docs/comparisons` weekly (`notebooks.yml`): only the Python ones were. The results stored in these
+  notebooks, computed before 2.0.0-rc1, are now those of 2.0.0-rc6; the Octave ones show their figures.
 
 ## [2.0.0] - unreleased
 
