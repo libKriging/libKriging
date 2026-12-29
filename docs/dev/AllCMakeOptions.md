@@ -70,7 +70,7 @@ a plain CPU build when there is none).
     variable of the same name, or `.deps/metal-cpp`).
 - A CUDA build has **no load-time dependency on the CUDA toolkit**: the CUDA
   runtime is linked statically and cuBLAS is loaded on first use
-  (`LK_CUBLAS_LIBRARY` may name the library). Without GPU, driver or cuBLAS,
+  (`Gpu::set_cublas_library` may name the library). Without GPU, driver or cuBLAS,
   the library loads and runs the CPU path. HIP, SYCL and Metal builds depend
   on their runtime at load time.
 - `find_package(libKriging CONFIG)` (`cmake/libKrigingConfig.cmake.in`) also
@@ -81,17 +81,18 @@ a plain CPU build when there is none).
 
 ### Runtime settings (`libKriging/Gpu.hpp`)
 
-Process-wide, set before the calls, as the `Parallel` settings; each reads
-its default from an environment variable.
+Process-wide, set before the calls, as the `Parallel` settings, with the
+setters only: no environment variable (`docs/Settings.md`).
 
-| Setting | Default | Environment |
-|:--|:--|:--|
-| `Gpu::set_enabled(bool)` / `get_enabled()` | on (when a device is available) | `LK_ITERATIVE_GPU=0` turns it off |
-| `Gpu::set_dense_max_mb(int)` / `get_dense_max_mb()` | 4096 MiB of device memory for the dense correlation matrix; 0 = matrix-free | `LK_GPU_DENSE_MAX_MB` |
-| `Gpu::set_mixed_precision(bool)` / `get_mixed_precision()` | off (CUDA only) | `LK_GPU_MIXED_PRECISION` |
-| `Gpu::set_verbose(bool)` / `get_verbose()` | off | `LK_GPU_VERBOSE` |
+| Setting | Default |
+|:--|:--|
+| `Gpu::set_enabled(bool)` / `get_enabled()` | on (when a device is available) |
+| `Gpu::set_dense_max_mb(int)` / `get_dense_max_mb()` | 4096 MiB of device memory for the dense correlation matrix; 0 = matrix-free |
+| `Gpu::set_mixed_precision(bool)` / `get_mixed_precision()` | off (CUDA only) |
+| `Gpu::set_verbose(bool)` / `get_verbose()` | off |
+| `Gpu::set_cublas_library(string)` / `get_cublas_library()` | `""`: default names; else the name or path of the cuBLAS library tried first (CUDA only). To set before any other use of the backend: cuBLAS is loaded once, changing it afterwards raises |
 
 Read only: `Gpu::compiled_backends()`, `Gpu::available()`,
 `Gpu::active_backend()` (`"none"` on the CPU path). The CPU counterpart of
 the dense budget is `LinearAlgebra::set_iterative_dense_max_mb` (host memory,
-default 6144 MiB, `LK_ITERATIVE_DENSE_MAX_MB`).
+default 6144 MiB).

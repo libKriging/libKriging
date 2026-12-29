@@ -5,45 +5,22 @@
 #include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_ITERATIVE=ON
 #include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_ITERATIVE=ON
 
-#include <algorithm>
 #include <atomic>
-#include <cctype>
-#include <cstdlib>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
 namespace {
-// Settings: default from the environment, read at load. Relaxed atomics:
-// configuration-before-use, as Parallel's settings.
-bool env_flag(const char* name) {
-  return std::getenv(name) != nullptr;
-}
-
-bool env_enabled() {
-  const char* e = std::getenv("LK_ITERATIVE_GPU");
-  if (e == nullptr)
-    return true;
-  std::string v(e);
-  std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return !(v == "0" || v == "off" || v == "false" || v == "no");
-}
-
-int env_int(const char* name, int dflt) {
-  const char* e = std::getenv(name);
-  if (e == nullptr)
-    return dflt;
-  try {
-    const int v = std::stoi(e);
-    return v >= 0 ? v : dflt;
-  } catch (const std::exception&) {
-    return dflt;
-  }
-}
-
-std::atomic<bool> g_enabled{env_enabled()};
-std::atomic<int> g_dense_max_mb{env_int("LK_GPU_DENSE_MAX_MB", 4096)};
-std::atomic<bool> g_mixed_precision{env_flag("LK_GPU_MIXED_PRECISION")};
-std::atomic<bool> g_verbose{env_flag("LK_GPU_VERBOSE")};
+// Settings: relaxed atomics, configuration-before-use, as Parallel's settings.
+std::atomic<bool> g_enabled{true};
+std::atomic<int> g_dense_max_mb{4096};
+std::atomic<bool> g_mixed_precision{false};
+std::atomic<bool> g_verbose{false};
+// Name or path of the cuBLAS library, "": default names. Frozen once the CUDA
+// backend has tried to load it (done once per process).
+std::mutex g_cublas_mutex;
+std::string g_cublas_library;
+bool g_cublas_requested = false;
 }  // namespace
 
 LIBKRIGING_EXPORT std::string Gpu::compiled_backends() {
@@ -155,8 +132,28 @@ LIBKRIGING_EXPORT bool Gpu::get_verbose() {
   return g_verbose.load(std::memory_order_relaxed);
 }
 
+LIBKRIGING_EXPORT void Gpu::set_cublas_library(const std::string& library) {
+  std::lock_guard<std::mutex> lock(g_cublas_mutex);
+  if (g_cublas_requested && library != g_cublas_library)
+    throw std::runtime_error(
+        "Gpu::set_cublas_library: cuBLAS is loaded once per process and its loading was already attempted; set the "
+        "library before any other use of the GPU backend");
+  g_cublas_library = library;
+}
+
+LIBKRIGING_EXPORT std::string Gpu::get_cublas_library() {
+  std::lock_guard<std::mutex> lock(g_cublas_mutex);
+  return g_cublas_library;
+}
+
 namespace libKriging {
 namespace gpu {
+std::string cublas_library_to_load() {
+  std::lock_guard<std::mutex> lock(g_cublas_mutex);
+  g_cublas_requested = true;
+  return g_cublas_library;
+}
+
 LIBKRIGING_EXPORT bool default_enabled(bool device_available) {
   return device_available && Gpu::get_enabled();
 }

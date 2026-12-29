@@ -58,5 +58,17 @@ end
     @test get_iterative_dense_max_mb() == 0
     set_iterative_dense_max_mb(hmb)
     set_cg_warning(true)
+    set_cg_auto_precond(false)
+    @test !get_cg_auto_precond()
     set_cg_auto_precond(true)
+    c = get_cg_auto_precond_min_captured()
+    set_cg_auto_precond_min_captured(0.25)
+    @test get_cg_auto_precond_min_captured() == 0.25
+    @test_throws Exception set_cg_auto_precond_min_captured(1.5)
+    set_cg_auto_precond_min_captured(c)
+    if !occursin("cuda", G.compiled_backends())  # else cuBLAS may already be loaded
+        G.set_cublas_library("libcublas_test.so")
+        @test G.get_cublas_library() == "libcublas_test.so"
+        G.set_cublas_library("")
+    end
 end

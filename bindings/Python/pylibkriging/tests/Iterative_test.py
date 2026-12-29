@@ -119,7 +119,27 @@ def test_linearalgebra_iterative_settings():
     finally:
         LA.set_iterative_dense_max_mb(orig)
     LA.set_cg_warning(True)
-    LA.set_cg_auto_precond(True)
+    on, captured = LA.get_cg_auto_precond(), LA.get_cg_auto_precond_min_captured()
+    try:
+        LA.set_cg_auto_precond(not on)
+        assert LA.get_cg_auto_precond() is (not on)
+        LA.set_cg_auto_precond_min_captured(0.25)
+        assert LA.get_cg_auto_precond_min_captured() == 0.25
+        with pytest.raises(Exception):
+            LA.set_cg_auto_precond_min_captured(1.5)
+    finally:
+        LA.set_cg_auto_precond(on)
+        LA.set_cg_auto_precond_min_captured(captured)
+
+
+def test_cublas_library():
+    G = lk.Gpu
+    if "cuda" in G.compiled_backends():
+        pytest.skip("cuBLAS may already be loaded")
+    G.set_cublas_library("libcublas_test.so")
+    assert G.get_cublas_library() == "libcublas_test.so"
+    G.set_cublas_library("")
+    assert G.get_cublas_library() == ""
 
 
 def test_gpu_settings_always_defined():
@@ -150,8 +170,14 @@ def test_gpu_settings_always_defined():
         G.set_verbose(orig[3])
 
 
-def test_gpu_disabled_by_environment():
-    code = "import pylibkriging as lk; print(lk.Gpu.get_enabled(), lk.Gpu.active_backend())"
-    env = dict(os.environ, LK_ITERATIVE_GPU="0")
+def test_environment_ignored():
+    # settings through the setters only (docs/Settings.md)
+    code = ("import pylibkriging as lk; G, LA = lk.Gpu, lk.LinearAlgebra; "
+            "print(G.get_enabled(), G.get_dense_max_mb(), G.get_mixed_precision(), G.get_verbose(), "
+            "repr(G.get_cublas_library()), LA.get_cg_auto_precond(), LA.get_cg_auto_precond_min_captured(), "
+            "LA.get_iterative_dense_max_mb())")
+    env = dict(os.environ, LK_ITERATIVE_GPU="0", LK_GPU_DENSE_MAX_MB="77", LK_GPU_MIXED_PRECISION="1",
+               LK_GPU_VERBOSE="1", LK_CUBLAS_LIBRARY="none.so", LK_CG_AUTO_PRECOND="0",
+               LK_CG_AUTO_PRECOND_MIN_CAPTURED="0.9", LK_ITERATIVE_DENSE_MAX_MB="78")
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
-    assert out.stdout.split()[-2:] == ["False", "none"]
+    assert out.stdout.split()[-8:] == ["True", "4096", "False", "False", "''", "True", "0.5", "6144"]

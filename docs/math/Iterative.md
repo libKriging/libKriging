@@ -327,7 +327,7 @@ machine with every backend found there (CUDA, HIP, SYCL, Metal). The same
 
 ```r
 gpu_active_backend()   # "cuda", "hip", ..., or "none" (CPU)
-gpu_set_enabled(FALSE) # force the CPU path; or LK_ITERATIVE_GPU=0 in the environment
+gpu_set_enabled(FALSE) # force the CPU path
 ```
 
 See [AllCMakeOptions.md](../dev/AllCMakeOptions.md#gpu-backends) for the

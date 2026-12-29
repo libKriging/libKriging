@@ -85,5 +85,17 @@ test_that("Gpu and LinearAlgebra iterative settings", {
   expect_equal(linalg_get_iterative_dense_max_mb(), 0)
   linalg_set_iterative_dense_max_mb(host_mb)
   linalg_set_cg_warning(TRUE)
+  linalg_set_cg_auto_precond(FALSE)
+  expect_false(linalg_get_cg_auto_precond())
   linalg_set_cg_auto_precond(TRUE)
+  captured <- linalg_get_cg_auto_precond_min_captured()
+  linalg_set_cg_auto_precond_min_captured(0.25)
+  expect_equal(linalg_get_cg_auto_precond_min_captured(), 0.25)
+  expect_error(linalg_set_cg_auto_precond_min_captured(1.5))
+  linalg_set_cg_auto_precond_min_captured(captured)
+  if (!grepl("cuda", gpu_compiled_backends())) {  # else cuBLAS may already be loaded
+    gpu_set_cublas_library("libcublas_test.so")
+    expect_equal(gpu_get_cublas_library(), "libcublas_test.so")
+    gpu_set_cublas_library("")
+  }
 })

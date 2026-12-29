@@ -92,6 +92,27 @@ void linalg_set_cg_auto_precond(bool on) {
 //' @rdname linalg_settings
 //' @export
 // [[Rcpp::export]]
+bool linalg_get_cg_auto_precond() {
+  return LinearAlgebra::get_cg_auto_precond();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+void linalg_set_cg_auto_precond_min_captured(double fraction) {
+  LinearAlgebra::set_cg_auto_precond_min_captured(fraction);
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+double linalg_get_cg_auto_precond_min_captured() {
+  return LinearAlgebra::get_cg_auto_precond_min_captured();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
 int linalg_get_iterative_dense_max_mb() {
   return LinearAlgebra::get_iterative_dense_max_mb();
 }

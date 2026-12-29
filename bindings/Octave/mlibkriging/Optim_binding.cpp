@@ -306,6 +306,33 @@ void set_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prh
   LinearAlgebra::set_cg_auto_precond(input.get<bool>(0, "on"));
 }
 
+void get_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, LinearAlgebra::get_cg_auto_precond(), "cg_auto_precond");
+}
+
+void get_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, LinearAlgebra::get_cg_auto_precond_min_captured(), "cg_auto_precond_min_captured");
+}
+
+void set_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  LinearAlgebra::set_cg_auto_precond_min_captured(input.get<double>(0, "fraction"));
+}
+
 void get_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
@@ -556,6 +583,24 @@ void set_verbose(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
   Gpu::set_verbose(input.get<bool>(0, "on"));
+}
+
+void get_cublas_library(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Gpu::get_cublas_library(), "cublas_library");
+}
+
+void set_cublas_library(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Gpu::set_cublas_library(input.get<std::string>(0, "library"));
 }
 
 }  // namespace GpuBinding

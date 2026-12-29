@@ -1769,16 +1769,22 @@ check_chol_rcond(check::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_check
 chol_rcond_checked() = ccall(dlsym(_lk(), :lk_linalg_chol_rcond_checked), Cint, ()) != 0
 
 """
-    set_cg_warning(warn::Bool) / set_cg_auto_precond(on::Bool)
+    set_cg_warning(warn::Bool)
+    get_cg_auto_precond() / set_cg_auto_precond(on::Bool)
+    get_cg_auto_precond_min_captured() / set_cg_auto_precond_min_captured(fraction)
     get_iterative_dense_max_mb() / set_iterative_dense_max_mb(mb)
 
 Iterative method (`method = "iterative(...)"`): warning of a conjugate-gradient
 solve stopped before its tolerance, automatic Nystrom preconditioner of its
-predictor, host-memory budget (MiB) of the dense correlation matrix (0:
+predictor (default true) and fraction of the trace of the correlation matrix it
+must capture to be kept (in [0, 1], default 0.5), host-memory budget (MiB) of the dense correlation matrix (0:
 matrix-free, default 6144).
 """
 set_cg_warning(warn::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_warning), Cint, (Cint,), warn))
 set_cg_auto_precond(on::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_auto_precond), Cint, (Cint,), on))
+get_cg_auto_precond() = ccall(dlsym(_lk(), :lk_linalg_get_cg_auto_precond), Cint, ()) != 0
+set_cg_auto_precond_min_captured(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_auto_precond_min_captured), Cint, (Cdouble,), x))
+get_cg_auto_precond_min_captured() = ccall(dlsym(_lk(), :lk_linalg_get_cg_auto_precond_min_captured), Cdouble, ())
 get_iterative_dense_max_mb() = Int(ccall(dlsym(_lk(), :lk_linalg_get_iterative_dense_max_mb), Cint, ()))
 set_iterative_dense_max_mb(mb::Integer) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_iterative_dense_max_mb), Cint, (Cint,), mb))
 
@@ -1869,7 +1875,7 @@ using Libdl: dlsym
 compiled_backends() = unsafe_string(ccall(dlsym(_lk(), :lk_gpu_compiled_backends), Cstring, ()))
 available() = ccall(dlsym(_lk(), :lk_gpu_available), Cint, ()) != 0
 active_backend() = unsafe_string(ccall(dlsym(_lk(), :lk_gpu_active_backend), Cstring, ()))
-# use the GPU when available (default true; false when LK_ITERATIVE_GPU=0)
+# use the GPU when available (default true)
 set_enabled(x::Bool) = _check_error(ccall(dlsym(_lk(), :lk_gpu_set_enabled), Cint, (Cint,), x))
 get_enabled() = ccall(dlsym(_lk(), :lk_gpu_get_enabled), Cint, ()) != 0
 # device-memory budget (MiB) of the dense correlation matrix, 0: matrix-free
@@ -1881,13 +1887,19 @@ get_mixed_precision() = ccall(dlsym(_lk(), :lk_gpu_get_mixed_precision), Cint, (
 # diagnostic of each GPU CG call
 set_verbose(x::Bool) = _check_error(ccall(dlsym(_lk(), :lk_gpu_set_verbose), Cint, (Cint,), x))
 get_verbose() = ccall(dlsym(_lk(), :lk_gpu_get_verbose), Cint, ()) != 0
+# cuBLAS library loaded by the CUDA backend (name or path, "": default names); set it
+# before any other use of the backend, which loads it once
+set_cublas_library(x::AbstractString) = _check_error(ccall(dlsym(_lk(), :lk_gpu_set_cublas_library), Cint, (Cstring,), x))
+get_cublas_library() = unsafe_string(ccall(dlsym(_lk(), :lk_gpu_get_cublas_library), Cstring, ()))
 
 end # module Gpu
 
 export Kriging, WarpKriging, MLPKriging, NestedKriging
 export get_chol_jitter, set_chol_jitter, get_num_nugget, set_num_nugget, linearalgebra_check
 export set_chol_warning, check_chol_rcond, chol_rcond_checked
-export set_cg_warning, set_cg_auto_precond, get_iterative_dense_max_mb, set_iterative_dense_max_mb
+export set_cg_warning, get_cg_auto_precond, set_cg_auto_precond
+export get_cg_auto_precond_min_captured, set_cg_auto_precond_min_captured
+export get_iterative_dense_max_mb, set_iterative_dense_max_mb
 export nb_groups, aggregation, beta0, groups, set_predict_chunk!, set_warp_subsample!
 export fit!, predict, subsetOfData, simulate, update!, update_simulate, save, summary
 export load, load_kriging, load_warp_kriging, load_mlp_kriging, load_nested_kriging

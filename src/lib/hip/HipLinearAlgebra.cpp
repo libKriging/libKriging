@@ -76,9 +76,9 @@ bool covKindFromString(const std::string& covType, CovKind* out) {
 // for every (i,j) pair every single time.
 // Gated by a device-memory budget (Gpu::set_dense_max_mb, default
 // 4096 MiB; 0 forces the matrix-free kernels above, e.g. for n past the
-// budget). Independent of the CPU path's LK_ITERATIVE_DENSE_MAX_MB (host
-// RAM and device VRAM are different budgets on the same machine) and of
-// CUDA's own LK_ITERATIVE_CUDA_DENSE_MAX_MB. Mirrors
+// budget). Independent of the CPU path's
+// LinearAlgebra::set_iterative_dense_max_mb (host RAM and device VRAM are
+// different budgets on the same machine). Mirrors
 // CudaLinearAlgebra.cpp's denseFitsBudget() exactly.
 bool denseFitsBudget(double need_mb) {
   const std::size_t budget_mb = static_cast<std::size_t>(Gpu::get_dense_max_mb());  // Gpu::set_dense_max_mb

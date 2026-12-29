@@ -87,7 +87,7 @@ LinearAlgebra	rademacherProbes	internal numerical kernels of the iterative metho
 LinearAlgebra	cgNonConvergenceWarning	internal numerical kernels of the iterative method, not user API
 LinearAlgebra	warn_cg	internal flag, set with set_cg_warning
 LinearAlgebra	cg_auto_precond	internal flag, set with set_cg_auto_precond
-LinearAlgebra	cg_auto_precond_min_captured	internal threshold of the automatic CG preconditioner (LK_CG_AUTO_PRECOND_MIN_CAPTURED)
+LinearAlgebra	cg_auto_precond_min_captured	internal value, set with set_cg_auto_precond_min_captured
 Optim	parse_method	internal helpers of the optimizer
 Optim	theta_bounds	internal helpers of the optimizer
 MLPKriging	var_scale	PENDING (#435): variance calibration factor, to expose or to decide

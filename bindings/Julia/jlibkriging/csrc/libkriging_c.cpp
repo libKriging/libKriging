@@ -2610,6 +2610,22 @@ int lk_linalg_set_cg_auto_precond(int v) {
   CATCH_RETURN
 }
 
+int lk_linalg_get_cg_auto_precond(void) {
+  return LinearAlgebra::get_cg_auto_precond() ? 1 : 0;
+}
+
+int lk_linalg_set_cg_auto_precond_min_captured(double v) {
+  try {
+    LinearAlgebra::set_cg_auto_precond_min_captured(v);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_linalg_get_cg_auto_precond_min_captured(void) {
+  return LinearAlgebra::get_cg_auto_precond_min_captured();
+}
+
 int lk_linalg_set_iterative_dense_max_mb(int v) {
   try {
     LinearAlgebra::set_iterative_dense_max_mb(v);
@@ -2684,4 +2700,18 @@ int lk_gpu_set_verbose(int v) {
 
 int lk_gpu_get_verbose(void) {
   return Gpu::get_verbose() ? 1 : 0;
+}
+
+int lk_gpu_set_cublas_library(const char* library) {
+  try {
+    Gpu::set_cublas_library(library);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+const char* lk_gpu_get_cublas_library(void) {
+  static thread_local std::string s;  // valid until the next call of the thread
+  s = Gpu::get_cublas_library();
+  return s.c_str();
 }

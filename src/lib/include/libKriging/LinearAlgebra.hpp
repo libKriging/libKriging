@@ -59,18 +59,22 @@ class LinearAlgebra {
   // O(n^2) matvecs) and KEPT only if it captures at least
   // cg_auto_precond_min_captured of trace(R) = n -- i.e. only when R's spectrum
   // decays fast (the ill-conditioned regime where it pays off); otherwise it
-  // is discarded and plain CG runs. Default on; LK_CG_AUTO_PRECOND=0 (or
-  // set_cg_auto_precond(false)) restores the former opt-in-only behavior.
+  // is discarded and plain CG runs. Default on, 0.5;
+  // set_cg_auto_precond(false): opt-in only.
   LIBKRIGING_EXPORT static bool cg_auto_precond;
   LIBKRIGING_EXPORT static double cg_auto_precond_min_captured;
   LIBKRIGING_EXPORT static void set_cg_auto_precond(bool on);
+  LIBKRIGING_EXPORT static bool get_cg_auto_precond();
+  // fraction in [0, 1] (0: always kept)
+  LIBKRIGING_EXPORT static void set_cg_auto_precond_min_captured(double fraction);
+  LIBKRIGING_EXPORT static double get_cg_auto_precond_min_captured();
 
   // Host-memory budget, in MiB, of the dense fast path of the iterative
   // method on the CPU: below it, the n x n correlation matrix (and its d
   // theta-derivatives for a gradient) is built once per evaluation and every
   // CG / Lanczos product is a BLAS-3 R*V; above it (or 0), the products are
   // matrix-free (O(n) memory, covariance evaluated per pair and per product).
-  // Default 6144, or LK_ITERATIVE_DENSE_MAX_MB. The GPU budget is
+  // Default 6144. The GPU budget is
   // Gpu::set_dense_max_mb.
   LIBKRIGING_EXPORT static void set_iterative_dense_max_mb(int mb);
   LIBKRIGING_EXPORT static int get_iterative_dense_max_mb();

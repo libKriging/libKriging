@@ -87,3 +87,17 @@ bool gpu_get_verbose() {
 void gpu_set_verbose(bool on) {
   Gpu::set_verbose(on);
 }
+
+//' @rdname gpu_settings
+//' @export
+// [[Rcpp::export]]
+std::string gpu_get_cublas_library() {
+  return Gpu::get_cublas_library();
+}
+
+//' @rdname gpu_settings
+//' @export
+// [[Rcpp::export]]
+void gpu_set_cublas_library(std::string library) {
+  Gpu::set_cublas_library(library);
+}

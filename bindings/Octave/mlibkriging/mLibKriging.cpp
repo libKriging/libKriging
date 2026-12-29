@@ -484,6 +484,12 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return LinearAlgebraBinding::set_cg_warning(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::set_cg_auto_precond"_hash:
       return LinearAlgebraBinding::set_cg_auto_precond(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::get_cg_auto_precond"_hash:
+      return LinearAlgebraBinding::get_cg_auto_precond(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::get_cg_auto_precond_min_captured"_hash:
+      return LinearAlgebraBinding::get_cg_auto_precond_min_captured(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::set_cg_auto_precond_min_captured"_hash:
+      return LinearAlgebraBinding::set_cg_auto_precond_min_captured(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::get_iterative_dense_max_mb"_hash:
       return LinearAlgebraBinding::get_iterative_dense_max_mb(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::set_iterative_dense_max_mb"_hash:
@@ -510,6 +516,10 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return GpuBinding::get_verbose(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Gpu::set_verbose"_hash:
       return GpuBinding::set_verbose(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Gpu::get_cublas_library"_hash:
+      return GpuBinding::get_cublas_library(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Gpu::set_cublas_library"_hash:
+      return GpuBinding::set_cublas_library(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::check"_hash:
       return LinearAlgebraBinding::check(nlhs, plhs, nrhs - 1, prhs + 1);
 

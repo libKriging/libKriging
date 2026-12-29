@@ -72,8 +72,8 @@ namespace {
 // on first use instead of linking it: a binary built with CUDA support then
 // has no load-time dependency on any CUDA toolkit library (only the NVIDIA
 // driver is needed, and only once a GPU is actually used), so the same build
-// runs on GPU-less machines through the CPU path. LK_CUBLAS_LIBRARY may name
-// the library to load explicitly (full path or file name); otherwise the
+// runs on GPU-less machines through the CPU path. Gpu::set_cublas_library may
+// name the library to load explicitly (full path or file name); otherwise the
 // cuBLAS major version this file was compiled against is tried first, then
 // the unversioned name. The exported symbol names below are the ones the
 // cublas_v2.h macros (cublasCreate -> cublasCreate_v2, ...) resolve to.
@@ -112,8 +112,9 @@ const CublasApi& cublasApi() {
   static const CublasApi api = [] {
     CublasApi a;
     std::vector<std::string> candidates;
-    if (const char* e = std::getenv("LK_CUBLAS_LIBRARY"))
-      candidates.emplace_back(e);
+    const std::string library = libKriging::gpu::cublas_library_to_load();
+    if (!library.empty())
+      candidates.push_back(library);
 #ifdef _WIN32
     candidates.push_back("cublas64_" + std::to_string(CUBLAS_VER_MAJOR) + ".dll");
 #else
@@ -211,7 +212,7 @@ cublasHandle_t cublasHandle() {
 // every (i,j) pair every single time. Gated by a device-memory budget
 // (Gpu::set_dense_max_mb, default 4096 MiB; 0 forces the
 // matrix-free kernels above, e.g. for n past the budget). Independent of
-// the CPU path's LK_ITERATIVE_DENSE_MAX_MB (host RAM and device VRAM are
+// the CPU path's LinearAlgebra::set_iterative_dense_max_mb (host RAM and device VRAM are
 // different budgets on the same machine).
 bool denseFitsBudget(double need_mb) {
   const std::size_t budget_mb = static_cast<std::size_t>(Gpu::get_dense_max_mb());  // Gpu::set_dense_max_mb
@@ -370,7 +371,8 @@ bool available() {
     if (!cublasApi().ok) {
       std::fprintf(stderr,
                    "[libKriging] CUDA device found but GPU backend disabled: %s. "
-                   "Install the CUDA %d cuBLAS runtime or set LK_CUBLAS_LIBRARY.\n",
+                   "Install the CUDA %d cuBLAS runtime, or name the library with Gpu::set_cublas_library before any "
+                   "other use.\n",
                    cublasApi().error.c_str(),
                    CUBLAS_VER_MAJOR);
       return false;

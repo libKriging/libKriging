@@ -1,7 +1,8 @@
 # Settings
 
 Process-wide settings of libKriging: the optimizer (`Optim`), the threads
-(`Parallel`) and the Cholesky factorizations (`LinearAlgebra`) (#468). They are
+(`Parallel`), the Cholesky factorizations and the iterative method
+(`LinearAlgebra`) and its GPU backends (`Gpu`) (#468). They are
 changed by their setters only: the library reads no environment variable since
 2.0 (#523).
 
@@ -9,7 +10,7 @@ changed by their setters only: the library reads no environment variable since
 
 - **Every user setting has a setter and a getter**, with the same name and the
   same meaning in C++ and in every binding (table below), except
-  `LinearAlgebra::set_chol_warning` (setter only). The binding API check
+  `LinearAlgebra::set_chol_warning` and `set_cg_warning` (setter only). The binding API check
   (`.github/workflows/binding-api.yml`) fails when one of them is missing from a
   binding, and its smoke test sets and reads each one back
   (`tools/checks/binding_api/smoke_setters.tsv`).
@@ -25,7 +26,8 @@ changed by their setters only: the library reads no environment variable since
   (`fork()`, R's `parallel::mclapply`) inherits the values of its parent, except
   its thread budget (1 thread, see `docs/dev/parallel.md`).
 - Each setting belongs to one class, by domain: the optimizer in `Optim`, the
-  threads in `Parallel`, the Cholesky factorizations in `LinearAlgebra`; no
+  threads in `Parallel`, the Cholesky factorizations and the CPU side of the
+  iterative method in `LinearAlgebra`, its GPU backends in `Gpu`; no
   setting is duplicated in another class.
 
 ## Names in each binding
@@ -34,6 +36,7 @@ changed by their setters only: the library reads no environment variable since
 |---|---|---|---|---|
 | `Optim::set_x(v)` / `Optim::get_x()` | `pylibkriging.Optim.set_x(v)` | `optim_set_x(v)` | `JLibKriging.Optim.set_x(v)` | `Optim.set_x(v)` |
 | `Parallel::set_x(v)` | `pylibkriging.Parallel.set_x(v)` | `parallel_set_x(v)` | `JLibKriging.Parallel.set_x(v)` | `Parallel.set_x(v)` |
+| `Gpu::set_x(v)` | `pylibkriging.Gpu.set_x(v)` | `gpu_set_x(v)` | `JLibKriging.Gpu.set_x(v)` | `Gpu.set_x(v)` |
 | `LinearAlgebra::set_x(v)` | `pylibkriging.LinearAlgebra.set_x(v)` | `linalg_set_x(v)` | `JLibKriging.set_x(v)` (exported) | `LinearAlgebra.set_x(v)` |
 
 Julia: the module is `JLibKriging` when installed from
@@ -74,6 +77,21 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Parallel::set_thread_start_delay_ms` / `get_thread_start_delay_ms` | 0 (10 before 2.0) | performance | delay of the first start of worker k by k times this, in ms (WarpKriging, MLPKriging multistart; >= 0); the fits do not depend on it (`docs/dev/parallel.md`) | `LK_THREAD_START_DELAY_MS` |
 | `Parallel::set_blas_threads_min_n` / `get_blas_threads_min_n` | -1 (automatic) | performance | OpenBLAS on 1 thread below this number of observations; 0 off (>= -1) | `LK_BLAS_THREADS_MIN_N` |
 | `Parallel::set_omp_min_rows` / `get_omp_min_rows` | build value (200 on Linux / MSVC, 800 elsewhere) | performance | rows from which the covariance and gradient loops run on the OpenMP threads | `LK_OMP_MIN_ROWS` |
+
+Method `"iterative(...)"` (`docs/math/Iterative.md`); the variables of the last
+column were only read by its development versions, never by a release:
+
+| Setter / getter | Default | Kind | Effect | Former variable (ignored) |
+|---|---|---|---|---|
+| `LinearAlgebra::set_cg_auto_precond` / `get_cg_auto_precond` | true | performance | automatic Nystrom preconditioner of the iterative predictor | `LK_CG_AUTO_PRECOND` |
+| `LinearAlgebra::set_cg_auto_precond_min_captured` / `get_cg_auto_precond_min_captured` | 0.5 | performance | this preconditioner is kept when it captures at least this fraction of the trace of the correlation matrix, in [0, 1] | `LK_CG_AUTO_PRECOND_MIN_CAPTURED` |
+| `LinearAlgebra::set_iterative_dense_max_mb` / `get_iterative_dense_max_mb` | 6144 | performance | host-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_ITERATIVE_DENSE_MAX_MB` |
+| `LinearAlgebra::set_cg_warning` (no getter) | true | output | warn when a conjugate-gradient solve stops before its tolerance | — |
+| `Gpu::set_enabled` / `get_enabled` | true | performance | use the GPU when a backend is compiled in and a device is available | `LK_ITERATIVE_GPU` |
+| `Gpu::set_dense_max_mb` / `get_dense_max_mb` | 4096 | performance | device-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_GPU_DENSE_MAX_MB` |
+| `Gpu::set_mixed_precision` / `get_mixed_precision` | false | performance | single-precision products with a double-precision correction (CUDA) | `LK_GPU_MIXED_PRECISION` |
+| `Gpu::set_verbose` / `get_verbose` | false | output | diagnostic of each GPU conjugate-gradient call | `LK_GPU_VERBOSE` |
+| `Gpu::set_cublas_library` / `get_cublas_library` | `""` (default names) | — | name or path of the cuBLAS library the CUDA backend tries first; loaded once, at the first use of the backend: changing it afterwards raises an error | `LK_CUBLAS_LIBRARY` |
 
 C++ only, for the developers' studies (`bench/thread-budget/rcond_study.cpp`):
 `LinearAlgebra::set_chol_residual_tol` / `get_chol_residual_tol` (1e-5), the

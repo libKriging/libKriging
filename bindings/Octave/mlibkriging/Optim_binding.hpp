@@ -39,6 +39,9 @@ void chol_rcond_checked(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs
 void check(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_cg_warning(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void get_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void get_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void set_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 }  // namespace LinearAlgebraBinding
@@ -72,6 +75,8 @@ void get_mixed_precision(int nlhs, mxArray** plhs, int nrhs, const mxArray** prh
 void set_mixed_precision(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_verbose(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_verbose(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void get_cublas_library(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void set_cublas_library(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 }  // namespace GpuBinding
 
 #endif  // LIBKRIGING_BINDINGS_OCTAVE_OPTIM_BINDING_HPP

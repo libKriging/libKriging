@@ -727,6 +727,10 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       // dense correlation matrix (MiB, 0: matrix-free)
       .def_static("set_cg_warning", &LinearAlgebra::set_cg_warning, py::arg("warn"))
       .def_static("set_cg_auto_precond", &LinearAlgebra::set_cg_auto_precond, py::arg("on"))
+      .def_static("get_cg_auto_precond", &LinearAlgebra::get_cg_auto_precond)
+      .def_static(
+          "set_cg_auto_precond_min_captured", &LinearAlgebra::set_cg_auto_precond_min_captured, py::arg("fraction"))
+      .def_static("get_cg_auto_precond_min_captured", &LinearAlgebra::get_cg_auto_precond_min_captured)
       .def_static("get_iterative_dense_max_mb", &LinearAlgebra::get_iterative_dense_max_mb)
       .def_static("set_iterative_dense_max_mb", &LinearAlgebra::set_iterative_dense_max_mb, py::arg("mb"));
 
@@ -743,7 +747,9 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       .def_static("get_mixed_precision", &Gpu::get_mixed_precision)
       .def_static("set_mixed_precision", &Gpu::set_mixed_precision, py::arg("on"))
       .def_static("get_verbose", &Gpu::get_verbose)
-      .def_static("set_verbose", &Gpu::set_verbose, py::arg("on"));
+      .def_static("set_verbose", &Gpu::set_verbose, py::arg("on"))
+      .def_static("get_cublas_library", &Gpu::get_cublas_library)
+      .def_static("set_cublas_library", &Gpu::set_cublas_library, py::arg("library"));
 
   // Self-test of the detected BLAS / LAPACK backend through LinearAlgebra calls
   // and an oracle: single thread, then n_threads concurrent threads (0: hardware

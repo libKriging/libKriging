@@ -96,30 +96,29 @@ LIBKRIGING_EXPORT void LinearAlgebra::set_chol_warning(bool warn) {
 
 LIBKRIGING_EXPORT bool LinearAlgebra::warn_cg = true;
 
-LIBKRIGING_EXPORT bool LinearAlgebra::cg_auto_precond = [] {
-  const char* e = std::getenv("LK_CG_AUTO_PRECOND");
-  return !(e != nullptr && std::string(e) == "0");
-}();
-LIBKRIGING_EXPORT double LinearAlgebra::cg_auto_precond_min_captured = [] {
-  const char* e = std::getenv("LK_CG_AUTO_PRECOND_MIN_CAPTURED");
-  return e != nullptr ? std::atof(e) : 0.5;
-}();
+LIBKRIGING_EXPORT bool LinearAlgebra::cg_auto_precond = true;
+LIBKRIGING_EXPORT double LinearAlgebra::cg_auto_precond_min_captured = 0.5;
+
 LIBKRIGING_EXPORT void LinearAlgebra::set_cg_auto_precond(bool on) {
   LinearAlgebra::cg_auto_precond = on;
 }
 
+LIBKRIGING_EXPORT bool LinearAlgebra::get_cg_auto_precond() {
+  return LinearAlgebra::cg_auto_precond;
+}
+
+LIBKRIGING_EXPORT void LinearAlgebra::set_cg_auto_precond_min_captured(double fraction) {
+  if (!(fraction >= 0.0 && fraction <= 1.0))
+    throw std::invalid_argument("set_cg_auto_precond_min_captured: expected a fraction in [0, 1]");
+  LinearAlgebra::cg_auto_precond_min_captured = fraction;
+}
+
+LIBKRIGING_EXPORT double LinearAlgebra::get_cg_auto_precond_min_captured() {
+  return LinearAlgebra::cg_auto_precond_min_captured;
+}
+
 namespace {
-std::atomic<int> g_iterative_dense_max_mb{[] {
-  const char* e = std::getenv("LK_ITERATIVE_DENSE_MAX_MB");
-  if (e == nullptr)
-    return 6144;
-  try {
-    const int v = std::stoi(e);
-    return v >= 0 ? v : 6144;
-  } catch (const std::exception&) {
-    return 6144;
-  }
-}()};
+std::atomic<int> g_iterative_dense_max_mb{6144};
 }  // namespace
 
 LIBKRIGING_EXPORT void LinearAlgebra::set_iterative_dense_max_mb(int mb) {

@@ -65,4 +65,15 @@ LinearAlgebra.set_iterative_dense_max_mb(0);
 assert(LinearAlgebra.get_iterative_dense_max_mb() == 0);
 LinearAlgebra.set_iterative_dense_max_mb(hmb);
 LinearAlgebra.set_cg_warning(true);
+LinearAlgebra.set_cg_auto_precond(false);
+assert(! LinearAlgebra.get_cg_auto_precond());
 LinearAlgebra.set_cg_auto_precond(true);
+c = LinearAlgebra.get_cg_auto_precond_min_captured();
+LinearAlgebra.set_cg_auto_precond_min_captured(0.25);
+assert(LinearAlgebra.get_cg_auto_precond_min_captured() == 0.25);
+LinearAlgebra.set_cg_auto_precond_min_captured(c);
+if isempty(strfind(Gpu.compiled_backends(), "cuda"))  % else cuBLAS may already be loaded
+  Gpu.set_cublas_library("libcublas_test.so");
+  assert(strcmp(Gpu.get_cublas_library(), "libcublas_test.so"));
+  Gpu.set_cublas_library("");
+end

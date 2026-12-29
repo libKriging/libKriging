@@ -614,6 +614,9 @@ int lk_parallel_omp_enabled(void);
 /* LinearAlgebra settings of the iterative method */
 int lk_linalg_set_cg_warning(int warn);
 int lk_linalg_set_cg_auto_precond(int on);
+int lk_linalg_get_cg_auto_precond(void);
+int lk_linalg_set_cg_auto_precond_min_captured(double fraction);
+double lk_linalg_get_cg_auto_precond_min_captured(void);
 int lk_linalg_set_iterative_dense_max_mb(int mb);
 int lk_linalg_get_iterative_dense_max_mb(void);
 
@@ -629,6 +632,8 @@ int lk_gpu_set_mixed_precision(int on);
 int lk_gpu_get_mixed_precision(void);
 int lk_gpu_set_verbose(int on);
 int lk_gpu_get_verbose(void);
+int lk_gpu_set_cublas_library(const char* library);
+const char* lk_gpu_get_cublas_library(void);
 
 #ifdef __cplusplus
 }

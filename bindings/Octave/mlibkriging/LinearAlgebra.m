@@ -42,7 +42,8 @@ classdef LinearAlgebra
 
         % Iterative method (method "iterative(...)"): warning of a CG solve
         % stopped before its tolerance, automatic Nystrom preconditioner of
-        % its predictor, host-memory budget (MiB) of the dense correlation
+        % its predictor and fraction of the trace of the correlation matrix it
+        % must capture to be kept (in [0, 1], default 0.5), host-memory budget (MiB) of the dense correlation
         % matrix (0: matrix-free)
         function set_cg_warning(warn)
             mLibKriging("LinearAlgebra::set_cg_warning", logical(warn));
@@ -50,6 +51,18 @@ classdef LinearAlgebra
 
         function set_cg_auto_precond(on)
             mLibKriging("LinearAlgebra::set_cg_auto_precond", logical(on));
+        end
+
+        function val = get_cg_auto_precond()
+            val = mLibKriging("LinearAlgebra::get_cg_auto_precond");
+        end
+
+        function set_cg_auto_precond_min_captured(val)
+            mLibKriging("LinearAlgebra::set_cg_auto_precond_min_captured", val);
+        end
+
+        function val = get_cg_auto_precond_min_captured()
+            val = mLibKriging("LinearAlgebra::get_cg_auto_precond_min_captured");
         end
 
         function val = get_iterative_dense_max_mb()

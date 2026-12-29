@@ -20,7 +20,7 @@ classdef Gpu
             val = mLibKriging("Gpu::active_backend");
         end
 
-        % Use the GPU when available (default true; false when LK_ITERATIVE_GPU=0)
+        % Use the GPU when available (default true)
         function val = get_enabled()
             val = mLibKriging("Gpu::get_enabled");
         end
@@ -54,6 +54,16 @@ classdef Gpu
 
         function set_verbose(val)
             mLibKriging("Gpu::set_verbose", logical(val));
+        end
+
+        % cuBLAS library loaded by the CUDA backend (name or path, "": default
+        % names); set it before any other use of the backend, which loads it once
+        function val = get_cublas_library()
+            val = mLibKriging("Gpu::get_cublas_library");
+        end
+
+        function set_cublas_library(val)
+            mLibKriging("Gpu::set_cublas_library", val);
         end
     end
 end
