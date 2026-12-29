@@ -157,6 +157,57 @@ TEST_CASE("NestedKriging aggregation variances are sane", "[nested][kriging]") {
   CHECK(arma::abs(m_far - nk.beta0()).max() < 1e-3 * std::max(1.0, std::abs(nk.beta0())) + 1e-6);
 }
 
+// The jitter of the NK system was also added to the covariances k_M: the variance was too small by
+// ~ jitter * sigma2, and clamped to 0 where the prediction is more accurate than that.
+TEST_CASE("NestedKriging/NK stdev is not 0 on accurate models", "[nested][kriging]") {
+  // OTL circuit function on [0, 1]^6: smooth, noise-free, input 5 almost inactive (long range)
+  const auto otl = [](const arma::rowvec& u) {
+    const double Rb1 = 50 + 100 * u(0), Rb2 = 25 + 45 * u(1), Rf = 0.5 + 2.5 * u(2);
+    const double Rc1 = 1.2 + 1.3 * u(3), Rc2 = 0.25 + 0.95 * u(4), beta = 50 + 250 * u(5);
+    const double Vb1 = 12 * Rb2 / (Rb1 + Rb2), b = beta * (Rc2 + 9), den = b + Rf;
+    return (Vb1 + 0.74) * b / den + 11.35 * Rf / den + 0.74 * Rf * b / (den * Rc1);
+  };
+  const auto sample = [&](arma::uword n, arma::mat& X, arma::vec& y) {
+    X = arma::mat(n, 6, arma::fill::randu);
+    y = arma::vec(n);
+    for (arma::uword i = 0; i < n; ++i)
+      y(i) = otl(X.row(i));
+  };
+  arma::arma_rng::set_seed(123);
+  arma::mat X, Xt;
+  arma::vec y, yt;
+  sample(1200, X, y);
+  sample(100, Xt, yt);
+
+  Kriging::Parameters parameters;
+  parameters.theta = arma::mat{{8.0, 8.0, 14.0, 9.0, 760.0, 30.0}};
+  parameters.is_theta_estim = false;
+  NestedKriging nk(y,
+                   X,
+                   "matern5_2",
+                   /*nb_groups=*/6,
+                   NestedKriging::Aggregation::NK,
+                   NestedKriging::Partition::KMeans,
+                   123,
+                   Trend::RegressionModel::Constant,
+                   "none",
+                   "LL",
+                   parameters);
+
+  const auto [mean, stdev] = nk.predict(Xt, true);
+  const arma::vec z = arma::abs(yt - mean) / stdev;
+  INFO("min stdev = " << stdev.min() << ", max |z| = " << z.max() << ", sigma2 = " << nk.sigma2());
+  CHECK(arma::abs(yt - mean).max() < 1e-2 * arma::stddev(y));
+  CHECK(stdev.min() > 0.0);
+  CHECK(arma::mean(arma::conv_to<arma::vec>::from(z < 5.0)) > 0.95);
+
+  // at the design points: small, but not 0
+  const auto [mean_X, stdev_X] = nk.predict(X.rows(0, 99), true);
+  INFO("design points: min stdev = " << stdev_X.min() << ", max stdev = " << stdev_X.max());
+  CHECK(stdev_X.min() > 0.0);
+  CHECK(stdev_X.max() < 1e-4 * std::sqrt(nk.sigma2()));
+}
+
 TEST_CASE("NestedKriging is reproducible given a seed", "[nested][kriging]") {
   arma::mat X;
   arma::vec y;

@@ -446,6 +446,10 @@ std::tuple<arma::vec, arma::vec> NestedKriging::predict_poe_family(const arma::m
  *   =>  K_M (p x p), k_M = diag(K_M)
  *   mean = beta0 + k_M' K_M^{-1} (M - beta0)
  *   var  = s2 * (1 - k_M' K_M^{-1} k_M)
+ * K_M is near singular where the submodels agree: `jitter` is added to its
+ * diagonal to solve it, not to k_M, which is a covariance with Y(x). In k_M it
+ * lowered the variance by about jitter * s2, down to 0 or below. Without it,
+ * var >= the variance without jitter, up to rounding (hence the floor).
  * All correlations come from corrMat (plain or warped common prior).
  * Whitened weights per chunk: U_g = L_g \ C_g, W_g = L_g' \ U_g,
  * so k_g = colsum(U_g^2) and cross(i,j) = colsum(W_i % (R_ij W_j)). */
@@ -455,6 +459,8 @@ std::tuple<arma::vec, arma::vec> NestedKriging::predict_nk(const arma::mat& X_n,
 
   arma::vec mean(q);
   arma::vec var(return_stdev ? q : 0);
+  // floor of the predicted variance (units of sigma2), as in Kriging::predict: rounding of 1 - w'k_M
+  const double predict_var_floor = 4.0 * arma::datum::eps;
 
   for (arma::uword start = 0; start < q; start += m_chunk) {
     const arma::uword stop = std::min(start + m_chunk, q) - 1;
@@ -502,15 +508,14 @@ std::tuple<arma::vec, arma::vec> NestedKriging::predict_nk(const arma::mat& X_n,
     // aggregate per point
     for (arma::uword t = 0; t < qc; ++t) {
       arma::mat KM = cross.slice(t);
-      KM.diag() = Kdiag.col(t);
-      KM.diag() += jitter;
-      const arma::vec kM = KM.diag();
+      const arma::vec kM = Kdiag.col(t);  // without jitter
+      KM.diag() = kM + jitter;
       arma::vec w;
       if (!arma::solve(w, arma::symmatu(KM), kM, arma::solve_opts::likely_sympd))
         w = arma::pinv(arma::symmatu(KM)) * kM;  // graceful degradation
       mean(start + t) = m_beta0 + arma::dot(w, M.col(t) - m_beta0);
       if (return_stdev)
-        var(start + t) = m_sigma2 * std::max(0.0, 1.0 - arma::dot(w, kM));
+        var(start + t) = m_sigma2 * std::max(predict_var_floor, 1.0 - arma::dot(w, kM));
     }
   }
 
