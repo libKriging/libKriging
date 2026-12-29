@@ -5455,7 +5455,8 @@ void Kriging::fit_impl(const arma::vec& y,
               return fit_ofn(best_gamma, &grad, &m);
             };
             int resumes = 0;
-            if (resumable(best_task) && Optim::max_restart > 0) {
+            // Not for the iterative objective: a single BFGS run per start (above)
+            if (m_iterative_nprobe == 0 && resumable(best_task) && Optim::max_restart > 0) {
               double f_best = value_grad_at_best();
               while (resumes < Optim::max_restart) {
                 arma::vec pg = grad;  // projected gradient (bounds of the last run)
