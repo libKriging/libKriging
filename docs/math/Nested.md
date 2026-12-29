@@ -49,14 +49,20 @@ them:
   products of experts. Cheap — O(q·n²/p) for q prediction points — but
   the resulting predictive variance is not a consistent Gaussian-process
   posterior (can be over- or under-confident, particularly `PoE`/`BCM`
-  near group boundaries). Works with any trend.
+  near group boundaries). Works with any trend. These formulas add the
+  precisions of the submodels as if they were independent: `rBCM` too can
+  be strongly overconfident on dense, smooth, noise-free data, where the
+  submodels are accurate and share their errors (OTL circuit function,
+  n = 5000, 20 groups: its 95 % intervals hold 33 % of the test points).
+  Use `NK` when the variance matters.
 
 - **NK** (default): treats the p submodel predictions themselves as
   noisy observations of the *true* underlying GP value at x, and Krige
   them. Concretely, for prediction point x:
 
-  1. Each submodel gives Mᵢ(x) = β₀ + rᵢ(x)ᵀ Rᵢ⁻¹ (yᵢ − β₀) and residual
-     variance Kᵢᵢ(x) = σ²(1 − rᵢ(x)ᵀ Rᵢ⁻¹ rᵢ(x)).
+  1. Each submodel gives Mᵢ(x) = β₀ + rᵢ(x)ᵀ Rᵢ⁻¹ (yᵢ − β₀), of variance
+     σ² Kᵢᵢ(x) with Kᵢᵢ(x) = rᵢ(x)ᵀ Rᵢ⁻¹ rᵢ(x), which is also its
+     covariance with f(x).
   2. The cross-covariance between two submodels' predictors at x,
      Kᵢⱼ(x), is obtained from the shared kernel evaluated between the
      two groups' points, projected through both submodels' kriging
@@ -69,7 +75,12 @@ them:
      w(x) = K(x)⁻¹ k(x),  where k(x) = diag(K(x))
 
      mean(x)  = β₀ + w(x)ᵀ (M(x) − β₀)
-     var(x)   = σ² · max(0, 1 − w(x)ᵀ k(x))
+     var(x)   = σ² · (1 − w(x)ᵀ k(x))
+
+     K(x) is near singular where the submodels agree: a jitter (1e-10) is
+     added to its diagonal to solve the system, not to k(x). The variance
+     is then at least the one without jitter: about 1e-10 σ² instead of 0
+     at a design point.
 
   This *is* a proper kriging predictor in the meta-model sense: it
   interpolates the data exactly (with p=1 it reduces to ordinary

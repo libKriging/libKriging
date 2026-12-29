@@ -29,6 +29,12 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   the version of the runner. The package of CRAN was not concerned.
 - C++ (macOS): the `libKriging-*-macOS-cpp.tar.gz` archive is built for macOS 11 and later, no longer
   for macOS 26 only.
+- `NestedKriging`, `NK` aggregation: the predicted variance was too small by about 1e-10 sigma2, and
+  0 where the model is more accurate than that (also in 1.2.2). The jitter that makes the matrix of
+  the submodel covariances invertible was also added to their covariances with the response. More
+  visible since the ranges at the upper bound are extended (#519): OTL circuit function, n = 5000,
+  20 groups, a stdev of 0 on 31 % of the test points. The variance is also floored at 4 eps x sigma2,
+  as in `Kriging`. The stdev at a design point is now about 1e-5 sqrt(sigma2), no longer 0.
 
 ### Development (CI, tests, benchmarks, studies)
 - CI: the `python-notebooks` and `binding-api` jobs set `OPENBLAS_CORETYPE=Haswell`, as the other
