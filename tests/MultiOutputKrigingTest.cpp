@@ -5,7 +5,9 @@
 
 #include <catch2/catch.hpp>
 #include "libKriging/Kriging.hpp"
+#include "libKriging/LinearAlgebra.hpp"
 #include "libKriging/MultiOutputKriging.hpp"
+#include "libKriging/utils/ExplicitCopySpecifier.hpp"
 // clang-format on
 
 #include <cstdio>
@@ -241,8 +243,10 @@ TEST_CASE("MultiOutputKriging shared with q = 1 reduces to Kriging", "[multioutp
 
   for (bool normalize : {false, true}) {
     CAPTURE(normalize);
-    MultiOutputKriging mo(arma::mat(y), X, "matern5_2", "shared", Trend::RegressionModel::Constant, normalize);
-    Kriging kr(y, X, "matern5_2", Trend::RegressionModel::Constant, normalize);
+    // one start: with BFGS4 the start that wins stops on a flat optimum, where
+    // rounding moves theta by ~1e-5 (same likelihood to 1e-8, checked below)
+    MultiOutputKriging mo(arma::mat(y), X, "matern5_2", "shared", Trend::RegressionModel::Constant, normalize, "BFGS");
+    Kriging kr(y, X, "matern5_2", Trend::RegressionModel::Constant, normalize, "BFGS");
 
     // same starting point and optimizer: same optimum up to rounding
     CHECK(arma::abs(mo.theta() - kr.theta()).max() < 1e-6 * arma::abs(kr.theta()).max());
@@ -259,9 +263,8 @@ TEST_CASE("MultiOutputKriging shared with q = 1 reduces to Kriging", "[multioutp
 
     auto [l1, ls1] = mo.leaveOneOutMat();
     auto [l2, ls2] = kr.leaveOneOutVec(kr.theta());
-    // Kriging::leaveOneOutVec is on the internal (normalized) scale
-    CHECK(arma::abs(l1.col(0) - (l2 * kr.scaleY() + kr.centerY())).max() < 1e-6);
-    CHECK(arma::abs(ls1.col(0) - ls2 * kr.scaleY()).max() < 1e-6);
+    CHECK(arma::abs(l1.col(0) - l2).max() < 1e-6);
+    CHECK(arma::abs(ls1.col(0) - ls2).max() < 1e-6);
 
     const arma::cube sim = mo.simulate(10, 42, Xt);
     const arma::mat simk = kr.simulate(10, 42, Xt);
@@ -270,7 +273,109 @@ TEST_CASE("MultiOutputKriging shared with q = 1 reduces to Kriging", "[multioutp
     REQUIRE(sim.n_slices == 10);
     for (arma::uword s = 0; s < 10; ++s)
       CHECK(arma::abs(sim.slice(s).col(0) - simk.col(s)).max() < 1e-6);
+
+    // default optimizer of both classes: same starts, same likelihood
+    MultiOutputKriging mo4(arma::mat(y), X, "matern5_2", "shared", Trend::RegressionModel::Constant, normalize);
+    Kriging kr4(y, X, "matern5_2", Trend::RegressionModel::Constant, normalize);
+    CHECK(mo4.optim() == kr4.optim());
+    CHECK(std::abs(mo4.logLikelihood() - kr4.logLikelihood()) < 1e-8 * std::abs(kr4.logLikelihood()));
+    CHECK(arma::abs(mo4.theta() - kr4.theta()).max() < 1e-3 * arma::abs(kr4.theta()).max());
   }
+}
+
+TEST_CASE("MultiOutputKriging normalize keeps the accessors on the original scale", "[multioutput][shared]") {
+  arma::arma_rng::set_seed(17);
+  arma::mat X(30, 2, arma::fill::randu);
+  X.col(0) = 10 + 5 * X.col(0);  // inputs and outputs of different units
+  X.col(1) *= 0.01;
+  arma::mat Y(30, 2);
+  Y.col(0) = 100 + 20 * arma::sin(X.col(0)) + 5 * arma::cos(300 * X.col(1));
+  Y.col(1) = 0.01 * arma::cos(X.col(0)) - 0.02 * arma::sin(400 * X.col(1));
+  const arma::mat Xt = X.rows(0, 4) + 0.001;
+  const arma::mat theta = {{2.0, 0.004}};
+
+  MultiOutputKriging::Parameters mp;
+  mp.theta = theta;
+  Kriging::Parameters kp;
+  kp.theta = theta;
+  MultiOutputKriging mo(Y, X, "matern5_2", "shared", Trend::RegressionModel::Linear, true, "none", "LL", mp);
+  MultiOutputKriging raw(Y, X, "matern5_2", "shared", Trend::RegressionModel::Linear, false, "none", "LL", mp);
+  CHECK(arma::abs(mo.theta() / theta.t() - 1).max() < 1e-12);
+
+  // same model as the per-output Kriging, normalized or not
+  double ll = 0;
+  arma::vec grad(2, arma::fill::zeros);
+  const arma::vec th = {1.5, 0.003};
+  double ll_th = 0;
+  for (arma::uword j = 0; j < 2; ++j) {
+    CAPTURE(j);
+    Kriging kr(Y.col(j), X, "matern5_2", Trend::RegressionModel::Linear, true, "none", "LL", kp);
+    CHECK(std::abs(mo.sigma2()(j) / kr.sigma2() - 1) < 1e-8);
+    CHECK(std::abs(mo.sigma2()(j) / raw.sigma2()(j) - 1) < 1e-6);
+    CHECK(arma::abs(mo.beta().col(j) / kr.beta() - 1).max() < 1e-6);
+    CHECK(arma::abs(mo.beta().col(j) / raw.beta().col(j) - 1).max() < 1e-6);
+    ll += kr.logLikelihood();
+    auto [l, g] = kr.logLikelihoodFun(th, true, false);
+    ll_th += l;
+    grad += g;
+    auto [lm, ls] = mo.leaveOneOutMat();
+    auto [km, ks] = kr.leaveOneOutVec(kr.theta());
+    CHECK(arma::abs(lm.col(j) - km).max() < 1e-6 * arma::stddev(Y.col(j)));
+    CHECK(arma::abs(ls.col(j) - ks).max() < 1e-6 * arma::stddev(Y.col(j)));
+  }
+  CHECK(std::abs(mo.logLikelihood() - ll) < 1e-8 * std::abs(ll));
+  CHECK(std::abs(mo.logLikelihood() - raw.logLikelihood()) < 1e-6 * std::abs(ll));
+  auto [lmo, gmo] = mo.logLikelihoodFun(th, true);
+  CHECK(std::abs(lmo - ll_th) < 1e-8 * std::abs(ll_th));
+  CHECK(arma::abs(gmo / grad - 1).max() < 1e-6);
+
+  // covariance factors on the scale of Y
+  auto [Cx, S] = mo.predictCovFactors(Xt);
+  CHECK(arma::abs(S - mo.output_cov()).max() == 0);
+  CHECK(arma::abs(S.diag() / mo.sigma2() - 1).max() < 1e-12);
+  const arma::mat dense = std::get<2>(mo.predict(Xt, false, true, false));
+  CHECK(arma::abs(arma::kron(S, Cx) - dense).max() < 1e-10 * arma::abs(dense).max());
+
+  // LOO criterion: each output divided by its scaleY²; gradient in the raw theta
+  auto [loo, g] = mo.leaveOneOutFun(th, true);
+  double loo_ref = 0;
+  for (arma::uword j = 0; j < 2; ++j) {
+    Kriging kr(Y.col(j), X, "matern5_2", Trend::RegressionModel::Linear, true, "none", "LL", kp);
+    loo_ref += std::get<0>(kr.leaveOneOutFun(th, false, false)) / std::pow(mo.scaleY()(j), 2);
+  }
+  CHECK(std::abs(loo - loo_ref) < 1e-8 * loo_ref);
+  for (arma::uword k = 0; k < 2; ++k) {
+    arma::vec tp = th, tm = th;
+    tp(k) *= 1 + 1e-6;
+    tm(k) *= 1 - 1e-6;
+    const double fd = (std::get<0>(mo.leaveOneOutFun(tp)) - std::get<0>(mo.leaveOneOutFun(tm))) / (2e-6 * th(k));
+    CHECK(std::abs(g(k) - fd) < 1e-4 * std::abs(fd));
+  }
+}
+
+TEST_CASE("MultiOutputKriging pca LOO with normalize is on the original scale", "[multioutput]") {
+  arma::arma_rng::set_seed(42);
+  const arma::mat X(40, 2, arma::fill::randu);
+  const arma::mat Y = 50 + 10 * rank2(X, 20);
+  MultiOutputKriging mo(Y, X, "matern5_2", "pca(0.999)", Trend::RegressionModel::Constant, true);
+  auto [m, s] = mo.leaveOneOutMat();
+  CHECK(std::sqrt(mo.leaveOneOut()) < 0.2 * arma::stddev(arma::vectorise(Y)));
+  // reference: LOO means and variances of the scores, mapped back by hand
+  arma::mat A(40, mo.nb_components()), V(40, mo.nb_components());
+  for (arma::uword k = 0; k < mo.nb_components(); ++k) {
+    Kriging kr(mo.component(k), ExplicitCopySpecifier{});
+    auto [a, sa] = kr.leaveOneOutVec(kr.theta());
+    A.col(k) = a;
+    V.col(k) = arma::square(sa);
+  }
+  arma::mat ref = A * mo.pca_basis().t();
+  ref.each_row() %= mo.scaleY();
+  ref.each_row() += mo.centerY();
+  CHECK(arma::abs(m - ref).max() < 1e-8 * arma::abs(Y).max());
+  arma::mat sref = V * arma::square(mo.pca_basis()).t();
+  sref.each_row() %= arma::square(mo.scaleY());
+  sref.each_row() += arma::var(mo.pca_residual(), 1);
+  CHECK(arma::abs(s - arma::sqrt(sref)).max() < 1e-6 * arma::sqrt(sref).max());
 }
 
 TEST_CASE("MultiOutputKriging shared at fixed theta equals one Kriging per output", "[multioutput][shared]") {
@@ -527,8 +632,9 @@ TEST_CASE("MultiOutputKriging separable with q = 1 reduces to Kriging", "[multio
   const arma::mat X(30, 2, arma::fill::randu);
   const arma::vec y = arma::sin(9 * X.col(0)) + arma::cos(11 * X.col(1)) + 3 * X.col(0);
   const arma::mat Xt(15, 2, arma::fill::randu);
-  MultiOutputKriging mo(arma::mat(y), X, "matern5_2", "separable");
-  Kriging kr(y, X, "matern5_2");
+  // one start, as in the "shared" test
+  MultiOutputKriging mo(arma::mat(y), X, "matern5_2", "separable", Trend::RegressionModel::Constant, false, "BFGS");
+  Kriging kr(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS");
   CHECK(arma::abs(mo.theta() - kr.theta()).max() < 1e-6 * arma::abs(kr.theta()).max());
   CHECK(std::abs(mo.output_cov()(0, 0) - kr.sigma2()) < 1e-4 * kr.sigma2());  // flat optimum
   CHECK(std::abs(mo.logLikelihood() - kr.logLikelihood()) < 1e-8 * std::abs(kr.logLikelihood()));
@@ -570,8 +676,12 @@ TEST_CASE("MultiOutputKriging separable at fixed theta", "[multioutput][separabl
     const arma::mat Sh = E.t() * Ri * E / n;
     CHECK(arma::abs(Sh - sep.output_cov()).max() < 1e-8 * arma::abs(Sh).max());
     CHECK(arma::abs(Bh - sep.beta()).max() < 1e-8 * arma::abs(Bh).max());
-    const arma::mat K = arma::kron(Sh, R);
-    const arma::vec e = arma::vectorise(E);
+    // the likelihood uses R + the fixed jitter of the kernel, as Kriging
+    const arma::mat Rj = R + LinearAlgebra::kernel_chol_jitter("matern5_2") * arma::eye(n, n);
+    const arma::mat Rji = arma::inv_sympd(Rj);
+    const arma::mat Ej = Y - F * arma::solve(F.t() * Rji * F, F.t() * Rji * Y);
+    const arma::mat K = arma::kron(Ej.t() * Rji * Ej / n, Rj);
+    const arma::vec e = arma::vectorise(Ej);
     double ld, sg;
     arma::log_det(ld, sg, K);
     const double ll = -0.5 * (n * q * std::log(2 * arma::datum::pi) + ld + arma::as_scalar(e.t() * arma::solve(K, e)));

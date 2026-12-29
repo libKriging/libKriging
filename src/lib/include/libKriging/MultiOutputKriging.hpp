@@ -106,7 +106,7 @@ class MultiOutputKriging {
                                        const std::string& outputModel = "pca",
                                        const Trend::RegressionModel& regmodel = Trend::RegressionModel::Constant,
                                        bool normalize = false,
-                                       const std::string& optim = "BFGS",
+                                       const std::string& optim = "BFGS4",
                                        const std::string& objective = "LL",
                                        const Parameters& parameters = {});
 
@@ -126,7 +126,7 @@ class MultiOutputKriging {
                              const arma::mat& X,
                              const Trend::RegressionModel& regmodel = Trend::RegressionModel::Constant,
                              bool normalize = false,
-                             const std::string& optim = "BFGS",
+                             const std::string& optim = "BFGS4",
                              const std::string& objective = "LL",
                              const Parameters& parameters = {});
 
@@ -182,28 +182,29 @@ class MultiOutputKriging {
   [[nodiscard]] const arma::rowvec& centerY() const { return m_centerY; }
   [[nodiscard]] const arma::rowvec& scaleY() const { return m_scaleY; }
 
-  // Shared / separable modes (same scales as the Kriging accessors:
-  // normalized when normalize = true)
-  [[nodiscard]] LIBKRIGING_EXPORT const arma::vec& theta() const;   ///< θ, d
-  [[nodiscard]] LIBKRIGING_EXPORT const arma::vec& sigma2() const;  ///< σ_j², q
-  [[nodiscard]] LIBKRIGING_EXPORT const arma::mat& beta() const;    ///< β_j, p × q
+  // Shared / separable modes: original scale of X and Y, whatever
+  // `normalize` (as the Kriging accessors)
+  [[nodiscard]] LIBKRIGING_EXPORT arma::vec theta() const;   ///< θ, d
+  [[nodiscard]] LIBKRIGING_EXPORT arma::vec sigma2() const;  ///< σ_j², q
+  [[nodiscard]] LIBKRIGING_EXPORT arma::mat beta() const;    ///< β_j, p × q
   /// Σ (q × q): diag(σ_j²) in "shared", free in "separable", σ² R_t(φ) in
   /// "separable(<kernel>)"
-  [[nodiscard]] LIBKRIGING_EXPORT const arma::mat& output_cov() const;
+  [[nodiscard]] LIBKRIGING_EXPORT arma::mat output_cov() const;
   /// φ of the output kernel, d_t ("separable(<kernel>)" only)
   [[nodiscard]] LIBKRIGING_EXPORT const arma::vec& output_theta() const;
   /** Kronecker factors of the predictive covariance at X_n (m × d):
-   * (C_x [m × m] correlation, Σ_raw [q × q] on the original scale) with
-   * Cov(vec Y_n) = kron(Σ_raw, C_x), without forming the dense mq × mq. */
+   * (C_x [m × m] correlation, Σ = output_cov() [q × q]) with
+   * Cov(vec Y_n) = kron(Σ, C_x), without forming the dense mq × mq. */
   LIBKRIGING_EXPORT std::tuple<arma::mat, arma::mat> predictCovFactors(const arma::mat& X_n);
   /// Summed log-likelihood at the fitted θ
   LIBKRIGING_EXPORT double logLikelihood();
-  /// Summed concentrated log-likelihood at θ (normalized scale), with its
+  /// Summed concentrated log-likelihood of Y at θ (original scale), with its
   /// gradient in θ when grad is true. "separable(<kernel>)": θ is followed
   /// by φ (d + d_t values, gradient likewise)
   LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodFun(const arma::vec& theta, bool grad = false);
-  /// LOO mean squared error summed over outputs (normalized scale) at θ,
-  /// with its gradient in θ when grad is true
+  /// Criterion of objective "LOO" at θ (original scale), with its gradient in
+  /// θ when grad is true: LOO mean squared error summed over outputs, each
+  /// divided by its scaleY² (outputs of different units; 1 unless normalize)
   LIBKRIGING_EXPORT std::tuple<double, arma::vec> leaveOneOutFun(const arma::vec& theta, bool grad = false);
 
   // PCA mode
@@ -228,7 +229,7 @@ class MultiOutputKriging {
   double m_pca_spec = 0.99;      ///< K (integer ≥ 1) or explained-variance fraction (< 1)
   Trend::RegressionModel m_regmodel = Trend::RegressionModel::Constant;
   bool m_normalize = false;
-  std::string m_optim = "BFGS";
+  std::string m_optim = "BFGS4";
   std::string m_objective = "LL";
   Parameters m_parameters;
 

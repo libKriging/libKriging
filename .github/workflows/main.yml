@@ -2,14 +2,31 @@ name: Build and tests
 
 # https://docs.github.com/en/free-pro-team@latest/actions/reference/workflow-syntax-for-github-actions#on
 on:
+  # branches are tested through their pull request (one run per commit, not
+  # one for the push and one for the pull request); master on push
   push:
     branches:
-      - '*'
+      - master
     tags-ignore:
       - 'v*' # done in release
   pull_request:
     branches:
-      - '*'
+      - '**'
+    # a pull request that changes only documentation or the benchmark
+    # scripts and results (not built nor tested here) does not run this workflow
+    # (CHANGELOG.md and CITATION.cff still do: guideline-checks runs
+    # tools/release/check_versions.py on them)
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!bench/comparison/**'
+      - '!bench/duqling/**'
+      - '!bench/fit-protocol/**'
+      - '!bench/rationalization/**'
+      - '!bench/thread-budget/**'
+      - 'CHANGELOG.md'
+  workflow_dispatch: # test a branch without a pull request
   schedule:
     - cron: '0 2 * * SAT'
 
@@ -31,6 +48,13 @@ on:
 # always set shell (could be powershell in windows environment)
 #   shell: bash
 
+
+# One run per pull request (or branch) and workflow: a new push to a pull
+# request cancels its run in progress; master pushes and scheduled runs are
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DEBUG_CI: true
@@ -70,29 +94,54 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Python: every supported CPython (3.10 to 3.14) is tested at least
+          # once, the oldest and the newest on two OSes
+          # The optional test dependencies (scikit-learn, pandas:
+          # bindings/Python/pylibkriging/optional-test-requirements.txt) are
+          # installed in the jobs with python_optional: on (the oldest and the
+          # newest CPython on Linux, macOS, the newest on Windows); elsewhere the
+          # pylibkriging.sklearn tests are skipped.
           - name: "Linux Debug"
             os: ubuntu-22.04
             mode: Debug
             enable_python: on
+            python-version: "3.11"
           - name: "Linux Debug without OpenMP"
             os: ubuntu-22.04
             mode: Debug
             enable_python: on
             disable_openmp: on
+            python-version: "3.13"
+          - name: "Python (3.10) Linux"
+            os: ubuntu-22.04
+            mode: Release
+            enable_python: on
+            python-version: "3.10"
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
+          - name: "Python (3.14) Linux"
+            os: ubuntu-22.04
+            mode: Release
+            enable_python: on
+            python-version: "3.14"
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
           - name: "macOS Debug"
             os: macOS-latest
             mode: Debug
             enable_python: on
-          - name: "Python (3.9) Windows Debug"
+            python-version: "3.12"
+            macos_libomp: on # the only macOS job with libomp: the others stay sequential, so both paths are covered
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
+          - name: "Python (3.10) Windows Debug"
             os: windows-latest
             mode: Debug
             enable_python: on
-            python-version: "3.9"
-          - name: "Python (3.13) Windows Debug"
+            python-version: "3.10"
+          - name: "Python (3.14) Windows Debug"
             os: windows-latest
             mode: Debug
             enable_python: on
-            python-version: "3.13"
+            python-version: "3.14"
+            python_optional: on # scikit-learn + pandas: runs the pylibkriging.sklearn tests
           - name: "Octave Linux"
             os: ubuntu-22.04 # required to ease the support of octave ≥ 6
             mode: Release
@@ -114,11 +163,14 @@ jobs:
             enable_octave: on
             timeout_minutes: 90
           - name: "Matlab Linux"
-            # Disabled: requires MATHWORKS_API_TOKEN secret (license failure since v0.9.3)
-            # Using matlab-actions/setup-matlab@v2, only available on Linux
+            # MATLAB is licensed for a public repository only inside the
+            # matlab-actions/run-* actions (no token needed), not when ctest
+            # starts `matlab -batch` from a shell step (the license failure
+            # seen since v0.9.3): the Matlab/* tests run in the "test Matlab"
+            # step instead (tools/matlab/run_mex_tests.m).
             os: ubuntu-22.04
             mode: Release
-            enable_matlab: off
+            enable_matlab: on
           - name: "R Linux"
             os: ubuntu-22.04
             mode: Release
@@ -186,6 +238,15 @@ jobs:
           echo "ENABLE_COVERAGE=${{matrix.enable_coverage}}"     >> $GITHUB_ENV
           echo "ENABLE_MEMCHECK=${{matrix.enable_memcheck}}"     >> $GITHUB_ENV
           echo "DISABLE_OPENMP=${{matrix.disable_openmp}}"       >> $GITHUB_ENV
+          echo "INSTALL_PYTHON_OPTIONAL=${{matrix.python_optional}}" >> $GITHUB_ENV
+          if [ "${{matrix.enable_matlab}}" == "on" ]; then
+            echo "CTEST_EXCLUDE=^Matlab/" >> $GITHUB_ENV # run by the "test Matlab" step
+          fi
+          # GCC ships its own OpenMP runtime (libgomp, omp.h): removing packages
+          # cannot hide it, so tell CMake not to look for OpenMP at all.
+          if [ "${{matrix.disable_openmp}}" == "on" ]; then
+            echo "EXTRA_CMAKE_OPTIONS=-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON" >> $GITHUB_ENV
+          fi
 
       - name: Define local variables Unix Like
         shell: bash
@@ -196,6 +257,15 @@ jobs:
             echo "BUILD_NAME=linux-macos"    >> $GITHUB_ENV
           fi
         if: runner.os != 'Windows'
+
+      - name: Install libomp (macOS, libomp job)
+        shell: bash
+        run: |
+          # Homebrew's libomp is keg-only: CMake finds it only with OpenMP_ROOT. Without it every macOS build
+          # is sequential (OpenMP not found), so the libomp paths (fork handlers, OpenMP loops, thresholds) are never run.
+          brew install libomp
+          echo "EXTRA_CMAKE_OPTIONS=-DOpenMP_ROOT=$(brew --prefix libomp)" >> $GITHUB_ENV
+        if: matrix.macos_libomp == 'on'
 
       - name: Define local variables Windows
         shell: bash
@@ -213,40 +283,73 @@ jobs:
         shell: bash
         run: |
           if [ "${{matrix.force_update}}" == "on" ]; then
-            sudo apt update
+            tools/linux-macos/apt-install.sh --update
           fi
-          # Remove OpenMP packages if requested to test builds without OpenMP
+          # Builds without OpenMP: see EXTRA_CMAKE_OPTIONS in "Define local variables"
+          # (CMAKE_DISABLE_FIND_PACKAGE_OpenMP); libomp-dev is removed too so that
+          # a clang build cannot pick it up either.
           if [ "${DISABLE_OPENMP}" == "on" ]; then
-            echo "=== Removing OpenMP packages to test build without OpenMP ==="
-            # Remove OpenMP development packages (but keep runtime libs that GCC depends on)
             sudo apt-get remove -y libomp-dev libomp5-dev || true
-            # Verify OpenMP is not available for CMake
-            echo "Checking for OpenMP availability:"
-            echo '#include <omp.h>' | gcc -fopenmp -E - 2>&1 || echo "OpenMP headers not found (expected)"
           fi
-          sudo apt install liblapack-dev python3-pip
+          tools/linux-macos/apt-install.sh liblapack-dev python3-pip
+          # Ubuntu 22.04's OpenBLAS 0.3.20 (pulled by octave, and present in the
+          # R jobs) gives wrong results with its Cooperlake kernels on Xeon
+          # 6973P-C runners (docs/dev/parallel.md 4, #429): use its AVX2 kernels,
+          # available on every x86 runner. No effect where OpenBLAS is absent.
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
           if [ "${ENABLE_OCTAVE_BINDING}" == "on" ]; then
-            sudo apt install -qy octave liboctave-dev
+            tools/linux-macos/apt-install.sh --no-install-recommends octave liboctave-dev libopenblas0
           fi
           if [ "${ENABLE_MATLAB_BINDING}" == "on" ]; then
-            sudo apt install -qy intel-mkl
+            tools/linux-macos/apt-install.sh intel-mkl
           fi
           if [ "${ENABLE_R_BINDING}" == "on" ]; then
-            sudo apt install -qy liblapack-dev gfortran # r-base
+            tools/linux-macos/apt-install.sh liblapack-dev gfortran # r-base
           fi
           if [ "${ENABLE_COVERAGE}" == "on" ]; then
-            sudo apt install -qy lcov
+            tools/linux-macos/apt-install.sh lcov
           fi
           if [ "${ENABLE_MEMCHECK}" == "on" ]; then
-            sudo apt install -qy valgrind python3-setuptools
+            tools/linux-macos/apt-install.sh valgrind python3-setuptools
           fi
         if: runner.os == 'Linux' # or use $RUNNER_OS
 
+      - name: runner diagnostics
+        # CPU model / instruction sets and the OpenBLAS kernel picked at run
+        # time: some runners give numerically wrong results (e.g. 101 R tests
+        # failing on one R Linux runner of PR #404, passing on rerun with the
+        # same image), which these logs make it possible to attribute.
+        shell: bash
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            LC_ALL=C lscpu | grep -E "^(Model name|Vendor ID|CPU\(s\)|Thread|Core|Socket|L3)" || true
+            echo "SIMD: $(grep -o -w -E 'avx512[a-z_0-9]*|avx2|fma' /proc/cpuinfo | sort -u | tr '\n' ' ')"
+          else
+            sysctl -n machdep.cpu.brand_string hw.ncpu 2>/dev/null || true
+          fi
+          python3 - <<'PYEOF'
+          import ctypes
+          for name in ("libopenblas.so.0", "libopenblas.dylib"):
+              try:
+                  lib = ctypes.CDLL(name)
+              except OSError:
+                  continue
+              lib.openblas_get_config.restype = ctypes.c_char_p
+              lib.openblas_get_corename.restype = ctypes.c_char_p
+              print(f"{name}: {lib.openblas_get_config().decode()} | core: {lib.openblas_get_corename().decode()}"
+                    f" | threads: {lib.openblas_get_num_threads()}")
+              break
+          else:
+              print("system OpenBLAS: not found")
+          PYEOF
+        if: runner.os != 'Windows'
+
       - name: pre-install-matlab
-        uses: matlab-actions/setup-matlab@v2
+        uses: matlab-actions/setup-matlab@v3
         if: matrix.enable_matlab == 'on'
         with:
-          token: ${{ secrets.MATHWORKS_API_TOKEN }}
+          release: R2024b
       - name: install
         shell: bash
         run: tools/${BUILD_NAME}/install.sh
@@ -270,13 +373,57 @@ jobs:
         shell: bash
         run: tools/${BUILD_NAME}/build.sh
 
+      - name: check the MEX file uses MATLAB's BLAS / LAPACK
+        shell: bash
+        run: |
+          MEX=$(find build -name 'mLibKriging.mexa64' -not -path '*/installed/*' | head -1)
+          [ -n "$MEX" ] || { echo "::error::no mLibKriging.mexa64 under build"; exit 1; }
+          readelf -d "$MEX" | grep NEEDED
+          # a second MKL in the MATLAB process crashes it (#180)
+          if readelf -d "$MEX" | grep NEEDED | grep -E "libmkl|libopenblas|libblas|liblapack"; then
+            echo "::error::$MEX links another BLAS / LAPACK than MATLAB's libmwblas / libmwlapack"
+            exit 1
+          fi
+          for lib in libmwblas libmwlapack; do
+            readelf -d "$MEX" | grep NEEDED | grep -q "$lib" || { echo "::error::$MEX does not link $lib"; exit 1; }
+          done
+        if: matrix.enable_matlab == 'on'
+
+      - name: check OpenMP is disabled
+        shell: bash
+        run: |
+          ls "${BUILD_DIR:-build}"/installed/lib/libKriging.* # fails if the library is not where expected
+          if for f in "${BUILD_DIR:-build}"/installed/lib/libKriging.*; do nm -A "$f" 2>/dev/null; nm -D -A "$f" 2>/dev/null; done | grep -E "[[:space:]](omp_|GOMP_)"; then
+            echo "libKriging still references OpenMP symbols"
+            exit 1
+          fi
+        if: matrix.disable_openmp == 'on'
+
       - name: test
         shell: bash
         run: tools/${BUILD_NAME}/test.sh
         id: test
         continue-on-error: true
 
-      - if: steps.test.outcome != 'success'
+      - name: test the Octave package in other versions of Octave
+        # The installed files (what the release archive contains) in the Octave of each
+        # distribution, from 6 to 11: a single Linux archive serves them all.
+        shell: bash
+        run: tools/release/test-octave-package.sh "${BUILD_DIR:-build}"/installed/bindings/Octave
+        if: matrix.enable_octave == 'on' && runner.os == 'Linux'
+
+      - name: test Matlab
+        uses: matlab-actions/run-command@v3
+        id: test-matlab
+        if: matrix.enable_matlab == 'on'
+        continue-on-error: true
+        env:
+          # MATLAB bundles an older libstdc++ than the one the MEX file was built against
+          LD_PRELOAD: /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+        with:
+          command: addpath('tools/matlab'), run_mex_tests('build')
+
+      - if: steps.test.outcome != 'success' || steps.test-matlab.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: artifacts-${{ runner.os }}
@@ -290,7 +437,7 @@ jobs:
             **/*.tgz
             **/*.tar.gz
       
-      - if: steps.test.outcome != 'success'
+      - if: steps.test.outcome != 'success' || steps.test-matlab.outcome == 'failure'
         run: exit 1
 
       - name: publish_report
@@ -300,3 +447,36 @@ jobs:
           lcov --list coverage.info
           coveralls-lcov coverage.info
         if: matrix.enable_coverage == 'on'
+
+  python-sdist:
+    # The Python sdist (MANIFEST.in, pyproject.toml at the root) must stay
+    # buildable: same check as in release-python.yml (#389)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+
+      - name: Setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist
+        shell: bash
+        run: |
+          python -m pip install build
+          python -m build --sdist --outdir dist
+
+      - name: Check that the sdist builds and works
+        shell: bash
+        run: |
+          tools/linux-macos/apt-install.sh liblapack-dev
+          python -m venv /tmp/venv-sdist
+          /tmp/venv-sdist/bin/pip install dist/pylibkriging-*.tar.gz
+          cd /tmp && /tmp/venv-sdist/bin/python -c "
+          import numpy as np, pylibkriging as lk
+          X = np.random.default_rng(0).random((10, 2)); y = np.sin(3 * X[:, 0]) + X[:, 1]
+          k = lk.Kriging(y, X, 'gauss')
+          assert np.allclose(k.predict(X, True, False, False)[0], y, atol=1e-6)
+          print('pylibkriging', lk.__version__, 'from sdist: OK')"

@@ -10,6 +10,8 @@
 #include <string>
 #include <tuple>
 
+#include "call_guard.hpp"
+
 namespace py = pybind11;
 
 class PyKriging {
@@ -32,7 +34,8 @@ class PyKriging {
             const std::string& optim,
             const std::string& objective,
             const py::dict& dict,
-            const py::object& noise);
+            const py::object& noise,
+            const std::string& method);
   ~PyKriging();
 
   PyKriging(const PyKriging& other);
@@ -46,10 +49,15 @@ class PyKriging {
            const std::string& optim,
            const std::string& objective,
            const py::dict& dict,
-           const py::object& noise);
+           const py::object& noise,
+           const std::string& method);
 
   std::tuple<py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>>
-  predict(const py::array_t<double>& X_n, bool return_stdev, bool return_cov, bool return_deriv);
+  predict(const py::array_t<double>& X_n,
+          bool return_stdev,
+          bool return_cov,
+          bool return_deriv,
+          const std::string& method);
 
   // Subset-of-data pre-fit reduction: k-means (or random) subset of n_max
   // rows of X, returned as 0-based row-indices to keep.
@@ -60,7 +68,8 @@ class PyKriging {
                                const int seed,
                                const py::array_t<double>& X_n,
                                const bool will_update,
-                               const py::object& with_noise);
+                               const py::object& with_noise,
+                               const std::string& method);
 
   // noise_u: py::none() for None/Nugget, array for Heterogeneous
   void update(const py::array_t<double>& y_u,
@@ -78,19 +87,24 @@ class PyKriging {
 
   static PyKriging load(const std::string filename);
 
-  std::tuple<double, py::array_t<double>> leaveOneOutFun(const py::array_t<double>& theta, const bool return_grad);
+  std::tuple<double, py::array_t<double>> leaveOneOutFun(const py::array_t<double>& theta,
+                                                         const bool return_grad,
+                                                         const bool bench = false);
 
-  std::tuple<py::array_t<double>, py::array_t<double>> leaveOneOutVec(const py::array_t<double>& theta);
+  std::tuple<py::array_t<double>, py::array_t<double>> leaveOneOutVec(const py::array_t<double>& theta,
+                                                                      const std::string& method = "exact");
 
-  std::tuple<double, py::array_t<double>, py::array_t<double>> logLikelihoodFun(const py::array_t<double>& theta,
-                                                                                const bool return_grad,
-                                                                                const bool want_hess = false);
+  std::tuple<double, py::array_t<double>> logLikelihoodFun(const py::array_t<double>& theta,
+                                                           const bool return_grad,
+                                                           const bool bench = false);
 
-  std::tuple<double, py::array_t<double>> logMargPostFun(const py::array_t<double>& theta, const bool return_grad);
+  std::tuple<double, py::array_t<double>> logMargPostFun(const py::array_t<double>& theta,
+                                                         const bool return_grad,
+                                                         const bool bench = false);
 
-  double logLikelihood();
-  double leaveOneOut();
-  double logMargPost();
+  double logLikelihood(const std::string& method);
+  double leaveOneOut(const std::string& method = "exact");
+  double logMargPost(const std::string& method = "exact");
 
   py::array_t<double> covMat(const py::array_t<double>& X1, const py::array_t<double>& X2);
 
@@ -99,7 +113,11 @@ class PyKriging {
   std::string kernel();
   std::string optim();
   std::string objective();
+  double chol_jitter();
+  double model_chol_jitter();
   int nystrom_rank();
+  int vecchia_neighbors();
+  std::string method();
   py::array_t<double> X();
   py::array_t<double> centerX();
   py::array_t<double> scaleX();
@@ -127,6 +145,7 @@ class PyKriging {
 
  private:
   std::unique_ptr<Kriging> m_internal;
+  mutable CallMutex m_call;  // serializes the calls on this object (call_guard.hpp)
 
   static Kriging::NoiseModel parse_noise_model(const std::string& nm);
   static std::string noise_model_to_string(Kriging::NoiseModel nm);

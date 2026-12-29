@@ -10,7 +10,14 @@
 #include <tuple>
 #include <vector>
 
+#include "call_guard.hpp"
+
 namespace py = pybind11;
+
+/// simulate's with_noise for WarpKriging / MLPKriging: None -> empty (no
+/// noise), a number or an array -> observation-noise variances; a bool raises
+/// std::invalid_argument (ValueError).
+arma::vec with_noise_variances(const py::object& with_noise);
 
 class PyWarpKriging {
  private:
@@ -27,7 +34,8 @@ class PyWarpKriging {
                 const std::string& optim,
                 const std::string& objective,
                 const py::dict& parameters,
-                py::object noise = py::none());
+                py::object noise = py::none(),
+                const std::string& method = "exact");
   ~PyWarpKriging();
   PyWarpKriging(PyWarpKriging&&) = default;
 
@@ -43,7 +51,8 @@ class PyWarpKriging {
            const std::string& optim,
            const std::string& objective,
            const py::dict& parameters,
-           py::object noise = py::none());
+           py::object noise = py::none(),
+           const std::string& method = "exact");
 
   std::tuple<py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>>
   predict(const py::array_t<double>& X_n, bool return_stdev, bool return_cov, bool return_deriv = false);
@@ -51,7 +60,8 @@ class PyWarpKriging {
   py::array_t<double> simulate(const int nsim,
                                const int seed,
                                const py::array_t<double>& X_n,
-                               const bool will_update = false);
+                               const bool will_update = false,
+                               const py::object& with_noise = py::none());
 
   py::array_t<double> update_simulate(const py::array_t<double>& y_u,
                                       const py::array_t<double>& X_u,
@@ -66,15 +76,16 @@ class PyWarpKriging {
 
   double logLikelihood();
 
-  std::tuple<double, py::array_t<double>, py::array_t<double>> logLikelihoodFun(const py::array_t<double>& theta,
-                                                                                const bool return_grad,
-                                                                                const bool return_hess);
+  std::tuple<double, py::array_t<double>> logLikelihoodFun(const py::array_t<double>& theta, const bool return_grad);
 
   py::array_t<double> covMat(const py::array_t<double>& X1, const py::array_t<double>& X2);
 
   std::string kernel();
   std::string optim();
   std::string objective();
+  double chol_jitter();
+  double model_chol_jitter();
+  std::string method();
   py::array_t<double> noise();
   py::array_t<double> warp_params();
   py::array_t<double> X();
@@ -98,6 +109,7 @@ class PyWarpKriging {
 
  private:
   std::unique_ptr<libKriging::WarpKriging> m_internal;
+  mutable CallMutex m_call;  // serializes the calls on this object (call_guard.hpp)
 };
 
 #endif  // LIBKRIGING_BINDINGS_PYTHON_SRC_WARPKRIGING_BINDING_HPP

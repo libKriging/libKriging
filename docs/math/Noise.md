@@ -20,17 +20,15 @@ of treating observation noise, selected by `NoiseModel` /
   sizes, or a simulator that reports its own numerical error per run).
 
 ```r
-k <- Kriging(y, X, kernel = "matern5_2", noise = "nugget")          # estimated nugget
-k2 <- Kriging(y, X, kernel = "matern5_2", noise = noise_variances)  # known variances
+k <- Kriging(y, X, kernel = "matern5_2", noise = "nugget")          # noise_model "nugget"
+k2 <- Kriging(y, X, kernel = "matern5_2", noise = noise_variances)  # noise_model "heterogeneous"
 ```
 
 `NuggetKriging(...)` / `NoiseKriging(...)` constructor calls have been
-removed from every binding — use `Kriging(..., noise=...)` instead
-(`noise=NULL` ⟹ `none`, `noise="nugget"` ⟹ `nugget`, `noise=<vector>` ⟹
-`heterogeneous`) in R, Python and Julia. Octave/MATLAB take the noise model
-positionally: `Kriging(y, X, kernel, regmodel, normalize, optim, objective,
-parameters, noise_model, noise)` with `noise_model` `"none"`, `"nugget"` or
-`"heterogeneous"`. See `bindings/README.md`.
+removed from every binding — use `Kriging(..., noise=...)` instead (the
+resulting `noise_model()` is: `noise=NULL` ⟹ `none`, `noise="nugget"` ⟹
+`nugget`, `noise=<vector>` ⟹ `heterogeneous`, as in every binding (see
+`bindings/README.md`).
 
 ## Mathematical description
 
@@ -53,7 +51,16 @@ where τ² is the (estimated) nugget variance and `noise_i` the
   σ²/nugget is supplied and fixed, the other is solved for from the
   fixed one and the estimated α). α is optimized jointly with θ
   (`gamma = [theta, alpha]` in the profile likelihood), with an
-  analytic gradient `∂LL/∂α` derived alongside `∂LL/∂θ`.
+  analytic gradient `∂LL/∂α` derived alongside `∂LL/∂θ`. The optimizer
+  works on `−log(1 − α)` (log of the nugget share τ²/(σ²+τ²)), α in
+  [10⁻³, 1] and the share bounded below by 3·n·ε (#521): on noise-free
+  data the LL keeps increasing as the share decreases, down to where R is
+  near singular, and a scale linear in α near 1 stopped BFGS at α = 1
+  with short ranges. The bound keeps the fit clear of the rcond test of
+  the Cholesky (share ≈ 10⁻¹⁸·√n·n, where a 10⁻¹⁰ numerical nugget is
+  added) and of the loss of accuracy of the factorization (share ≈ n·ε).
+  Starting points have a share of at least 10⁻³ (the LL is flat in the
+  log share at a small share unless R is near singular).
 - **`heterogeneous`**: `noise_i` enters as a fixed diagonal shift, not
   as a parameter to optimize — only θ (and profiled σ², β) are fit;
   `gamma = [theta, sigma2]` couples the noise scaling into the same
@@ -68,6 +75,29 @@ not interpolate the training data exactly (its predictive mean at a
 training point sits between the observation and the trend, weighted by
 how much noise variance was attributed to that point), unlike the
 noiseless case.
+
+For `heterogeneous`, every noise argument is a vector of **variances** in
+the units of `y`: the fit's `noise`, `update(y_u, noise_u, X_u)` (the
+only `update` such a model accepts: `update(y_u, X_u)` raises),
+`update_simulate(y_u, noise_u, X_u)` (likewise the only `update_simulate`:
+`update_simulate(y_u, X_u)` raises `std::invalid_argument` — `ValueError` in
+Python — before any state change), and `simulate(…, with_noise, …)`,
+which simulates the latent process and adds independent
+N(0, `with_noise`ᵢ) observation noise (a scalar applies to every point).
+`WarpKriging` (per-observation `noise` variances, no nugget mode) and
+`MLPKriging` use the same convention: `simulate(nsim, seed, X_n,
+will_update, with_noise)` (C++ and every binding) takes noise variances,
+and `update_simulate` re-adds them. A `WarpKriging` fitted with `noise`
+likewise needs `noise_u` in `update` and `update_simulate` (without it,
+`std::invalid_argument`).
+
+**Large n**: both noise models can be fitted with the rank-k Nystrom
+approximation, `method="nystrom(k)"` (objective `"LL"`, O(n·k²) per
+evaluation): ρ(θ) is replaced by its Nystrom approximation, R_nugget /
+R_heterogeneous keep the low-rank-plus-diagonal structure, and the
+profiling, gradient and predict/simulate semantics are those above — see
+[Nystrom.md](Nystrom.md)'s "Noise models" section (the Vecchia
+approximation also supports both noise models, see below).
 
 ## Simple example
 
@@ -89,6 +119,17 @@ print(k_nugget.nugget())  # ~ true_noise**2
 noise_var = rng.uniform(0.01, 0.1, size=n) ** 2
 k_hetero = lk.Kriging(y, X, "matern5_2", noise=noise_var)
 ```
+
+## Large n: `method="vecchia(m)"`
+
+Both noise models can be fitted with the Vecchia approximation
+(`method="vecchia(m)"`, response Vecchia: O(n m³) per likelihood
+evaluation, no n×n matrix), with the same parametrization (α or σ²),
+profiling and prediction / simulation conventions as above; see
+[Vecchia.md](Vecchia.md#noise-models-noisemodelnugget-noisemodelheterogeneous)
+for the formulas and the accuracy caveat (the approximation degrades
+when the noise is large relative to the signal). `method="nystrom(k)"`
+supports both noise models too (see "Large n" above).
 
 ## References
 

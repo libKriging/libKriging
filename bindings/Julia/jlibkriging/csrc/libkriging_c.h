@@ -38,7 +38,9 @@ void* lk_kriging_new_fit(const double* y,
                          int beta_n,
                          int is_beta_estim,
                          const double* nugget,
-                         int is_nugget_estim);
+                         int is_nugget_estim,
+                         /* fit method: "exact", "vecchia(m)", "nystrom(k)" (NULL = "exact") */
+                         const char* method);
 void lk_kriging_delete(void* ptr);
 void* lk_kriging_copy(void* ptr);
 
@@ -53,7 +55,19 @@ int lk_kriging_fit(void* ptr,
                    const char* regmodel,
                    int normalize,
                    const char* optim,
-                   const char* objective);
+                   const char* objective,
+                   /* optional parameters (NULL to skip), as lk_kriging_new_fit */
+                   const double* sigma2,
+                   int is_sigma2_estim,
+                   const double* theta,
+                   int theta_n,
+                   int is_theta_estim,
+                   const double* beta,
+                   int beta_n,
+                   int is_beta_estim,
+                   const double* nugget,
+                   int is_nugget_estim,
+                   const char* method);
 
 int lk_kriging_predict(void* ptr,
                        const double* X_n,
@@ -66,7 +80,8 @@ int lk_kriging_predict(void* ptr,
                        double* stdev_out,
                        double* cov_out,
                        double* mean_deriv_out,
-                       double* stdev_deriv_out);
+                       double* stdev_deriv_out,
+                       const char* method); /* "exact" (NULL), "vecchia", "vecchia(m)" or "nystrom" */
 
 /* Subset-of-data pre-fit reduction: select n_max rows of X (k-means
    centroids snapped to the nearest real point, or a uniform random
@@ -86,7 +101,8 @@ int lk_kriging_simulate(void* ptr,
                         const double* with_noise,
                         int noise_n,
                         int will_update,
-                        double* sim_out);
+                        double* sim_out,
+                        const char* method); /* "exact" (NULL), "vecchia", "vecchia(m)" or "nystrom" */
 
 int lk_kriging_update(void* ptr,
                       const double* y_u,
@@ -118,15 +134,15 @@ int lk_kriging_log_likelihood_fun(void* ptr,
                                   const double* theta,
                                   int theta_n,
                                   int return_grad,
-                                  int return_hess,
+                                  int bench, /* print the timings of the steps */
                                   double* ll_out,
-                                  double* grad_out,
-                                  double* hess_out);
+                                  double* grad_out);
 
 int lk_kriging_leave_one_out_fun(void* ptr,
                                  const double* theta,
                                  int theta_n,
                                  int return_grad,
+                                 int bench,
                                  double* loo_out,
                                  double* grad_out);
 
@@ -134,14 +150,26 @@ int lk_kriging_log_marg_post_fun(void* ptr,
                                  const double* theta,
                                  int theta_n,
                                  int return_grad,
+                                 int bench,
                                  double* lmp_out,
                                  double* grad_out);
 
 double lk_kriging_log_likelihood(void* ptr);
+/* log-likelihood with an explicit method ("exact", "vecchia" or "nystrom"); 0 or -1 on error */
+int lk_kriging_log_likelihood_method(void* ptr, const char* method, double* ll_out);
 double lk_kriging_leave_one_out(void* ptr);
 double lk_kriging_log_marg_post(void* ptr);
+/* LOO / log-marginal posterior with an explicit method ("exact", "vecchia" or "nystrom"); 0 or -1 on error */
+int lk_kriging_leave_one_out_method(void* ptr, const char* method, double* loo_out);
+int lk_kriging_log_marg_post_method(void* ptr, const char* method, double* lmp_out);
 
 int lk_kriging_leave_one_out_vec(void* ptr, const double* theta, int theta_n, double* yhat_out, double* stderr_out);
+int lk_kriging_leave_one_out_vec_method(void* ptr,
+                                        const double* theta,
+                                        int theta_n,
+                                        const char* method,
+                                        double* yhat_out,
+                                        double* stderr_out);
 
 int lk_kriging_cov_mat(void* ptr, const double* X1, int n1, int d1, const double* X2, int n2, int d2, double* cov_out);
 
@@ -149,7 +177,11 @@ int lk_kriging_cov_mat(void* ptr, const double* X1, int n1, int d1, const double
 const char* lk_kriging_kernel(void* ptr);
 const char* lk_kriging_optim(void* ptr);
 const char* lk_kriging_objective(void* ptr);
+double lk_kriging_chol_jitter(void* ptr);
+double lk_kriging_model_chol_jitter(void* ptr);
 int lk_kriging_nystrom_rank(void* ptr);
+int lk_kriging_vecchia_neighbors(void* ptr);
+const char* lk_kriging_method(void* ptr);
 int lk_kriging_is_normalize(void* ptr);
 const char* lk_kriging_regmodel(void* ptr);
 int lk_kriging_get_X(void* ptr, double* out, int* n, int* d);
@@ -225,20 +257,20 @@ int lk_warp_kriging_fit(void* ptr,
                         const char** param_vals,
                         int n_params);
 int lk_warp_kriging_fit_noise(void* ptr,
-                               const double* y,
-                               int n,
-                               const double* noise,
-                               int n_noise,
-                               const double* X,
-                               int nX,
-                               int d,
-                               const char* regmodel,
-                               int normalize,
-                               const char* optim,
-                               const char* objective,
-                               const char** param_keys,
-                               const char** param_vals,
-                               int n_params);
+                              const double* y,
+                              int n,
+                              const double* noise,
+                              int n_noise,
+                              const double* X,
+                              int nX,
+                              int d,
+                              const char* regmodel,
+                              int normalize,
+                              const char* optim,
+                              const char* objective,
+                              const char** param_keys,
+                              const char** param_vals,
+                              int n_params);
 
 int lk_warp_kriging_predict(void* ptr,
                             const double* X_n,
@@ -253,7 +285,19 @@ int lk_warp_kriging_predict(void* ptr,
                             double* mean_deriv_out,
                             double* stdev_deriv_out);
 
-int lk_warp_kriging_simulate(void* ptr, int nsim, int seed, const double* X_n, int m, int d, int will_update, double* sim_out);
+/* with_noise: observation-noise VARIANCES (raw y scale, like the fit's noise),
+ * noise_n = 1 (common) or m (one per row of X_n); NULL / noise_n = 0 for no
+ * noise. Negative / NaN values return an error. */
+int lk_warp_kriging_simulate(void* ptr,
+                             int nsim,
+                             int seed,
+                             const double* X_n,
+                             int m,
+                             int d,
+                             const double* with_noise,
+                             int noise_n,
+                             int will_update,
+                             double* sim_out);
 
 /* noise_u: per-update-point noise variances (NULL / noise_u_n = 0 when the
  * model was fitted noise-free; required otherwise). */
@@ -285,10 +329,8 @@ int lk_warp_kriging_log_likelihood_fun(void* ptr,
                                        const double* theta,
                                        int theta_n,
                                        int return_grad,
-                                       int return_hess,
                                        double* ll_out,
-                                       double* grad_out,
-                                       double* hess_out);
+                                       double* grad_out);
 
 const char* lk_warp_kriging_kernel(void* ptr);
 int lk_warp_kriging_get_normalize(void* ptr);
@@ -312,6 +354,8 @@ int lk_warp_kriging_get_noise(void* ptr, double* out, int* n);
 int lk_warp_kriging_get_warp_params(void* ptr, double* out, int* n);
 const char* lk_warp_kriging_get_optim(void* ptr);
 const char* lk_warp_kriging_get_objective(void* ptr);
+double lk_warp_kriging_chol_jitter(void* ptr);
+double lk_warp_kriging_model_chol_jitter(void* ptr);
 int lk_warp_kriging_get_warping(void* ptr, char** out, int* n_warping);
 
 /* Covariance matrix (n1 x n2) between two designs, using the warped kernel.
@@ -371,7 +415,19 @@ int lk_mlp_kriging_predict(void* ptr,
                            double* mean_deriv_out,
                            double* stdev_deriv_out);
 
-int lk_mlp_kriging_simulate(void* ptr, int nsim, int seed, const double* X_n, int m, int d, int will_update, double* sim_out);
+/* with_noise: observation-noise VARIANCES (raw y scale, like the fit's noise),
+ * noise_n = 1 (common) or m (one per row of X_n); NULL / noise_n = 0 for no
+ * noise. Negative / NaN values return an error. */
+int lk_mlp_kriging_simulate(void* ptr,
+                            int nsim,
+                            int seed,
+                            const double* X_n,
+                            int m,
+                            int d,
+                            const double* with_noise,
+                            int noise_n,
+                            int will_update,
+                            double* sim_out);
 
 int lk_mlp_kriging_update(void* ptr, const double* y_u, int n, const double* X_u, int nX, int d, int refit);
 int lk_mlp_kriging_update_simulate(void* ptr,
@@ -391,13 +447,14 @@ int lk_mlp_kriging_log_likelihood_fun(void* ptr,
                                       const double* theta,
                                       int theta_n,
                                       int return_grad,
-                                      int return_hess,
                                       double* ll_out,
-                                      double* grad_out,
-                                      double* hess_out);
+                                      double* grad_out);
 
 const char* lk_mlp_kriging_kernel(void* ptr);
 const char* lk_mlp_kriging_activation(void* ptr);
+const char* lk_mlp_kriging_get_objective(void* ptr);
+double lk_mlp_kriging_chol_jitter(void* ptr);
+double lk_mlp_kriging_model_chol_jitter(void* ptr);
 int lk_mlp_kriging_get_normalize(void* ptr);
 const char* lk_mlp_kriging_get_regmodel(void* ptr);
 int lk_mlp_kriging_is_fitted(void* ptr);
@@ -413,6 +470,7 @@ int lk_mlp_kriging_get_T(void* ptr, double* out, int* n, int* d);
 int lk_mlp_kriging_get_M(void* ptr, double* out, int* n, int* d);
 int lk_mlp_kriging_get_z(void* ptr, double* out, int* n);
 int lk_mlp_kriging_get_beta(void* ptr, double* out, int* n);
+int lk_mlp_kriging_get_mlp_params(void* ptr, double* out, int* n);
 int lk_mlp_kriging_get_theta(void* ptr, double* out, int* n);
 double lk_mlp_kriging_get_sigma2(void* ptr);
 int lk_mlp_kriging_get_hidden_dims(void* ptr, int* out, int* n);
@@ -444,7 +502,10 @@ void* lk_nested_kriging_new_fit(const double* y,
                                 int is_theta_estim,
                                 const double* beta,
                                 int beta_n,
-                                int is_beta_estim);
+                                int is_beta_estim,
+                                const char* method);
+const char* lk_nested_kriging_objective(void* ptr);
+const char* lk_nested_kriging_method(void* ptr);
 void lk_nested_kriging_delete(void* ptr);
 int lk_nested_kriging_fit(void* ptr,
                           const double* y,
@@ -465,7 +526,8 @@ int lk_nested_kriging_fit(void* ptr,
                           int is_theta_estim,
                           const double* beta,
                           int beta_n,
-                          int is_beta_estim);
+                          int is_beta_estim,
+                          const char* method);
 int lk_nested_kriging_predict(void* ptr,
                               const double* X_n,
                               int m,
@@ -480,6 +542,72 @@ int lk_nested_kriging_nb_groups(void* ptr);
 int lk_nested_kriging_get_theta(void* ptr, double* out, int* n);
 double lk_nested_kriging_get_sigma2(void* ptr);
 double lk_nested_kriging_get_beta0(void* ptr);
+int lk_nested_kriging_get_X(void* ptr, double* out, int* n, int* d);
+int lk_nested_kriging_get_y(void* ptr, double* out, int* n);
+int lk_nested_kriging_get_group(void* ptr, int g, int* out, int* n);
+int lk_nested_kriging_get_warping(void* ptr, char** out, int* n_warping);
+int lk_nested_kriging_set_predict_chunk(void* ptr, int chunk);
+int lk_nested_kriging_set_warp_subsample(void* ptr, int m);
+int lk_nested_kriging_save(void* ptr, const char* filename);
+void* lk_nested_kriging_load(const char* filename);
+
+/* --- LinearAlgebra settings (global) ---
+   chol_jitter: fixed jitter on the correlation diagonal of noise-free fits
+   (< 0: automatic per kernel, the default; 0: disabled; > 0: this value)
+   num_nugget:  numerical nugget of the Cholesky fallback (default 1e-10) */
+double lk_linalg_get_chol_jitter(void);
+int lk_linalg_set_chol_jitter(double jitter);
+double lk_linalg_get_num_nugget(void);
+int lk_linalg_set_num_nugget(double nugget);
+/* Self-test of the detected BLAS / LAPACK backend (#429): 1 ok, 0 failed, -1 error;
+   backend / report point to thread-local strings valid until the next call from the thread */
+int lk_linearalgebra_check(int n_threads, const char** backend, const char** report);
+
+/* warning when the Cholesky fallback adds a numerical nugget; check of the
+   reciprocal condition number of the factorizations */
+int lk_linalg_set_chol_warning(int warn);
+int lk_linalg_check_chol_rcond(int check);
+int lk_linalg_chol_rcond_checked(void);
+
+/* --- Optim settings (global), as Optim:: in C++ --- */
+int lk_optim_use_reparametrize(int reparametrize);
+int lk_optim_is_reparametrized(void);
+int lk_optim_set_theta_lower_factor(double factor);
+double lk_optim_get_theta_lower_factor(void);
+int lk_optim_set_theta_upper_factor(double factor);
+double lk_optim_get_theta_upper_factor(void);
+int lk_optim_set_flat_start_correlation(double value);
+double lk_optim_get_flat_start_correlation(void);
+int lk_optim_use_variogram_bounds_heuristic(int use);
+int lk_optim_variogram_bounds_heuristic_used(void);
+int lk_optim_set_theta_upper_limit_factor(double factor);
+double lk_optim_get_theta_upper_limit_factor(void);
+int lk_optim_set_log_level(int level);
+int lk_optim_get_log_level(void);
+int lk_optim_set_max_iteration(int max_iteration);
+int lk_optim_get_max_iteration(void);
+int lk_optim_set_max_restart(int max_restart);
+int lk_optim_get_max_restart(void);
+int lk_optim_set_gradient_tolerance(double tolerance);
+double lk_optim_get_gradient_tolerance(void);
+int lk_optim_set_objective_rel_tolerance(double tolerance);
+double lk_optim_get_objective_rel_tolerance(void);
+
+/* Parallel (Parallel.hpp): thread budget and its distribution */
+int lk_parallel_set_num_threads_percent(double percent);
+double lk_parallel_get_num_threads_percent(void);
+int lk_parallel_set_thread_pool_size(int pool_size);
+int lk_parallel_get_thread_pool_size(void);
+int lk_parallel_set_thread_start_delay_ms(int delay_ms);
+int lk_parallel_get_thread_start_delay_ms(void);
+int lk_parallel_set_blas_threads_min_n(int min_n);
+int lk_parallel_get_blas_threads_min_n(void);
+int lk_parallel_set_omp_min_rows(int n);
+int lk_parallel_get_omp_min_rows(void);
+int lk_parallel_get_num_threads(void);
+const char* lk_parallel_blas_backend(void);
+int lk_parallel_blas_num_threads(void);
+int lk_parallel_omp_enabled(void);
 
 /* ═══ MultiOutputKriging ══════════════════════════════════════════
    Y is n x q, X is n x d, all column-major. output_model: "pca", "pca(K)",

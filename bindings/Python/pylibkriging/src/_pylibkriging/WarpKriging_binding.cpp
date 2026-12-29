@@ -3,6 +3,7 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include <carma>
+#include "vec_to_arr.hpp"
 
 #include <libKriging/Trend.hpp>
 #include <libKriging/WarpKriging.hpp>
@@ -12,7 +13,7 @@
 namespace lk = libKriging;
 
 // The recognised optimiser knobs, forwarded as a string map.
-static const std::set<std::string> kWarpTuningKeys = {"adam_lr", "max_iter_adam", "max_iter_bfgs"};
+static const std::set<std::string> kWarpTuningKeys = {"adam_lr", "max_iter_adam", "max_iter_bfgs", "calibration_folds"};
 
 // Deep-copy a numpy array/scalar into an owned arma::vec WITHOUT mutating the
 // caller's array (carma::arr_to_col may steal the source buffer).
@@ -66,19 +67,22 @@ PyWarpKriging::PyWarpKriging(const py::array_t<double>& y,
                              const std::string& optim,
                              const std::string& objective,
                              const py::dict& parameters,
-                             py::object noise) {
+                             py::object noise,
+                             const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
   m_internal = std::make_unique<lk::WarpKriging>(warping, kernel);
   auto [wparams, tuning] = split_warp_parameters(parameters);
   merge_noise_arg(wparams, noise);
-  m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, wparams, tuning);
+  without_gil(m_call, [&] {
+    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, wparams, tuning, method);
+  });
 }
 
 PyWarpKriging::~PyWarpKriging() {}
 
 PyWarpKriging PyWarpKriging::copy() const {
-  return PyWarpKriging(std::make_unique<lk::WarpKriging>(m_internal->clone_for_thread()));
+  return PyWarpKriging(std::make_unique<lk::WarpKriging>(*m_internal, ExplicitCopySpecifier{}));
 }
 
 void PyWarpKriging::fit(const py::array_t<double>& y,
@@ -88,31 +92,55 @@ void PyWarpKriging::fit(const py::array_t<double>& y,
                         const std::string& optim,
                         const std::string& objective,
                         const py::dict& parameters,
-                        py::object noise) {
+                        py::object noise,
+                        const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
   auto [wparams, tuning] = split_warp_parameters(parameters);
   merge_noise_arg(wparams, noise);
-  m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, wparams, tuning);
+  without_gil(m_call, [&] {
+    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, wparams, tuning, method);
+  });
 }
 
 std::tuple<py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>>
 PyWarpKriging::predict(const py::array_t<double>& X_n, bool return_stdev, bool return_cov, bool return_deriv) {
   arma::mat mat_X = carma::arr_to_mat_view<double>(X_n);
-  auto [mean, stdev, cov, mean_deriv, stdev_deriv] = m_internal->predict(mat_X, return_stdev, return_cov, return_deriv);
-  return std::make_tuple(carma::col_to_arr(mean, true),
-                         carma::col_to_arr(stdev, true),
+  auto [mean, stdev, cov, mean_deriv, stdev_deriv]
+      = without_gil(m_call, [&] { return m_internal->predict(mat_X, return_stdev, return_cov, return_deriv); });
+  return std::make_tuple(vec_to_arr(mean),
+                         vec_to_arr(stdev),
                          carma::mat_to_arr(cov, true),
                          carma::mat_to_arr(mean_deriv, true),
                          carma::mat_to_arr(stdev_deriv, true));
 }
 
+arma::vec with_noise_variances(const py::object& with_noise) {
+  // None: no observation noise. Otherwise noise VARIANCES (raw y scale, like
+  // fit's noise): a scalar (common to every point) or one per row of X_n.
+  // There is no "fitted nugget" shortcut (unlike Kriging's with_noise=True):
+  // a bool is rejected rather than silently read as 0 / 1.
+  if (with_noise.is_none())
+    return {};
+  if (py::isinstance<py::bool_>(with_noise))
+    throw std::invalid_argument("simulate: with_noise must hold noise variances (a number or an array), not a bool");
+  if (py::isinstance<py::float_>(with_noise) || py::isinstance<py::int_>(with_noise))
+    return arma::vec{with_noise.cast<double>()};
+  auto arr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(with_noise);
+  if (arr.ndim() == 0)  // numpy scalar
+    return arma::vec{*arr.data()};
+  return to_owned_col(arr);
+}
+
 py::array_t<double> PyWarpKriging::simulate(const int nsim,
                                             const int seed,
                                             const py::array_t<double>& X_n,
-                                            const bool will_update) {
+                                            const bool will_update,
+                                            const py::object& with_noise) {
   arma::mat mat_X = carma::arr_to_mat_view<double>(X_n);
-  auto result = m_internal->simulate(nsim, seed, mat_X, will_update);
+  const arma::vec noise_variances = with_noise_variances(with_noise);
+  auto result
+      = without_gil(m_call, [&] { return m_internal->simulate(nsim, seed, mat_X, will_update, noise_variances); });
   return carma::mat_to_arr(result, true);
 }
 
@@ -124,7 +152,7 @@ py::array_t<double> PyWarpKriging::update_simulate(const py::array_t<double>& y_
   arma::vec vec_noise_u;
   if (!noise_u.is_none())
     vec_noise_u = to_owned_col(noise_u);
-  auto result = m_internal->update_simulate(mat_y, mat_X, vec_noise_u);
+  auto result = without_gil(m_call, [&] { return m_internal->update_simulate(mat_y, mat_X, vec_noise_u); });
   return carma::mat_to_arr(result, true);
 }
 
@@ -136,9 +164,9 @@ void PyWarpKriging::update(const py::array_t<double>& y_u,
   arma::mat mat_X = carma::arr_to_mat<double>(X_u);
   if (!noise_u.is_none()) {
     arma::vec vec_noise_u = to_owned_col(noise_u);
-    m_internal->update(mat_y, mat_X, refit, vec_noise_u);
+    without_gil(m_call, [&] { m_internal->update(mat_y, mat_X, refit, vec_noise_u); });
   } else {
-    m_internal->update(mat_y, mat_X, refit);
+    without_gil(m_call, [&] { m_internal->update(mat_y, mat_X, refit); });
   }
 }
 
@@ -150,11 +178,11 @@ double PyWarpKriging::logLikelihood() {
   return m_internal->logLikelihood();
 }
 
-std::tuple<double, py::array_t<double>, py::array_t<double>>
-PyWarpKriging::logLikelihoodFun(const py::array_t<double>& theta, const bool return_grad, const bool return_hess) {
+std::tuple<double, py::array_t<double>> PyWarpKriging::logLikelihoodFun(const py::array_t<double>& theta,
+                                                                        const bool return_grad) {
   arma::vec vec_theta = carma::arr_to_col<double>(theta);
-  auto [ll, grad, hess] = m_internal->logLikelihoodFun(vec_theta, return_grad, return_hess);
-  return {ll, carma::col_to_arr(grad), carma::mat_to_arr(hess)};
+  auto [ll, grad] = m_internal->logLikelihoodFun(vec_theta, return_grad);
+  return {ll, vec_to_arr(grad)};
 }
 
 py::array_t<double> PyWarpKriging::covMat(const py::array_t<double>& X1, const py::array_t<double>& X2) {
@@ -175,12 +203,24 @@ std::string PyWarpKriging::objective() {
   return m_internal->objective();
 }
 
+double PyWarpKriging::chol_jitter() {
+  return m_internal->chol_jitter();
+}
+
+double PyWarpKriging::model_chol_jitter() {
+  return m_internal->model_chol_jitter();
+}
+
+std::string PyWarpKriging::method() {
+  return m_internal->method();
+}
+
 py::array_t<double> PyWarpKriging::noise() {
-  return carma::col_to_arr(m_internal->noise());
+  return vec_to_arr(m_internal->noise());
 }
 
 py::array_t<double> PyWarpKriging::warp_params() {
-  return carma::col_to_arr(m_internal->warp_params());
+  return vec_to_arr(m_internal->warp_params());
 }
 
 py::array_t<double> PyWarpKriging::X() {
@@ -188,15 +228,15 @@ py::array_t<double> PyWarpKriging::X() {
 }
 
 py::array_t<double> PyWarpKriging::centerX() {
-  return carma::row_to_arr(m_internal->centerX());
+  return vec_to_arr(m_internal->centerX());
 }
 
 py::array_t<double> PyWarpKriging::scaleX() {
-  return carma::row_to_arr(m_internal->scaleX());
+  return vec_to_arr(m_internal->scaleX());
 }
 
 py::array_t<double> PyWarpKriging::y() {
-  return carma::col_to_arr(m_internal->y());
+  return vec_to_arr(m_internal->y());
 }
 
 double PyWarpKriging::centerY() {
@@ -228,15 +268,15 @@ py::array_t<double> PyWarpKriging::M() {
 }
 
 py::array_t<double> PyWarpKriging::z() {
-  return carma::col_to_arr(m_internal->z());
+  return vec_to_arr(m_internal->z());
 }
 
 py::array_t<double> PyWarpKriging::beta() {
-  return carma::col_to_arr(m_internal->beta());
+  return vec_to_arr(m_internal->beta());
 }
 
 py::array_t<double> PyWarpKriging::theta() {
-  return carma::col_to_arr(m_internal->theta());
+  return vec_to_arr(m_internal->theta());
 }
 
 double PyWarpKriging::sigma2() {

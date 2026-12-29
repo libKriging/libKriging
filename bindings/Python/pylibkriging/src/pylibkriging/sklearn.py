@@ -18,8 +18,7 @@ of pylibkriging (see the ``sklearn`` extra in ``setup.py``) -- importing
 """
 from __future__ import annotations
 
-import os
-import tempfile
+import warnings
 
 import numpy as np
 
@@ -40,7 +39,6 @@ except ImportError as exc:  # pragma: no cover - exercised via import error path
     ) from exc
 
 from . import Kriging as _Kriging
-from . import load as _load
 from . import MLPKriging as _MLPKriging
 from . import MultiOutputKriging as _MultiOutputKriging
 from . import NestedKriging as _NestedKriging
@@ -53,28 +51,6 @@ __all__ = [
     "NestedKrigingRegressor",
     "MultiOutputKrigingRegressor",
 ]
-
-
-class _SavedModel(str):
-    """JSON text of a saved libKriging model, inside a pickled estimator."""
-
-
-def _model_to_json(model):
-    if not hasattr(model, "save"):
-        raise TypeError(f"cannot pickle a fitted {type(model).__name__}: it has no save()")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "model.json")
-        model.save(path)
-        with open(path) as f:
-            return _SavedModel(f.read())
-
-
-def _model_from_json(text):
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "model.json")
-        with open(path, "w") as f:
-            f.write(text)
-        return _load(path)
 
 
 class _BaseKrigingEstimator(RegressorMixin, BaseEstimator):
@@ -103,25 +79,6 @@ class _BaseKrigingEstimator(RegressorMixin, BaseEstimator):
         X, y = check_X_y(X, y, **kw)
         self.n_features_in_ = X.shape[1]
         return X, y
-
-    # Pickling (joblib, GridSearchCV(n_jobs=...), copy.deepcopy): the
-    # fitted libKriging model is a C++ object, so it is carried as the JSON
-    # text of its save() and rebuilt with pylibkriging.load().
-    def __getstate__(self):
-        state = super().__getstate__() if hasattr(super(), "__getstate__") else self.__dict__.copy()
-        if state.get("model_") is not None:
-            state = dict(state)
-            state["model_"] = _model_to_json(state["model_"])
-        return state
-
-    def __setstate__(self, state):
-        state = dict(state)
-        if isinstance(state.get("model_"), _SavedModel):
-            state["model_"] = _model_from_json(state["model_"])
-        if hasattr(super(), "__setstate__"):
-            super().__setstate__(state)
-        else:
-            self.__dict__.update(state)
 
     def _more_tags(self):
         # Pre-1.6 tag protocol.
@@ -157,15 +114,21 @@ class KrigingRegressor(_BaseKrigingEstimator):
         Trend / regression model.
     normalize : bool, default=False
         Rescale X/y to [0, 1] internally before fitting.
-    optim : str, default="BFGS"
-        Optimizer for the hyperparameters: ``"BFGS"``, ``"BFGS<k>"`` for
-        k random restarts (e.g. ``"BFGS10"``), or ``"none"`` to keep
-        `parameters` fixed rather than estimate them.
+    optim : str, default="BFGS4"
+        Optimizer for the hyperparameters: ``"BFGS<k>"`` for k random
+        starts run in parallel, the best kept (default ``"BFGS4"``; the
+        default was ``"BFGS"``, a single start, up to 1.2), ``"BFGS"`` for
+        a single start, or ``"none"`` to keep `parameters` fixed rather
+        than estimate them.
     objective : str, default="LL"
-        Fit objective: ``"LL"``, ``"LOO"``, ``"LMP"``, ``"LLVecchia"``/
-        ``"LLVecchia(m)"`` (Vecchia approximation, for large ``n``), or
-        ``"LLNystrom"``/``"LLNystrom(k)"`` (Nystrom low-rank approximation,
-        also for large ``n``).
+        Fit criterion: ``"LL"``, ``"LOO"`` or ``"LMP"``.
+    method : str, default="exact"
+        Covariance method used by ``fit``, ``predict`` and ``sample_y``:
+        ``"exact"``, ``"vecchia"``/``"vecchia(m)"`` (Vecchia approximation,
+        for large ``n``) or ``"nystrom"``/``"nystrom(k)"`` (Nystrom low-rank
+        approximation, also for large ``n``). The approximate methods are
+        only available with ``objective="LL"`` (``"vecchia"`` without
+        ``noise``) and give mean / std only (no ``return_cov``).
     noise : None, "nugget", float, or array-like of shape (n_samples,), default=None
         ``None`` for noise-free (exact interpolation), ``"nugget"`` for
         an estimated homogeneous nugget, or a per-observation variance
@@ -203,7 +166,8 @@ class KrigingRegressor(_BaseKrigingEstimator):
     """
 
     def __init__(self, kernel="matern5_2", regmodel="constant", normalize=False,
-                 optim="BFGS", objective="LL", noise=None, parameters=None):
+                 optim="BFGS4", objective="LL", noise=None, parameters=None,
+                 method="exact"):
         # sklearn convention: __init__ must only assign parameters to
         # identically-named attributes, with no validation or other
         # logic -- see scikit-learn's "Developing scikit-learn estimators"
@@ -215,6 +179,7 @@ class KrigingRegressor(_BaseKrigingEstimator):
         self.objective = objective
         self.noise = noise
         self.parameters = parameters
+        self.method = method
 
     def fit(self, X, y):
         """Fit a Kriging model to (X, y).
@@ -238,6 +203,7 @@ class KrigingRegressor(_BaseKrigingEstimator):
             objective=self.objective,
             parameters=parameters,
             noise=self.noise,
+            method=self.method,
         )
         return self
 
@@ -272,13 +238,13 @@ class KrigingRegressor(_BaseKrigingEstimator):
         # return_cov flags only control whether those entries are
         # actually computed, not how many are returned.
         mean, stdev, cov, _mean_deriv, _stdev_deriv = self.model_.predict(
-            X, return_stdev=return_std, return_cov=return_cov, return_deriv=False)
-        # Kriging.predict returns (n, 1) columns; sklearn expects (n,)
+            X, return_stdev=return_std, return_cov=return_cov, return_deriv=False,
+            method=self.method)
         if return_cov:
-            return np.ravel(mean), cov
+            return mean, cov
         if return_std:
-            return np.ravel(mean), np.ravel(stdev)
-        return np.ravel(mean)
+            return mean, stdev
+        return mean
 
     def sample_y(self, X, n_samples=1, random_state=0):
         """Draw sample paths at X, conditional on the fitted data.
@@ -299,7 +265,7 @@ class KrigingRegressor(_BaseKrigingEstimator):
         check_is_fitted(self, "model_")
         X = self._validate_X_predict(X)
         seed = int(random_state) if random_state is not None else 123
-        return self.model_.simulate(nsim=n_samples, seed=seed, X=X)
+        return self.model_.simulate(nsim=n_samples, seed=seed, X=X, method=self.method)
 
 
 class WarpKrigingRegressor(_BaseKrigingEstimator):
@@ -325,8 +291,8 @@ class WarpKrigingRegressor(_BaseKrigingEstimator):
     kernel : str, default="gauss"
     regmodel : str, default="constant"
     normalize : bool, default=False
-    optim : str, default="BFGS+Adam"
-        Note this default differs from `KrigingRegressor`'s `"BFGS"`:
+    optim : str, default="BFGS"
+        Note this default differs from `KrigingRegressor`'s `"BFGS4"`:
         fitting the warp parameters benefits from the extra Adam-style
         steps, matching libKriging's own default for this class.
     objective : str, default="LL"
@@ -347,7 +313,7 @@ class WarpKrigingRegressor(_BaseKrigingEstimator):
     """
 
     def __init__(self, warping=None, kernel="gauss", regmodel="constant",
-                 normalize=False, optim="BFGS+Adam", objective="LL",
+                 normalize=False, optim="BFGS", objective="LL",
                  noise=None, parameters=None):
         self.warping = warping
         self.kernel = kernel
@@ -387,12 +353,11 @@ class WarpKrigingRegressor(_BaseKrigingEstimator):
         X = self._validate_X_predict(X)
         mean, stdev, cov, _md, _sd = self.model_.predict(
             X, return_stdev=return_std, return_cov=return_cov, return_deriv=False)
-        # Kriging.predict returns (n, 1) columns; sklearn expects (n,)
         if return_cov:
-            return np.ravel(mean), cov
+            return mean, cov
         if return_std:
-            return np.ravel(mean), np.ravel(stdev)
-        return np.ravel(mean)
+            return mean, stdev
+        return mean
 
     def sample_y(self, X, n_samples=1, random_state=0):
         check_is_fitted(self, "model_")
@@ -422,7 +387,10 @@ class MLPKrigingRegressor(_BaseKrigingEstimator):
     kernel : str, default="gauss"
     regmodel : str, default="constant"
     normalize : bool, default=False
-    optim : str, default="BFGS+Adam"
+    optim : str, default="BFGS4"
+        4 random starts run in parallel, the best kept (the default of
+        `MLPKriging` since 2.0; it was ``"BFGS"``, a single start, up to
+        1.x, which stops at a poor mean on most problems, #467).
     objective : str, default="LL"
     parameters : dict or None, default=None
 
@@ -441,7 +409,7 @@ class MLPKrigingRegressor(_BaseKrigingEstimator):
 
     def __init__(self, hidden_dims=(8,), d_out=2, activation="selu",
                  kernel="gauss", regmodel="constant", normalize=False,
-                 optim="BFGS+Adam", objective="LL", parameters=None):
+                 optim="BFGS4", objective="LL", parameters=None):
         self.hidden_dims = hidden_dims
         self.d_out = d_out
         self.activation = activation
@@ -475,12 +443,11 @@ class MLPKrigingRegressor(_BaseKrigingEstimator):
         X = self._validate_X_predict(X)
         mean, stdev, cov, _md, _sd = self.model_.predict(
             X, return_stdev=return_std, return_cov=return_cov, return_deriv=False)
-        # Kriging.predict returns (n, 1) columns; sklearn expects (n,)
         if return_cov:
-            return np.ravel(mean), cov
+            return mean, cov
         if return_std:
-            return np.ravel(mean), np.ravel(stdev)
-        return np.ravel(mean)
+            return mean, stdev
+        return mean
 
     def sample_y(self, X, n_samples=1, random_state=0):
         check_is_fitted(self, "model_")
@@ -522,6 +489,10 @@ class NestedKrigingRegressor(_BaseKrigingEstimator):
     warping : list of str or None, default=None
         Non-``None`` switches the per-group submodels to `WarpKriging`
         instead of plain `Kriging`.
+    method : str, default="exact"
+        How the common prior is estimated: ``"exact"`` (per-group fits),
+        ``"vecchia(m)"`` or ``"nystrom(k)"`` (one global approximate fit;
+        ``objective="LL"`` and no ``warping``).
 
     Attributes
     ----------
@@ -537,12 +508,12 @@ class NestedKrigingRegressor(_BaseKrigingEstimator):
       underlying binding's `predict` doesn't compute a covariance matrix
       at all (2-tuple return, unlike the other three classes' 5-tuple).
     - No `sample_y`: `NestedKriging` doesn't expose `simulate`.
-    - Not picklable once fitted: `NestedKriging` has no `save`.
     """
 
     def __init__(self, kernel="matern5_2", nb_groups=10, aggregation="NK",
                  partition="kmeans", seed=123, regmodel="constant",
-                 optim="BFGS", objective="LL", parameters=None, warping=None):
+                 optim="BFGS", objective="LL", parameters=None, warping=None,
+                 method="exact"):
         self.kernel = kernel
         self.nb_groups = nb_groups
         self.aggregation = aggregation
@@ -553,9 +524,10 @@ class NestedKrigingRegressor(_BaseKrigingEstimator):
         self.objective = objective
         self.parameters = parameters
         self.warping = warping
+        self.method = method
 
     def fit(self, X, y):
-        X, y = self._validate_X_fit_y(X, y, ensure_min_samples=2)
+        X, y = self._validate_X_fit_y(X, y)
         if self.aggregation == "NK" and self.regmodel != "constant":
             raise ValueError(
                 "aggregation='NK' requires regmodel='constant' (simple-kriging "
@@ -564,8 +536,22 @@ class NestedKrigingRegressor(_BaseKrigingEstimator):
                 "('PoE'/'gPoE'/'BCM'/'rBCM').")
         parameters = {} if self.parameters is None else dict(self.parameters)
         warping = [] if self.warping is None else list(self.warping)
+        # NestedKriging needs groups of at least d+2 points: cap nb_groups for
+        # small samples (cross-validation folds, sklearn's estimator checks)
+        # instead of failing; the value actually used is nb_groups_.
+        n, d = X.shape
+        if n < d + 2:
+            raise ValueError(
+                f"NestedKrigingRegressor needs at least d + 2 = {d + 2} samples; "
+                f"got n_samples={n}.")
+        self.nb_groups_ = max(1, min(int(self.nb_groups), n // (d + 2)))
+        if self.nb_groups_ != self.nb_groups:
+            warnings.warn(
+                f"nb_groups={self.nb_groups} is too large for n={n}, d={d} "
+                f"(at most n // (d + 2) = {n // (d + 2)} groups); "
+                f"using nb_groups={self.nb_groups_}.")
         self.model_ = _NestedKriging(
-            y, X, self.kernel, self.nb_groups,
+            y, X, self.kernel, self.nb_groups_,
             aggregation=self.aggregation,
             partition=self.partition,
             seed=self.seed,
@@ -574,6 +560,7 @@ class NestedKrigingRegressor(_BaseKrigingEstimator):
             objective=self.objective,
             parameters=parameters,
             warping=warping,
+            method=self.method,
         )
         return self
 
@@ -582,8 +569,8 @@ class NestedKrigingRegressor(_BaseKrigingEstimator):
         X = self._validate_X_predict(X)
         mean, stdev = self.model_.predict(X, return_stdev=return_std)
         if return_std:
-            return np.ravel(mean), np.ravel(stdev)
-        return np.ravel(mean)
+            return mean, stdev
+        return mean
 
 
 class MultiOutputKrigingRegressor(_BaseKrigingEstimator):
@@ -608,7 +595,7 @@ class MultiOutputKrigingRegressor(_BaseKrigingEstimator):
         `output_coordinates`, required then).
     regmodel : str, default="constant"
     normalize : bool, default=False
-    optim : str, default="BFGS"
+    optim : str, default="BFGS4"
     objective : str, default="LL"
         ``"LL"`` or ``"LOO"`` (``"LL"`` only for ``"separable(<kernel>)"``);
         ``"pca"`` forwards it to each latent Kriging.
@@ -637,7 +624,7 @@ class MultiOutputKrigingRegressor(_BaseKrigingEstimator):
     """
 
     def __init__(self, kernel="matern5_2", output_model="pca", regmodel="constant",
-                 normalize=False, optim="BFGS", objective="LL", parameters=None,
+                 normalize=False, optim="BFGS4", objective="LL", parameters=None,
                  output_coordinates=None):
         self.kernel = kernel
         self.output_model = output_model

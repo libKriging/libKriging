@@ -18,6 +18,14 @@ nk <- NestedKriging(y, X, kernel = "matern5_2", nb_groups = 20,
 pred <- predict(nk, Xnew, return_stdev = TRUE)
 ```
 
+## Illustration
+
+![nested](images/scalability_nested.png)
+
+At fit time each group is an exact submodel: R̃ is block-diagonal and the error is exactly the cross-group correlation, largest at group boundaries. The NK aggregation re-couples the groups at prediction time, which this fit-time view does not show.
+
+(a) input space: which points a given x_i is coupled to; (b) what is factorized or kept of the n×n correlation matrix R; (c) |R̃ − R|, the error of the covariance the fit implicitly assumes (same scale and ordering for every method — compare with the other methods in [Scalability.md](Scalability.md#visual-comparison)). Toy sizes (n = 160), not the defaults; regenerate with `python3 docs/math/scalability_figures.py`.
+
 ## Mathematical description
 
 ### Partitioning and submodels
@@ -26,7 +34,7 @@ The n design points are split into p groups (`partition = "kmeans"` or
 `"random"`). Each group g fits an ordinary/simple-kriging submodel on
 its own points, but all p submodels share one common set of
 hyperparameters (θ, σ², β) — either refit jointly by profiling a
-common likelihood, or (when combined with the Vecchia objective, see
+common likelihood, or (with `method="vecchia(m)"` / `"nystrom(k)"`, see
 below) taken directly from one global fit. Fixing the hyperparameters
 before per-group refits means each submodel's Cholesky factor Lg only
 needs to be computed once, closed-form, at those shared parameters.
@@ -41,14 +49,20 @@ them:
   products of experts. Cheap — O(q·n²/p) for q prediction points — but
   the resulting predictive variance is not a consistent Gaussian-process
   posterior (can be over- or under-confident, particularly `PoE`/`BCM`
-  near group boundaries). Works with any trend.
+  near group boundaries). Works with any trend. These formulas add the
+  precisions of the submodels as if they were independent: `rBCM` too can
+  be strongly overconfident on dense, smooth, noise-free data, where the
+  submodels are accurate and share their errors (OTL circuit function,
+  n = 5000, 20 groups: its 95 % intervals hold 33 % of the test points).
+  Use `NK` when the variance matters.
 
 - **NK** (default): treats the p submodel predictions themselves as
   noisy observations of the *true* underlying GP value at x, and Krige
   them. Concretely, for prediction point x:
 
-  1. Each submodel gives Mᵢ(x) = β₀ + rᵢ(x)ᵀ Rᵢ⁻¹ (yᵢ − β₀) and residual
-     variance Kᵢᵢ(x) = σ²(1 − rᵢ(x)ᵀ Rᵢ⁻¹ rᵢ(x)).
+  1. Each submodel gives Mᵢ(x) = β₀ + rᵢ(x)ᵀ Rᵢ⁻¹ (yᵢ − β₀), of variance
+     σ² Kᵢᵢ(x) with Kᵢᵢ(x) = rᵢ(x)ᵀ Rᵢ⁻¹ rᵢ(x), which is also its
+     covariance with f(x).
   2. The cross-covariance between two submodels' predictors at x,
      Kᵢⱼ(x), is obtained from the shared kernel evaluated between the
      two groups' points, projected through both submodels' kriging
@@ -61,7 +75,12 @@ them:
      w(x) = K(x)⁻¹ k(x),  where k(x) = diag(K(x))
 
      mean(x)  = β₀ + w(x)ᵀ (M(x) − β₀)
-     var(x)   = σ² · max(0, 1 − w(x)ᵀ k(x))
+     var(x)   = σ² · (1 − w(x)ᵀ k(x))
+
+     K(x) is near singular where the submodels agree: a jitter (1e-10) is
+     added to its diagonal to solve the system, not to k(x). The variance
+     is then at least the one without jitter: about 1e-10 σ² instead of 0
+     at a design point.
 
   This *is* a proper kriging predictor in the meta-model sense: it
   interpolates the data exactly (with p=1 it reduces to ordinary
@@ -76,14 +95,18 @@ them:
   parallelized over the p(p−1)/2 group pairs, so effectively O(q·n²/p)
   wall-clock with p-way parallelism.
 
-### Combination with the Vecchia objective
+### Common prior from a Vecchia / Nystrom fit
 
-`NestedKriging(..., objective="LLVecchia(m)")` estimates the shared prior
-(θ, σ², β) with a single global Vecchia-light fit (O(n·m³), see
-[Vecchia.md](Vecchia.md)) instead of averaging p local MLEs — this
-uses inter-group information the purely-local estimate discards, and
-is statistically preferable at any group size. It is not supported
-together with `warping`.
+`NestedKriging(..., method="vecchia(m)")` (or `method="nystrom(k)"`)
+estimates the shared prior (θ, σ², β) with a single global Vecchia fit
+(O(n·m³), see [Vecchia.md](Vecchia.md)) or Nystrom fit (O(n·k²), see
+[Nystrom.md](Nystrom.md)), with `objective="LL"`, instead of averaging
+p local MLEs — this uses inter-group information the purely-local
+estimate discards, and is statistically preferable at any group size.
+The submodels are then exact. The default `method="exact"` keeps the
+per-group fits; `method()` / `objective()` report the choice. It is not
+supported together with `warping`. `objective="LLVecchia(m)"` /
+`"LLNystrom(k)"` were removed in 2.0 and raise.
 
 ## Simple example
 
@@ -113,7 +136,10 @@ same n (which would not fit in memory anyway).
 
 - `NoiseModel::None` only — no nugget/noise channel.
 - `normalize` is not supported.
-- `save`/`load` are not yet implemented.
+- `save`/`load` store the configuration, the data, the partition, the
+  common prior and every submodel (JSON, `"content": "NestedKriging"`); the
+  NK precomputations (one Cholesky per group) are rebuilt at load time, at
+  the same O(p (n/p)³) cost as the end of `fit`.
 - Combined with `warping`: NK aggregation requires evaluating the
   warped kernel between arbitrary points (supported since `WarpKriging`
   exposes a public `covMat`); the common (θ, warp) prior is estimated
@@ -124,8 +150,8 @@ same n (which would not fit in memory anyway).
 
 ## See also
 
-[Scalability.md](Scalability.md) for how this compares to `LLVecchia`
-and `LLNystrom`, and how to pick between them.
+[Scalability.md](Scalability.md) for how this compares to the Vecchia
+and Nystrom methods, and how to pick between them.
 
 ## References
 

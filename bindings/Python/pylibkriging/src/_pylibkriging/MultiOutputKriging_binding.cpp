@@ -8,6 +8,7 @@
 #include <libKriging/Trend.hpp>
 #include <libKriging/utils/ExplicitCopySpecifier.hpp>
 #include "py_to_cpp_cast.hpp"
+#include "vec_to_arr.hpp"
 
 #include <stdexcept>
 
@@ -33,14 +34,6 @@ static arma::mat to_mat(const py::array_t<double>& a) {
     throw std::invalid_argument("MultiOutputKriging: expected a 1-D or 2-D array, got " + std::to_string(a.ndim())
                                 + "-D");
   return carma::arr_to_mat<double>(a);
-}
-
-static py::array_t<double> rowvec_to_arr(const arma::rowvec& v) {
-  return py::array_t<double>(static_cast<py::ssize_t>(v.n_elem), v.memptr());
-}
-
-static py::array_t<double> vec_to_arr(const arma::vec& v) {
-  return py::array_t<double>(static_cast<py::ssize_t>(v.n_elem), v.memptr());
 }
 
 PyMultiOutputKriging::PyMultiOutputKriging(const std::string& kernel, const std::string& output_model)
@@ -82,8 +75,12 @@ void PyMultiOutputKriging::fit(const py::array_t<double>& Y,
                                const std::string& optim,
                                const std::string& objective,
                                const py::dict& dict) {
-  m_internal->fit(
-      to_mat(Y), to_mat(X), Trend::fromString(regmodel), normalize, optim, objective, params_from_dict(dict));
+  const arma::mat mat_Y = to_mat(Y);
+  const arma::mat mat_X = to_mat(X);
+  const auto parameters = params_from_dict(dict);
+  without_gil(m_call, [&] {
+    m_internal->fit(mat_Y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, parameters);
+  });
 }
 
 void PyMultiOutputKriging::set_output_coordinates(const py::array_t<double>& t) {
@@ -92,7 +89,9 @@ void PyMultiOutputKriging::set_output_coordinates(const py::array_t<double>& t) 
 
 std::tuple<py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>>
 PyMultiOutputKriging::predict(const py::array_t<double>& X_n, bool return_stdev, bool return_cov, bool return_deriv) {
-  auto [mean, stdev, cov, deriv] = m_internal->predict(to_mat(X_n), return_stdev, return_cov, return_deriv);
+  const arma::mat mat_X = to_mat(X_n);
+  auto [mean, stdev, cov, deriv]
+      = without_gil(m_call, [&] { return m_internal->predict(mat_X, return_stdev, return_cov, return_deriv); });
   return std::make_tuple(carma::mat_to_arr(mean, true),
                          carma::mat_to_arr(stdev, true),
                          carma::mat_to_arr(cov, true),
@@ -103,18 +102,23 @@ py::array_t<double> PyMultiOutputKriging::simulate(int nsim,
                                                    int seed,
                                                    const py::array_t<double>& X_n,
                                                    bool will_update) {
-  arma::cube sims = m_internal->simulate(nsim, seed, to_mat(X_n), will_update);
+  const arma::mat mat_X = to_mat(X_n);
+  arma::cube sims = without_gil(m_call, [&] { return m_internal->simulate(nsim, seed, mat_X, will_update); });
   return carma::cube_to_arr(sims, true);  // m × q × nsim
 }
 
 py::array_t<double> PyMultiOutputKriging::update_simulate(const py::array_t<double>& Y_u,
                                                           const py::array_t<double>& X_u) {
-  arma::cube sims = m_internal->update_simulate(to_mat(Y_u), to_mat(X_u));
+  const arma::mat mat_Y = to_mat(Y_u);
+  const arma::mat mat_X = to_mat(X_u);
+  arma::cube sims = without_gil(m_call, [&] { return m_internal->update_simulate(mat_Y, mat_X); });
   return carma::cube_to_arr(sims, true);
 }
 
 void PyMultiOutputKriging::update(const py::array_t<double>& Y_u, const py::array_t<double>& X_u, bool refit) {
-  m_internal->update(to_mat(Y_u), to_mat(X_u), refit);
+  const arma::mat mat_Y = to_mat(Y_u);
+  const arma::mat mat_X = to_mat(X_u);
+  without_gil(m_call, [&] { m_internal->update(mat_Y, mat_X, refit); });
 }
 
 std::tuple<py::array_t<double>, py::array_t<double>> PyMultiOutputKriging::leaveOneOutMat() {
@@ -174,11 +178,11 @@ std::string PyMultiOutputKriging::objective() const {
 }
 
 py::array_t<double> PyMultiOutputKriging::centerY() const {
-  return rowvec_to_arr(m_internal->centerY());
+  return vec_to_arr(m_internal->centerY());
 }
 
 py::array_t<double> PyMultiOutputKriging::scaleY() const {
-  return rowvec_to_arr(m_internal->scaleY());
+  return vec_to_arr(m_internal->scaleY());
 }
 
 unsigned long PyMultiOutputKriging::nb_components() const {

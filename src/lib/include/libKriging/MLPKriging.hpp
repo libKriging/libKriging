@@ -28,8 +28,11 @@ namespace libKriging {
 //  MLPKriging fit parameters (seed values)
 // =========================================================================
 struct MLPKrigingParameters {
-  std::optional<arma::vec> theta;        ///< θ seed (size d_out)
-  std::optional<arma::vec> warp_params;  ///< joint-MLP param seed (flat vec)
+  std::optional<arma::vec> theta;  ///< θ seed (size d_out)
+  /// Deprecated name of mlp_params (kept for the 1.2 aggregate `{theta, weights}`); give one of
+  /// the two, not both.
+  std::optional<arma::vec> warp_params;
+  std::optional<arma::vec> mlp_params;  ///< network weights and biases seed (flat vec, see mlp_params())
 };
 
 /**
@@ -56,6 +59,13 @@ class MLPKriging {
                                const std::string& activation = "selu",
                                const std::string& kernel = "gauss");
 
+  MLPKriging(MLPKriging&&) noexcept = default;
+  MLPKriging& operator=(MLPKriging&&) noexcept = default;
+  MLPKriging(const MLPKriging&) = delete;
+  MLPKriging& operator=(const MLPKriging&) = delete;
+  /// Deep copy: the same model (data, fitted network, theta, sigma2, settings), fitted or not.
+  LIBKRIGING_EXPORT MLPKriging(const MLPKriging& other, ExplicitCopySpecifier);
+
   LIBKRIGING_EXPORT MLPKriging(const arma::vec& y,
                                const arma::mat& X,
                                const std::vector<arma::uword>& hidden_dims,
@@ -64,9 +74,10 @@ class MLPKriging {
                                const std::string& kernel,
                                const Trend::RegressionModel& regmodel = Trend::RegressionModel::Constant,
                                bool normalize = false,
-                               const std::string& optim = "BFGS+Adam",
+                               const std::string& optim = "BFGS4",
                                const std::string& objective = "LL",
-                               const std::map<std::string, std::string>& parameters = {});
+                               const std::map<std::string, std::string>& parameters = {},
+                               const std::string& method = "exact");
 
   // -----------------------------------------------------------------------
   //  Fitting
@@ -76,9 +87,10 @@ class MLPKriging {
                              const arma::mat& X,
                              const Trend::RegressionModel& regmodel = Trend::RegressionModel::Constant,
                              bool normalize = false,
-                             const std::string& optim = "BFGS+Adam",
+                             const std::string& optim = "BFGS4",
                              const std::string& objective = "LL",
-                             const std::map<std::string, std::string>& parameters = {});
+                             const std::map<std::string, std::string>& parameters = {},
+                             const std::string& method = "exact");
 
   LIBKRIGING_EXPORT void fit(const arma::vec& y,
                              const arma::mat& X,
@@ -86,7 +98,22 @@ class MLPKriging {
                              bool normalize,
                              const std::string& optim,
                              const std::string& objective,
-                             const Parameters& parameters);
+                             const Parameters& parameters,
+                             const std::string& method = "exact");
+
+  /// Typed seeds (theta, mlp_params) together with the string optimiser
+  /// knobs ("adam_lr", "max_iter_adam", "max_iter_bfgs",
+  /// "calibration_folds"), as WarpKriging::fit: what the bindings call when
+  /// their `parameters` mix both.
+  LIBKRIGING_EXPORT void fit(const arma::vec& y,
+                             const arma::mat& X,
+                             const Trend::RegressionModel& regmodel,
+                             bool normalize,
+                             const std::string& optim,
+                             const std::string& objective,
+                             const Parameters& parameters,
+                             const std::map<std::string, std::string>& tuning,
+                             const std::string& method = "exact");
 
   // -----------------------------------------------------------------------
   //  Prediction / simulation / update
@@ -98,7 +125,17 @@ class MLPKriging {
                                                                                               bool return_deriv
                                                                                               = false) const;
 
-  LIBKRIGING_EXPORT arma::mat simulate(int nsim, int seed, const arma::mat& X_n, bool will_update = false);
+  /** Conditional simulations at X_n (forwards to WarpKriging::simulate).
+   * @param with_noise optional observation-noise VARIANCES in raw y-space
+   *        (empty, a scalar or one per row of X_n; as Kriging / WarpKriging
+   *        simulate): N(0, with_noise) noise is added to the simulated latent
+   *        process; negative/NaN values raise std::invalid_argument. With
+   *        will_update=true, update_simulate adds fresh draws again. */
+  LIBKRIGING_EXPORT arma::mat simulate(int nsim,
+                                       int seed,
+                                       const arma::mat& X_n,
+                                       bool will_update = false,
+                                       const arma::vec& with_noise = {});
 
   LIBKRIGING_EXPORT arma::mat update_simulate(const arma::vec& y_u, const arma::mat& X_u);
 
@@ -110,9 +147,8 @@ class MLPKriging {
 
   LIBKRIGING_EXPORT double logLikelihood() const;
 
-  LIBKRIGING_EXPORT std::tuple<double, arma::vec, arma::mat> logLikelihoodFun(const arma::vec& theta,
-                                                                              bool return_grad = true,
-                                                                              bool return_hess = false) const;
+  LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodFun(const arma::vec& theta,
+                                                                   bool return_grad = true) const;
 
   // -----------------------------------------------------------------------
   //  Accessors
@@ -134,8 +170,17 @@ class MLPKriging {
   const arma::vec& z() const { return m_impl.z(); }
   const arma::vec& beta() const { return m_impl.beta(); }
   std::string kernel() const { return m_impl.kernel(); }
+  const std::string& optim() const { return m_impl.optim(); }
+  const std::string& objective() const { return m_impl.objective(); }
+  const std::string& method() const { return m_impl.method(); }
+  double chol_jitter() const { return m_impl.chol_jitter(); }
+  double model_chol_jitter() const { return m_impl.model_chol_jitter(); }
   arma::vec theta() const { return m_impl.theta(); }
+  /// Packed network weights and biases (the `mlp_params` of a fit's Parameters).
+  arma::vec mlp_params() const { return m_impl.warp_params(); }
   double sigma2() const { return m_impl.sigma2(); }
+  /// Calibration factor of the predictive variance (see WarpKriging::var_scale).
+  double var_scale() const { return m_impl.var_scale(); }
   bool is_fitted() const { return m_impl.is_fitted(); }
   arma::uword feature_dim() const { return m_d_out; }
 

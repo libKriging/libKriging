@@ -3,18 +3,41 @@
 ## As an S3 class, it has no formal definition.
 ## ****************************************************************************
 
-# Validate the `objective` argument. Unlike match.arg(), this accepts the
-# Vecchia approximated log-likelihood "LLVecchia" / "LLVecchia(m)" and the
-# Nystrom (low-rank) approximated log-likelihood "LLNystrom" / "LLNystrom(k)",
-# in addition to the classic "LL" / "LOO" / "LMP" (kept consistent with the
-# Python/Julia bindings, which pass `objective` as a free string).
+# Validate the `objective` argument: "LL", "LOO" or "LMP". The objectives
+# "LLVecchia(m)" / "LLNystrom(k)" (aliases removed in 2.0) are passed on to
+# libKriging, whose error names the replacement (objective = "LL" with
+# method = "vecchia(m)" / "nystrom(k)").
 .match_kriging_objective <- function(objective) {
     objective <- objective[[1L]]
-    if (!grepl("^(LL|LOO|LMP|LLVecchia(\\([0-9]+\\))?|LLNystrom(\\([0-9]+\\))?)$", objective))
-        stop("'objective' must be one of \"LL\", \"LOO\", \"LMP\", \"LLVecchia\", \"LLVecchia(m)\", ",
-             "\"LLNystrom\" or \"LLNystrom(k)\" (got \"",
+    if (!grepl("^(LL|LOO|LMP)$", objective) && !grepl("^LL(Vecchia|Nystrom)", objective))
+        stop("'objective' must be one of \"LL\", \"LOO\" or \"LMP\" (got \"",
              objective, "\")", call. = FALSE)
     objective
+}
+
+# Rows of parameters for the *Fun(theta) objectives. A matrix is one point per
+# row, as given. Noise-free model (extra = 0): a vector is cut in rows of d
+# values, as always (a scalar gives one point of d equal ranges). Noise model
+# (extra = 1: the nugget share alpha or the heterogeneous sigma2): a vector of
+# d + 1 values is one full point; a scalar, one point of d equal ranges; any
+# other vector is theta alone, d values per point. With theta alone the model
+# uses its committed alpha / sigma2, as the C++ objective and the other
+# bindings do. Up to 2.0.0-rc5 a vector was cut in rows of d + 1 values for a
+# noise model: theta alone was recycled into the extra parameter (wrong values,
+# a recycling warning only).
+.as_theta_rows <- function(theta, d, extra = 0L) {
+    if (is.matrix(theta)) return(theta)
+    if (extra == 0L) return(matrix(theta, ncol = d))
+    theta <- as.numeric(theta)
+    if (length(theta) == d + extra)
+        return(matrix(theta, nrow = 1))
+    if (length(theta) == 1L)
+        return(matrix(theta, nrow = 1, ncol = d))
+    if (length(theta) == 0L || length(theta) %% d != 0L)
+        stop("theta: expected ", d, " (theta) or ", d + extra, " (theta and the noise parameter)",
+             " values per point, or a matrix with one point per row; got a vector of length ", length(theta),
+             call. = FALSE)
+    matrix(theta, ncol = d)
 }
 
 #' Shortcut to provide functions to the S3 class "Kriging"
@@ -32,7 +55,7 @@ classKriging <- function(nk) {
             )))
     }
     # This will allow to access kriging data/props using `k$d()`
-    for (d in c('kernel','optim','objective','X','centerX','scaleX','y','centerY','scaleY','regmodel','normalize','F','T','M','z','beta','is_beta_estim','theta','is_theta_estim','sigma2','is_sigma2_estim','noise_model','nugget','is_nugget_estim','noise','nystrom_rank')) {
+    for (d in c('kernel','optim','objective','X','centerX','scaleX','y','centerY','scaleY','regmodel','normalize','F','T','M','z','beta','is_beta_estim','theta','is_theta_estim','sigma2','is_sigma2_estim','noise_model','nugget','is_nugget_estim','noise','nystrom_rank','vecchia_neighbors','method','chol_jitter','model_chol_jitter')) {
         eval(parse(text=paste0(
             "nk$", d, " <- function() kriging_", d, "(nk)"
             )))
@@ -57,24 +80,24 @@ classKriging <- function(nk) {
 #'     \code{"linear"}, \code{"interactive"}, \code{"quadratic"}.
 #' @param normalize Logical. If \code{TRUE} both the input matrix
 #'     \code{X} and the response \code{y} in normalized to take
-#'     values in the interval \eqn{[0, 1]}.
+#'     values in the interval \eqn{[0, 1]} internally. The
+#'     \code{parameters} and every parameter accessor
+#'     (\code{theta()}, \code{sigma2()}, \code{beta()}, ...) or
+#'     objective function (\code{logLikelihoodFun()}, ...) stay in the
+#'     original scale of \code{X} and \code{y}.
 #' @param optim Character giving the Optimization method used to fit
-#'     hyper-parameters. Possible values are: \code{"BFGS"} and
+#'     hyper-parameters. Possible values are: \code{"BFGSk"} (default
+#'     \code{"BFGS4"}: L-BFGS-B from k starting points run in
+#'     parallel, the best kept; \code{"BFGS"} is a single start) and
 #'     \code{"none"}, the later simply keeping the values given in
-#'     \code{parameters}. The method \code{"BFGS"} uses the gradient
-#'     of the objective (note that \code{"BFGS10"} means 10
-#'     multi-start of BFGS).
+#'     \code{parameters}. The default was \code{"BFGS"} up to 1.2.
 #' @param objective Character giving the objective function to
 #'     optimize. Possible values are: \code{"LL"} for the
 #'     Log-Likelihood, \code{"LOO"} for the Leave-One-Out sum of
-#'     squares, \code{"LMP"} for the Log-Marginal Posterior,
-#'     \code{"LLVecchia"} or \code{"LLVecchia(m)"} for the Vecchia approximated
-#'     log-likelihood with \code{m} conditioning neighbors (default 30):
-#'     each evaluation costs O(n m^3) instead of O(n^3), recommended for
-#'     large designs in low dimension; and \code{"LLNystrom"} or
-#'     \code{"LLNystrom(k)"} for the Nystrom (global low-rank) approximated
-#'     log-likelihood with rank \code{k} (default 50): each evaluation costs
-#'     O(n k^2) instead of O(n^3), also recommended for large designs.
+#'     squares, \code{"LMP"} for the Log-Marginal Posterior.
+#'     \code{"LLVecchia(m)"} and \code{"LLNystrom(k)"} (aliases removed
+#'     in 2.0) raise an error: use \code{objective = "LL"} with
+#'     \code{method = "vecchia(m)"} or \code{method = "nystrom(k)"}.
 #' @param parameters Initial values for the hyper-parameters. When
 #'     provided this must be named list with elements \code{"sigma2"}
 #'     and \code{"theta"} containing the initial value(s) for the
@@ -84,6 +107,24 @@ classKriging <- function(nk) {
 #' @param noise Either a numeric vector of per-observation noise variances,
 #'     or \code{"nugget"} to estimate a homogeneous nugget, or
 #'     \code{NULL} (default) for noise-free interpolation.
+#' @param method Character, how the covariance is evaluated, for the fit
+#'     and for what the model keeps afterwards: \code{"exact"} (default),
+#'     \code{"vecchia"} or \code{"vecchia(m)"} for the Vecchia approximation
+#'     with \code{m} conditioning neighbors (default 30; each likelihood
+#'     evaluation costs O(n m^3) instead of O(n^3), for large designs in low
+#'     dimension), \code{"nystrom"} or \code{"nystrom(k)"} for the Nystrom
+#'     (global low-rank) approximation of rank \code{k} (default 50; O(n k^2)).
+#'     An approximate fit keeps no exact factorization: \code{predict},
+#'     \code{simulate}, \code{logLikelihood}, \code{leaveOneOut} and
+#'     \code{logMargPost} then take the same \code{method}, and the exact
+#'     model at the fitted \code{theta} is a separate fit
+#'     (\code{optim = "none"}). Approximate methods are implemented for the
+#'     objectives \code{"LL"}, \code{"LOO"} and \code{"LMP"}; with
+#'     \code{objective = "LL"} both also support \code{noise} (nugget or
+#'     heterogeneous): \code{"vecchia"} as a response Vecchia (accurate while
+#'     the noise stays small relative to the signal), \code{"nystrom"} with
+#'     the rank-k approximation of the noisy correlation; \code{"LOO"} /
+#'     \code{"LMP"} with an approximate method require no \code{noise}.
 #'
 #' @return An object with S3 class \code{"Kriging"}. Should be used
 #'     with its \code{predict}, \code{simulate}, \code{update}
@@ -118,10 +159,11 @@ classKriging <- function(nk) {
 Kriging <- function(y=NULL, X=NULL, kernel=NULL,
                     regmodel = c("constant", "linear", "interactive", "quadratic", "none"),
                     normalize = FALSE,
-                    optim = c("BFGS", "none"),
+                    optim = c("BFGS4", "BFGS", "none"),
                     objective = c("LL", "LOO", "LMP"),
                     parameters = NULL,
-                    noise = NULL) {
+                    noise = NULL,
+                    method = "exact") {
 
     regmodel <- match.arg(regmodel)
     objective <- .match_kriging_objective(objective)
@@ -158,7 +200,8 @@ Kriging <- function(y=NULL, X=NULL, kernel=NULL,
                       normalize = normalize,
                       optim = optim,
                       objective = objective,
-                      parameters = parameters)
+                      parameters = parameters,
+                      method = method)
     return(classKriging(nk))
 }
 
@@ -196,6 +239,18 @@ as.list.Kriging <- function(x, ...) {
     kriging_model(x)
 }
 
+# The S3 object is a list holding accessor closures, whose length differs from
+# the one of as.list(): the default str() mixes both and fails (even on an
+# unfitted model). Display the model content instead.
+#' @importFrom utils str
+#' @export
+#' @method str Kriging
+#' @noRd
+str.Kriging <- function(object, ...) {
+    utils::str(as.list(object), ...)
+    invisible()
+}
+
 
 #' Print the content of a \code{Kriging} object.
 #'
@@ -227,6 +282,19 @@ print.Kriging <- function(x, ...) {
     invisible(p)
 }
 
+#' Summary of a \code{Kriging} model, as printed by \code{print}.
+#'
+#' @param object S3 Kriging object.
+#' @param ... Ignored.
+#'
+#' @return The description of the model, a character string.
+#'
+#' @method summary Kriging
+#' @export
+summary.Kriging <- function(object, ...) {
+    kriging_summary(object)
+}
+
 
 #' Fit \code{Kriging} object on given data.
 #'
@@ -243,20 +311,23 @@ print.Kriging <- function(x, ...) {
 #'     \code{"linear"}, \code{"interactive"}, \code{"quadratic"}.
 #' @param normalize Logical. If \code{TRUE} both the input matrix
 #'     \code{X} and the response \code{y} in normalized to take
-#'     values in the interval \eqn{[0, 1]}.
+#'     values in the interval \eqn{[0, 1]} internally. The
+#'     \code{parameters} and every parameter accessor
+#'     (\code{theta()}, \code{sigma2()}, \code{beta()}, ...) or
+#'     objective function (\code{logLikelihoodFun()}, ...) stay in the
+#'     original scale of \code{X} and \code{y}.
 #' @param optim Character giving the Optimization method used to fit
-#'     hyper-parameters. Possible values are: \code{"BFGS"} and
+#'     hyper-parameters. Possible values are: \code{"BFGSk"} (default
+#'     \code{"BFGS4"}: L-BFGS-B from k starting points run in
+#'     parallel, the best kept; \code{"BFGS"} is a single start) and
 #'     \code{"none"}, the later simply keeping the values given in
-#'     \code{parameters}. The method \code{"BFGS"} uses the gradient
-#'     of the objective (note that \code{"BFGS10"} means 10 multi-start of BFGS).
+#'     \code{parameters}. The default was \code{"BFGS"} up to 1.2.
 #' @param objective Character giving the objective function to
 #'     optimize. Possible values are: \code{"LL"} for the
 #'     Log-Likelihood, \code{"LOO"} for the Leave-One-Out sum of
-#'     squares, \code{"LMP"} for the Log-Marginal Posterior,
-#'     \code{"LLVecchia"} or \code{"LLVecchia(m)"} for the Vecchia approximated
-#'     log-likelihood (see \code{\link{Kriging}}), and \code{"LLNystrom"} or
-#'     \code{"LLNystrom(k)"} for the Nystrom approximated log-likelihood
-#'     (see \code{\link{Kriging}}).
+#'     squares, \code{"LMP"} for the Log-Marginal Posterior
+#'     (\code{"LLVecchia(m)"} / \code{"LLNystrom(k)"}: removed in 2.0,
+#'     see \code{\link{Kriging}}).
 #' @param parameters Initial values for the hyper-parameters. When
 #'     provided this must be named list with elements \code{"sigma2"}
 #'     and \code{"theta"} containing the initial value(s) for the
@@ -266,6 +337,8 @@ print.Kriging <- function(x, ...) {
 #' @param noise Either a numeric vector of per-observation noise variances,
 #'     or \code{"nugget"} to estimate a homogeneous nugget, or
 #'     \code{NULL} (default) for noise-free interpolation.
+#' @param method Character: \code{"exact"} (default), \code{"vecchia(m)"}
+#'     or \code{"nystrom(k)"} (see \code{\link{Kriging}}).
 #' @param ... Ignored.
 #'
 #' @return No return value. Kriging object argument is modified.
@@ -289,10 +362,11 @@ print.Kriging <- function(x, ...) {
 fit.Kriging <- function(object, y, X,
                     regmodel = c("constant", "linear", "interactive", "quadratic", "none"),
                     normalize = FALSE,
-                    optim = c("BFGS", "none"),
+                    optim = c("BFGS4", "BFGS", "none"),
                     objective = c("LL", "LOO", "LMP"),
                     parameters = NULL,
-                    noise = NULL, ...) {
+                    noise = NULL,
+                    method = "exact", ...) {
     if (length(L <- list(...)) > 0) warnOnDots(L)
 
     regmodel <- match.arg(regmodel)
@@ -305,7 +379,8 @@ fit.Kriging <- function(object, y, X,
                     normalize,
                     optim ,
                     objective,
-                    parameters)
+                    parameters,
+                    method)
 
     invisible(NULL)
 }
@@ -328,6 +403,12 @@ fit.Kriging <- function(object, y, X,
 #'     the predictions is returned.
 #' @param return_deriv \code{Logical}. If \code{TRUE} the derivatives of mean and sd
 #'     of the predictions are returned.
+#' @param method \code{Character}: \code{"exact"} (default, needs a
+#'     \code{method = "exact"} fit), \code{"vecchia"} / \code{"vecchia(m)"}
+#'     (local Vecchia predictor, usable after any fit) or \code{"nystrom"}
+#'     (needs a \code{method = "nystrom"} fit). The approximate methods return
+#'     mean / stdev only. Nothing is chosen implicitly: on a Vecchia or
+#'     Nystrom fit, \code{"exact"} raises an error.
 #' @param ... Ignored.
 #'
 #' @return A list containing the element \code{mean} and possibly
@@ -359,12 +440,13 @@ fit.Kriging <- function(object, y, X,
 #' lines(x, p$mean, col = "blue")
 #' polygon(c(x, rev(x)), c(p$mean - 2 * p$stdev, rev(p$mean + 2 * p$stdev)),
 #'  border = NA, col = rgb(0, 0, 1, 0.2))
-predict.Kriging <- function(object, x, return_stdev = TRUE, return_cov = FALSE, return_deriv = FALSE, ...) {
+predict.Kriging <- function(object, x, return_stdev = TRUE, return_cov = FALSE, return_deriv = FALSE,
+                            method = "exact", ...) {
     if (length(L <- list(...)) > 0) warnOnDots(L)
     ## manage the data frame case. Ideally we should then warn
     if (is.data.frame(x)) x = data.matrix(x)
     if (!is.matrix(x)) x=matrix(x,ncol=ncol(object$X()))
-    return(kriging_predict(object, x, return_stdev, return_cov, return_deriv))
+    return(kriging_predict(object, x, return_stdev, return_cov, return_deriv, method))
 }
 
 
@@ -421,8 +503,16 @@ subsetOfData <- function(X, n_max, method = "kmeans", seed = 123) {
 #'     observation noise is included in the simulated paths. Use
 #'     \code{TRUE} to include fitted noise when available, \code{FALSE}
 #'     to exclude nugget noise, or \code{NULL} for the default behaviour.
+#'     For a heterogeneous noise model, a numeric value gives the
+#'     observation-noise \emph{variances} (a scalar or one per row of
+#'     \code{x}, in the units of \code{noise} in \code{Kriging()}) added to
+#'     the simulated latent process.
 #' @param will_update Set to \code{TRUE} if you plan to call
-#'     \code{update_simulate()} later.
+#'     \code{update_simulate()} later (only with \code{method = "exact"}).
+#' @param method \code{Character}: \code{"exact"} (default),
+#'     \code{"vecchia"} / \code{"vecchia(m)"} or \code{"nystrom"} (see
+#'     \code{predict.Kriging}); for a nugget model, \code{with_noise}
+#'     defaults to \code{TRUE} with every method.
 #' @param ... Ignored.
 #'
 #' @return a matrix with \code{nrow(x)} rows and \code{nsim}
@@ -456,23 +546,19 @@ subsetOfData <- function(X, n_max, method = "kmeans", seed = 123) {
 #' lines(x, s[ , 1], col = "blue")
 #' lines(x, s[ , 2], col = "blue")
 #' lines(x, s[ , 3], col = "blue")
-simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL, will_update = FALSE, ...) {
+simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL, will_update = FALSE,
+                             method = "exact", ...) {
     args <- list(...)
-    # Accept with_nugget as alias for with_noise (backward compat for NuggetKriging)
-    if (!is.null(args$with_nugget)) {
-        if (is.null(with_noise)) with_noise <- args$with_nugget
-        args$with_nugget <- NULL
-    }
+    # with_nugget, the alias of the former NuggetKriging class, was removed in
+    # 2.0: an error rather than a warning, which would silently simulate with
+    # the default noise
+    if ("with_nugget" %in% names(args))
+        stop("simulate: argument 'with_nugget' was removed in libKriging 2.0; use 'with_noise'",
+             call. = FALSE)
     is_nugget <- kriging_noise_model(object) == "nugget"
-    if (is.logical(with_noise) && !with_noise && is_nugget) {
-        # with_noise=FALSE for a nugget model: simulate without nugget noise.
-        # Pass NULL so C++ dispatches to the nugget-correct no-noise overload
-        # (which uses alpha-scaled correlations).  Passing FALSE would trigger
-        # the hetero path with noise=0 and wrong (non-alpha) correlation factors.
-        with_noise <- NULL
-    } else if (is.null(with_noise) && is_nugget) {
+    if (is.null(with_noise) && is_nugget) {
         # For nugget models, default to including the nugget noise
-        # (backward compat: old simulate.NuggetKriging defaulted to with_nugget=TRUE)
+        # (as the former simulate.NuggetKriging)
         with_noise <- TRUE
     }
     if (length(args) > 0) warnOnDots(args)
@@ -480,7 +566,8 @@ simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL,
     if (is.data.frame(x)) x = data.matrix(x)
     if (!is.matrix(x)) x=matrix(x,ncol=ncol(object$X()))
     if (is.null(seed)) seed <- floor(runif(1) * 99999)
-    return(kriging_simulate(object, nsim = nsim, seed = seed, X_n = x, with_noise = with_noise, will_update = will_update))
+    return(kriging_simulate(object, nsim = nsim, seed = seed, X_n = x, with_noise = with_noise,
+                            will_update = will_update, method = method))
 }
 
 #' Update previous simulation of a \code{Kriging} model object.
@@ -494,12 +581,17 @@ simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL,
 #' @param y_u Numeric vector of new responses (output).
 #' @param X_u Numeric matrix of new input points.
 #' @param noise_u Optional numeric vector of observation noise variances
-#'     attached to \code{y_u}.
+#'     attached to \code{y_u}; required for a heterogeneous noise model
+#'     (without it, an error is raised).
 #' @param ... Ignored.
 #'
 #' @return a matrix with \code{nrow(x)} rows and \code{nsim}
 #'     columns containing the simulated paths at the inputs points
 #'     given in \code{x}.
+#'
+#' @details Needs a previous \code{simulate(..., will_update = TRUE)} on the
+#'     current model: \code{fit} and \code{update} drop it (an error is then
+#'     raised until a new one).
 #'
 #' @method update_simulate Kriging
 #' @export
@@ -530,7 +622,9 @@ simulate.Kriging <- function(object, nsim = 1, seed = 123, x, with_noise = NULL,
 #' lines(x, su[ , 1], col = "blue", lty=2)
 #' lines(x, su[ , 2], col = "blue", lty=2)
 #' lines(x, su[ , 3], col = "blue", lty=2)
-update_simulate.Kriging <- function(object, y_u, ..., X_u = NULL, noise_u = NULL) {
+update_simulate.Kriging <- function(object, y_u, ..., X_u, noise_u = NULL) {
+    # X_u is required, passed by name or positionally through ... (below)
+    if (missing(X_u)) X_u <- NULL
     # Support two calling conventions matching C++ overloads:
     #   update_simulate(y_u, X_u)            - no noise (Nugget / pure Kriging)
     #   update_simulate(y_u, noise_u, X_u)   - with known observation noise
@@ -564,7 +658,8 @@ update_simulate.Kriging <- function(object, y_u, ..., X_u = NULL, noise_u = NULL
 #' @param y_u Numeric vector of new responses (output).
 #' @param X_u Numeric matrix of new input points.
 #' @param noise_u Optional numeric vector of observation noise variances
-#'     attached to \code{y_u}.
+#'     attached to \code{y_u}. Required for a heterogeneous noise model
+#'     (an error is raised without it, and the model is left unchanged).
 #' @param refit Logical. If \code{TRUE} the model is refitted (default is \code{TRUE}).
 #' @param ... Ignored.
 #'
@@ -609,7 +704,9 @@ update_simulate.Kriging <- function(object, y_u, ..., X_u = NULL, noise_u = NULL
 #' lines(x, p2$mean, col = "red")
 #' polygon(c(x, rev(x)), c(p2$mean - 2 * p2$stdev, rev(p2$mean + 2 * p2$stdev)),
 #'  border = NA, col = rgb(1, 0, 0, 0.2))
-update.Kriging <- function(object, y_u, ..., X_u = NULL, noise_u = NULL, refit = TRUE) {
+update.Kriging <- function(object, y_u, ..., X_u, noise_u = NULL, refit = TRUE) {
+    # X_u is required, passed by name or positionally through ... (below)
+    if (missing(X_u)) X_u <- NULL
     # Support multiple calling conventions matching C++ overloads:
     #   update(y_u, X_u)                    - no noise, refit defaults TRUE
     #   update(y_u, X_u, refit)             - no noise, positional refit (logical)
@@ -657,6 +754,10 @@ update.Kriging <- function(object, y_u, ..., X_u = NULL, noise_u = NULL, refit =
 }
 
 #' Save a Kriging Model to a file storage
+#'
+#' A Kriging object also survives R serialization (\code{saveRDS} /
+#' \code{readRDS}, \code{base::save} / \code{base::load}, PSOCK / future
+#' workers), which stores the same JSON content.
 #'
 #' @author Yann Richet \email{yann.richet@asnr.fr}
 #'
@@ -766,9 +867,14 @@ covMat.Kriging <- function(object, x1, x2, ...) {
 #'
 #' @param object An S3 Kriging object.
 #' @param theta A numeric vector of (positive) range parameters at
-#'     which the log-likelihood will be evaluated.
+#'     which the log-likelihood will be evaluated, or a matrix with one
+#'     point per row. For a noise model (\code{noise = "nugget"} or a
+#'     variance vector) a point is \code{theta} alone (\code{d} values: the
+#'     fitted nugget share alpha or variance sigma2 is used) or \code{theta}
+#'     followed by alpha / sigma2 (\code{d + 1} values); a scalar is
+#'     one point of \code{d} equal ranges, a vector of any other length is
+#'     cut in points of \code{d} values.
 #' @param return_grad Logical. Should the function return the gradient?
-#' @param return_hess Logical. Should the function return Hessian?
 #' @param bench Logical. Should the function display benchmarking output?
 #' @param ... Not used.
 #'
@@ -794,28 +900,23 @@ covMat.Kriging <- function(object, x1, x2, ...) {
 #' plot(t, ll(t), type = 'l')
 #' abline(v = k$theta(), col = "blue")
 logLikelihoodFun.Kriging <- function(object, theta,
-                                  return_grad = FALSE, return_hess = FALSE, bench=FALSE, ...) {
+                                  return_grad = FALSE, bench=FALSE, ...) {
     if (length(L <- list(...)) > 0) warnOnDots(L)
     if (is.data.frame(theta)) theta = data.matrix(theta)
     # Noise/nugget models have an extra parameter (sigma2 or alpha) beyond theta
-    nparams <- ncol(object$X()) +
-      if (kriging_noise_model(object) %in% c("nugget", "heterogeneous")) 1L else 0L
-    if (!is.matrix(theta)) theta <- matrix(theta, ncol = nparams)
-    d <- ncol(theta)
+    extra <- if (kriging_noise_model(object) %in% c("nugget", "heterogeneous")) 1L else 0L
+    theta <- .as_theta_rows(theta, ncol(object$X()), extra)
     n <- nrow(theta)
-    out <- list(logLikelihood = matrix(NA, nrow = n),
-                logLikelihoodGrad = matrix(NA, nrow = n, ncol = d))
-    if (isTRUE(return_hess)) out$logLikelihoodHess <- array(NA, dim = c(n, d, d))
+    out <- list(logLikelihood = matrix(NA, nrow = n))
+    grads <- vector("list", n)
     for (i in 1:n) {
         ll <- kriging_logLikelihoodFun(object, theta[i, ],
                                     return_grad = isTRUE(return_grad),
-                                    return_hess = isTRUE(return_hess),
                                     bench = isTRUE(bench))
         out$logLikelihood[i] <- ll$logLikelihood
-        if (isTRUE(return_grad)) out$logLikelihoodGrad[i, ] <- ll$logLikelihoodGrad
+        if (isTRUE(return_grad)) grads[[i]] <- as.numeric(ll$logLikelihoodGrad)
     }
-    if (!isTRUE(return_grad)) out$logLikelihoodGrad <- NULL
-    if (!isTRUE(return_hess)) out$logLikelihoodHess <- NULL
+    if (isTRUE(return_grad)) out$logLikelihoodGrad <- do.call(rbind, grads)
 
     return(out)
 }
@@ -826,6 +927,9 @@ logLikelihoodFun.Kriging <- function(object, theta,
 #' @author Yann Richet \email{yann.richet@asnr.fr}
 #'
 #' @param object An S3 Kriging object.
+#' @param method \code{Character}: \code{"exact"} (default),
+#'     \code{"vecchia"} (requires a \code{method = "vecchia"} fit) or
+#'     \code{"nystrom"} (requires a \code{method = "nystrom"} fit).
 #' @param ... Not used.
 #'
 #' @return The log-Likelihood computed for fitted
@@ -845,9 +949,9 @@ logLikelihoodFun.Kriging <- function(object, theta,
 #' print(k)
 #'
 #' logLikelihood(k)
-logLikelihood.Kriging <- function(object, ...) {
+logLikelihood.Kriging <- function(object, method = "exact", ...) {
   if (length(L <- list(...)) > 0) warnOnDots(L)
-  return(kriging_logLikelihood(object))
+  return(kriging_logLikelihood(object, method))
 }
 
 
@@ -918,6 +1022,9 @@ leaveOneOutFun.Kriging <- function(object, theta, return_grad = FALSE, bench=FAL
 #' @param object A \code{Kriging} object.
 #' @param theta A numeric vector of range parameters at which the LOO
 #'     will be evaluated.
+#' @param method \code{Character}: \code{"exact"} (default),
+#'     \code{"vecchia"} or \code{"nystrom"} (LOO under the approximate
+#'     joint law; requires a fit with that method).
 #' @param ... Not used.
 #'
 #' @return The leave-One-Out vector computed for the given vector
@@ -960,15 +1067,17 @@ leaveOneOutFun.Kriging <- function(object, theta, return_grad = FALSE, bench=FAL
 #' loov = k$leaveOneOutVec(matrix(k$theta()))
 #' points(X[2],loov$mean[2],col='red')
 #' lines(rep(X[2],2),loov$mean[2]+2*c(-loov$stdev[2],loov$stdev[2]),col='red')
-leaveOneOutVec.Kriging <- function(object, theta, ...) {
+leaveOneOutVec.Kriging <- function(object, theta, method = "exact", ...) {
     if (length(L <- list(...)) > 0) warnOnDots(L)
     k <- kriging_model(object)
-    if (!is.array(theta)) 
-        stop("Input theta must be 1-dimensional")
+    if (!is.numeric(theta))
+        stop("Input theta must be numeric")
     if (length(theta) != ncol(k$X))
         stop("Input theta must have ", ncol(k$X), " values (instead of ",
              length(theta),")")
-    return( kriging_leaveOneOutVec(object,theta) )
+    # a plain vector, a one-column matrix (k$theta() as matrix) or a one-row matrix
+    theta <- matrix(as.numeric(theta), ncol = 1)
+    return( kriging_leaveOneOutVec(object, theta, method) )
 }
 
 
@@ -977,6 +1086,10 @@ leaveOneOutVec.Kriging <- function(object, theta, ...) {
 #' @author Yann Richet \email{yann.richet@asnr.fr}
 #'
 #' @param object An S3 Kriging object.
+#' @param method \code{Character}: \code{"exact"} (default),
+#'     \code{"vecchia"} (requires a \code{method = "vecchia"} fit) or
+#'     \code{"nystrom"} (requires a \code{method = "nystrom"} fit): the
+#'     criterion under the approximate model (see docs/math/LOO.md, LMP.md).
 #' @param ... Not used.
 #'
 #' @return The leaveOneOut computed for fitted
@@ -996,9 +1109,9 @@ leaveOneOutVec.Kriging <- function(object, theta, ...) {
 #' print(k)
 #'
 #' leaveOneOut(k)
-leaveOneOut.Kriging <- function(object, ...) {
+leaveOneOut.Kriging <- function(object, method = "exact", ...) {
   if (length(L <- list(...)) > 0) warnOnDots(L)
-  return(kriging_leaveOneOut(object))
+  return(kriging_leaveOneOut(object, method))
 }
 
 #' Compute the log-marginal posterior of a kriging model, using the
@@ -1009,6 +1122,10 @@ leaveOneOut.Kriging <- function(object, ...) {
 #' @param object S3 Kriging object.
 #' @param theta Numeric vector of correlation range parameters at
 #'     which the function is to be evaluated.
+#'     For a nugget model a point is \code{theta} alone (\code{d} values,
+#'     the fitted alpha is used, the gradient then has \code{d + 1}
+#'     columns) or \code{theta} followed by alpha; a matrix gives one point
+#'     per row.
 #' @param return_grad Logical. Should the function return the gradient
 #'     (w.r.t theta)?
 #' @param bench Logical. Should the function display benchmarking output?
@@ -1044,18 +1161,17 @@ logMargPostFun.Kriging <- function(object, theta, return_grad = FALSE, bench=FAL
     if (length(L <- list(...)) > 0) warnOnDots(L)
     if (is.data.frame(theta)) theta = data.matrix(theta)
     # Nugget models have an extra parameter (alpha) beyond theta
-    nparams <- ncol(object$X()) +
-      if (kriging_noise_model(object) == "nugget") 1L else 0L
-    if (!is.matrix(theta)) theta <- matrix(theta, ncol = nparams)
-    out <- list(logMargPost = matrix(NA, nrow = nrow(theta)),
-                logMargPostGrad = matrix(NA, nrow = nrow(theta),
-                                         ncol = ncol(theta)))
+    extra <- if (kriging_noise_model(object) == "nugget") 1L else 0L
+    theta <- .as_theta_rows(theta, ncol(object$X()), extra)
+    out <- list(logMargPost = matrix(NA, nrow = nrow(theta)))
+    grads <- vector("list", nrow(theta))
     for (i in 1:nrow(theta)) {
         lmp <- kriging_logMargPostFun(object, theta[i, ], return_grad = isTRUE(return_grad), bench = isTRUE(bench))
         out$logMargPost[i] <- lmp$logMargPost
-        if (isTRUE(return_grad)) out$logMargPostGrad[i, ] <- lmp$logMargPostGrad
+        if (isTRUE(return_grad)) grads[[i]] <- as.numeric(lmp$logMargPostGrad)
     }
-    if (!isTRUE(return_grad)) out$logMargPostGrad <- NULL
+    # a nugget model returns the gradient w.r.t. (theta, alpha), even for theta alone
+    if (isTRUE(return_grad)) out$logMargPostGrad <- do.call(rbind, grads)
     return(out)
 }
 
@@ -1065,6 +1181,10 @@ logMargPostFun.Kriging <- function(object, theta, return_grad = FALSE, bench=FAL
 #' @author Yann Richet \email{yann.richet@asnr.fr}
 #'
 #' @param object An S3 Kriging object.
+#' @param method \code{Character}: \code{"exact"} (default),
+#'     \code{"vecchia"} (requires a \code{method = "vecchia"} fit) or
+#'     \code{"nystrom"} (requires a \code{method = "nystrom"} fit): the
+#'     criterion under the approximate model (see docs/math/LOO.md, LMP.md).
 #' @param ... Not used.
 #'
 #' @return The logMargPost computed for fitted
@@ -1084,9 +1204,9 @@ logMargPostFun.Kriging <- function(object, theta, return_grad = FALSE, bench=FAL
 #' print(k)
 #'
 #' logMargPost(k)
-logMargPost.Kriging <- function(object, ...) {
+logMargPost.Kriging <- function(object, method = "exact", ...) {
   if (length(L <- list(...)) > 0) warnOnDots(L)
-  return(kriging_logMargPost(object))
+  return(kriging_logMargPost(object, method))
 }
 
 
@@ -1116,4 +1236,22 @@ logMargPost.Kriging <- function(object, ...) {
 copy.Kriging <- function(object, ...) {
   if (length(L <- list(...)) > 0) warnOnDots(L)
   return(classKriging(kriging_copy(object)))
+}
+
+#' @title Get trend matrix F for a Kriging model
+#' @param object A Kriging/MLPKriging/WarpKriging model object.
+#' @param ... Unused.
+#' @method F_ Kriging
+#' @export
+F_.Kriging <- function(object, ...) {
+  kriging_F(object)
+}
+
+#' @title Get Cholesky factor T for a Kriging model
+#' @param object A Kriging/MLPKriging/WarpKriging model object.
+#' @param ... Unused.
+#' @method T_ Kriging
+#' @export
+T_.Kriging <- function(object, ...) {
+  kriging_T(object)
 }

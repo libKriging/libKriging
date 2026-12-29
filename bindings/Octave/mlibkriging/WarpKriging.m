@@ -3,6 +3,8 @@ classdef WarpKriging < handle
     %
     %   wk = WarpKriging(y, X, warping, kernel)
     %   wk = WarpKriging(y, X, warping, kernel, regmodel, normalize, optim, objective)
+    %   wk = WarpKriging(y, X, warping, kernel, regmodel, normalize, optim, objective, ...
+    %                    parameters, noise, method)   % method: only "exact"
     %
     %   warping is a cell array of strings, e.g. {"kumaraswamy", "none", "categorical(5,2)"}
     %
@@ -36,7 +38,7 @@ classdef WarpKriging < handle
             X_num = zeros(n, d);
 
             for j = 1:d
-                col = X{j};
+                col = WarpKriging.text_column(X{j});
                 if iscell(col) && ischar(col{1})
                     % String column: build sorted label list
                     labels = sort(unique(col));
@@ -70,12 +72,23 @@ classdef WarpKriging < handle
             end
         end
 
+        function col = text_column(col)
+            % A column of labels as a cell of char arrays: MATLAB string labels ("a" is a
+            % string in MATLAB, a char array in Octave) or a string array are converted.
+            if isa(col, 'string')
+                col = cellstr(col);
+            elseif iscell(col) && ~isempty(col) && isa(col{1}, 'string')
+                col = cellfun(@char, col, 'UniformOutput', false);
+            end
+        end
+
         function X_out = encode_X_from_warping(X, warping_specs)
             % Encode X using existing warping specs (for predict/simulate/update).
             if iscell(X)
                 has_str = false;
                 for j = 1:numel(X)
-                    if iscell(X{j}) && ischar(X{j}{1})
+                    col = WarpKriging.text_column(X{j});
+                    if iscell(col) && ischar(col{1})
                         has_str = true;
                         break;
                     end
@@ -148,7 +161,10 @@ classdef WarpKriging < handle
         end
 
         function varargout = simulate(obj, varargin)
-            % simulate(obj, nsim, seed, X, ...)
+            % simulate(obj, nsim, seed, X [, will_update [, with_noise]]):
+            % nsim / seed as int32 or integer-valued double; with_noise: observation-noise VARIANCES
+            % (column vector, one per row of X, or a scalar; [] / omitted: no
+            % noise), negative / NaN values raise
             if nargin >= 4 && iscell(varargin{3})
                 ws = mLibKriging("WarpKriging::warping", obj.ref);
                 X_enc = WarpKriging.encode_X_from_warping(varargin{3}, ws);
@@ -160,11 +176,14 @@ classdef WarpKriging < handle
         end
 
         function varargout = update_simulate(obj, varargin)
-            % update_simulate(obj, y_u, X_u)
+            % update_simulate(obj, y_u, X_u [, noise_u]): noise_u (noise
+            % variances of the update points) is required when the model was
+            % fit with noise, and must be omitted otherwise
             if nargin >= 3 && iscell(varargin{2})
                 ws = mLibKriging("WarpKriging::warping", obj.ref);
                 X_enc = WarpKriging.encode_X_from_warping(varargin{2}, ws);
-                [varargout{1:nargout}] = mLibKriging("WarpKriging::update_simulate", obj.ref, varargin{1}, X_enc);
+                args = [{varargin{1}, X_enc}, varargin(3:end)];
+                [varargout{1:nargout}] = mLibKriging("WarpKriging::update_simulate", obj.ref, args{:});
             else
                 [varargout{1:nargout}] = mLibKriging("WarpKriging::update_simulate", obj.ref, varargin{:});
             end
@@ -276,6 +295,20 @@ classdef WarpKriging < handle
 
         function varargout = objective(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("WarpKriging::objective", obj.ref, varargin{:});
+        end
+
+        % diagonal jitter of the fit (logLikelihood) / of the committed model
+        % (predict, simulate, update), docs/dev/CholJitter.md
+        function varargout = chol_jitter(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("WarpKriging::chol_jitter", obj.ref, varargin{:});
+        end
+
+        function varargout = model_chol_jitter(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("WarpKriging::model_chol_jitter", obj.ref, varargin{:});
+        end
+
+        function varargout = method(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("WarpKriging::method", obj.ref, varargin{:});
         end
 
         function varargout = noise(obj, varargin)

@@ -1,3 +1,5 @@
+// assert() is the check of this test: keep it in Release builds
+#undef NDEBUG
 #define _USE_MATH_DEFINES  // required for Visual Studio
 /**
  * @file MLPKrigingTest.cpp
@@ -11,6 +13,8 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 using namespace libKriging;
 
@@ -198,6 +202,198 @@ static void test_save_load_dispatch() {
 }
 
 // ==========================================================================
+//  Test: save/load of an unfitted MLPKriging (issue #543)
+//
+//  The joint MLP is built at fit time from the input dimension of X: an
+//  unfitted model has no network and no warp parameters. load() used to build
+//  a 0-input network and read its parameters out of an empty vector (segfault).
+// ==========================================================================
+static void test_save_load_unfitted() {
+  std::cout << "=== Test: save/load of an unfitted MLPKriging (issue #543) ===" << std::endl;
+
+  MLPKriging model({8, 4}, 2, "selu", "gauss");
+  const std::string filename = "mlp_unfitted_test.json";
+  model.save(filename);
+  assert(KrigingLoader::describe(filename) == KrigingLoader::KrigingType::MLPKriging);
+
+  MLPKriging loaded = MLPKriging::load(filename);
+  std::remove(filename.c_str());
+  if (loaded.is_fitted())
+    throw std::runtime_error("unfitted MLPKriging reloaded as fitted");
+
+  // The reloaded model fits and predicts like a new one.
+  arma::vec X_train = arma::linspace(0.01, 0.99, 8);
+  arma::mat X_mat(X_train.n_elem, 1);
+  X_mat.col(0) = X_train;
+  arma::vec y(X_train.n_elem);
+  for (arma::uword i = 0; i < X_train.n_elem; ++i)
+    y(i) = f1d(X_train(i));
+  loaded.fit(y, X_mat, Trend::RegressionModel::Constant, false, "Adam", "LL", {{"max_iter_adam", "50"}});
+  auto [mean, _stdev, _cov, _mean_deriv, _stdev_deriv] = loaded.predict(X_mat, true, false);
+  if (!(mean.n_elem == X_mat.n_rows && mean.is_finite()))
+    throw std::runtime_error("reloaded unfitted MLPKriging: bad prediction after fit");
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
+static void test_explicit_parameters() {
+  std::cout << "=== Test: explicit theta / mlp_params (Parameters + tuning) ===" << std::endl;
+
+  arma::mat X(8, 2);
+  X.col(0) = arma::linspace(0.01, 0.99, 8);
+  X.col(1) = arma::linspace(0.9, 0.1, 8);
+  arma::vec y = arma::sin(3 * X.col(0)) + arma::square(X.col(1));
+
+  MLPKriging model({3}, 2, "tanh", "gauss");
+  model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL");
+  const arma::uword n_w = model.mlp_params().n_elem;
+  if (n_w != 17)  // 2*3+3 + 3*2+2
+    throw std::runtime_error("unexpected number of MLP weights");
+  arma::vec w(n_w);
+  for (arma::uword k = 0; k < n_w; ++k)
+    w(k) = static_cast<double>(static_cast<int>(((k + 1) * 7) % 11) - 5) / 10;
+
+  MLPKriging::Parameters p;
+  p.theta = arma::vec{0.3, 0.4};
+  p.mlp_params = w;
+  model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p, {{"max_iter_adam", "3"}});
+  if (arma::any(model.theta() != arma::vec{0.3, 0.4}) || arma::any(model.mlp_params() != w))
+    throw std::runtime_error("explicit theta / mlp_params not kept with optim none");
+
+  // deprecated name: the 1.2 aggregate {theta, weights} sets warp_params, still honoured
+  MLPKriging::Parameters p_old{arma::vec{0.5, 0.6}, arma::vec(-w)};
+  model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p_old);
+  if (arma::any(model.theta() != arma::vec{0.5, 0.6}) || arma::any(model.mlp_params() != -w))
+    throw std::runtime_error("deprecated warp_params seed not honoured");
+
+  // both names, or a seed given as a string tuning option: refused
+  MLPKriging::Parameters p_both = p;
+  p_both.warp_params = w;
+  bool refused = false;
+  try {
+    model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", p_both);
+  } catch (const std::invalid_argument&) {
+    refused = true;
+  }
+  if (!refused)
+    throw std::runtime_error("mlp_params and warp_params together not refused");
+  for (const char* key : {"theta", "mlp_params", "warp_params"}) {
+    refused = false;
+    try {
+      model.fit(y, X, Trend::RegressionModel::Constant, false, "none", "LL", {{key, "0.1 0.2"}});
+    } catch (const std::invalid_argument&) {
+      refused = true;
+    }
+    if (!refused)
+      throw std::runtime_error(std::string("string seed not refused: ") + key);
+  }
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
+static void test_copy() {
+  std::cout << "=== Test: copy is the same model, not a refit ===" << std::endl;
+
+  arma::mat X(10, 2);
+  X.col(0) = arma::linspace(0.01, 0.99, 10);
+  X.col(1) = arma::linspace(0.9, 0.1, 10);
+  X(3, 1) = 0.2;
+  arma::vec y = arma::sin(3 * X.col(0)) + arma::square(X.col(1));
+  arma::mat Xn = {{0.05, 0.95}, {0.5, 0.5}, {0.77, 0.21}};
+
+  // an Adam-only fit: a refit with the default options (BFGS4) would give other values
+  MLPKriging model({3}, 2, "tanh", "gauss");
+  model.fit(y, X, Trend::RegressionModel::Linear, true, "Adam", "LL", {{"max_iter_adam", "20"}});
+  MLPKriging c(model, ExplicitCopySpecifier{});
+  if (arma::any(c.theta() != model.theta()) || arma::any(c.mlp_params() != model.mlp_params())
+      || c.sigma2() != model.sigma2() || c.optim() != model.optim() || c.objective() != model.objective()
+      || c.normalize() != model.normalize() || c.regmodel() != model.regmodel()
+      || c.hidden_dims() != model.hidden_dims() || c.activation() != model.activation()
+      || c.var_scale() != model.var_scale())
+    throw std::runtime_error("copy: different parameters or settings");
+  auto [m0, s0, _c0, _d0, _e0] = model.predict(Xn, true, false);
+  auto [m1, s1, _c1, _d1, _e1] = c.predict(Xn, true, false);
+  if (arma::any(m0 != m1) || arma::any(s0 != s1))
+    throw std::runtime_error("copy: different predictions");
+  if (arma::any(arma::vectorise(model.simulate(3, 7, Xn) != c.simulate(3, 7, Xn))))
+    throw std::runtime_error("copy: different simulations");
+
+  // independent: updating the copy leaves the original unchanged
+  c.update(arma::vec{0.4}, arma::mat{{0.3, 0.3}}, false);
+  if (c.y().n_elem != 11 || model.y().n_elem != 10)
+    throw std::runtime_error("copy: not independent of the original");
+
+  // an unfitted model copies as unfitted
+  MLPKriging u({3}, 2, "tanh", "gauss");
+  MLPKriging uc(u, ExplicitCopySpecifier{});
+  if (uc.is_fitted())
+    throw std::runtime_error("copy of an unfitted model is fitted");
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
+// ==========================================================================
+//  Test: default single-start optimiser actually optimises (issue #382)
+//
+//  The default fit used to stop after a few ms at a poor optimum: the joint
+//  L-BFGS-B was capped at Optim::max_iteration (20) for ~40 parameters, and
+//  the former "BFGS+Adam" default moved the MLP weights by at most ~0.01.
+// ==========================================================================
+static void test_default_optim_branin() {
+  std::cout << "=== Test: default optim on Branin 2D (issue #382) ===" << std::endl;
+
+  auto branin = [](const arma::mat& U) -> arma::vec {
+    arma::vec x1 = 15.0 * U.col(0) - 5.0, x2 = 15.0 * U.col(1);
+    return arma::square(x2 - 5.1 / (4.0 * M_PI * M_PI) * arma::square(x1) + 5.0 / M_PI * x1 - 6.0)
+           + 10.0 * (1.0 - 1.0 / (8.0 * M_PI)) * arma::cos(x1) + 10.0;
+  };
+
+  arma::arma_rng::set_seed(3);
+  const arma::uword n = 30;
+  arma::mat X(n, 2);
+  for (arma::uword j = 0; j < 2; ++j)  // Latin hypercube
+    X.col(j) = (arma::conv_to<arma::vec>::from(arma::randperm(n)) + arma::randu<arma::vec>(n)) / n;
+  arma::vec y = branin(X);
+  arma::mat Xt = arma::randu<arma::mat>(500, 2);
+  arma::vec yt = branin(Xt);
+
+  auto q2 = [&](const MLPKriging& m) {
+    arma::vec pred = std::get<0>(m.predict(Xt, false, false, false));
+    return 1.0 - arma::accu(arma::square(yt - pred)) / arma::accu(arma::square(yt - arma::mean(yt)));
+  };
+
+  MLPKriging m_default({8}, 2, "tanh", "matern5_2");
+  m_default.fit(y, X);
+  MLPKriging m_multi({8}, 2, "tanh", "matern5_2");
+  m_multi.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS3");
+  MLPKriging m_single({8}, 2, "tanh", "matern5_2");
+  m_single.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS");
+
+  const double q2_default = q2(m_default);
+  const double q2_multi = q2(m_multi);
+  const double q2_single = q2(m_single);
+  std::cout << "  default optim=" << m_default.optim() << "  Q2=" << q2_default << "  LL=" << m_default.logLikelihood()
+            << std::endl;
+  std::cout << "  BFGS3             Q2=" << q2_multi << "  LL=" << m_multi.logLikelihood() << std::endl;
+  std::cout << "  BFGS              Q2=" << q2_single << "  LL=" << m_single.logLikelihood() << std::endl;
+
+  // "BFGS4" since 2.0 (#467); "BFGS" (single start) up to 1.x.
+  if (m_default.optim() != "BFGS4")
+    throw std::runtime_error("MLPKriging default optim should be \"BFGS4\", got \"" + m_default.optim() + "\"");
+  if (!(q2_default > 0.95))
+    throw std::runtime_error("MLPKriging default fit on Branin: Q2 = " + std::to_string(q2_default) + " <= 0.95");
+  if (!(q2_single > 0.95))
+    throw std::runtime_error("MLPKriging BFGS fit on Branin: Q2 = " + std::to_string(q2_single) + " <= 0.95");
+  // No LL ordering between a multistart and the single start: the first multistart
+  // start begins from the same point, but runs on a clone in a worker thread
+  // and, over hundreds of iterations of a non-convex problem, round-off differences
+  // (BLAS kernels, buffer alignment) can lead it to another local optimum
+  // (seen on CI: single -79.4, BFGS3 -80.9; locally both -81.1).
+  if (!(q2_multi > 0.95))
+    throw std::runtime_error("MLPKriging BFGS3 fit on Branin: Q2 = " + std::to_string(q2_multi) + " <= 0.95");
+}
+
+// ==========================================================================
 //  main
 // ==========================================================================
 int main() {
@@ -205,6 +401,10 @@ int main() {
     test_mlp_kriging_basic();
     test_predict_derivative();
     test_save_load_dispatch();
+    test_save_load_unfitted();
+    test_explicit_parameters();
+    test_copy();
+    test_default_optim_branin();
 
     std::cout << "============================================\n"
               << "  ALL MLPKriging TESTS PASSED\n"

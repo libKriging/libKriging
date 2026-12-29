@@ -1,14 +1,17 @@
 name: Notebooks
 
-# Keeps the worked Python notebooks runnable: builds pylibkriging, then executes
-# bindings/Python/*.ipynb and docs/math/*.ipynb with tools/notebooks/run_notebooks.py.
-# Only the Python notebooks: the others need R, Julia, Octave or third-party packages
-# (the comparison notebooks are covered by bench-comparison.yml).
+# Keeps the worked notebooks runnable, with tools/notebooks/run_notebooks.py:
+#  - python-notebooks: bindings/Python/*.ipynb and docs/math/*.ipynb;
+#  - binding-notebooks: bindings/{R,Octave,Julia}/*.ipynb;
+#  - docs/comparisons/*.ipynb, which need the other kriging packages and take up to 20 min
+#    each: weekly and on demand only, in binding-notebooks (R, Octave, Julia) and
+#    python-comparisons.
+# The outputs stored in the notebooks are not updated here: run them again with --inplace.
 
 on:
   pull_request:
     paths:
-      - 'bindings/Python/**'
+      - 'bindings/**'
       - 'docs/math/*.ipynb'
       - 'tools/notebooks/**'
       - 'src/lib/**'
@@ -17,19 +20,31 @@ on:
     - cron: '0 4 * * SUN'
   workflow_dispatch:
 
+# One run per pull request (or branch) and workflow: a new push to a pull
+# request cancels its run in progress; master pushes and scheduled runs are
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # cmake >= 4 rejects deps declaring cmake_minimum_required < 3.5 (pinned pybind11)
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
   # NestedKriging's OpenMP loop can hang on a 2-core runner (the same class of issue
   # main.yml already works around for the Windows Python/Octave jobs)
   OMP_NUM_THREADS: 1
+  # Ubuntu 22.04's OpenBLAS 0.3.20 picks its kernels from the CPU of the runner: "Cooperlake" gives
+  # wrong results (every exact fit fails), and a CPU it does not know falls back to "Prescott"
+  # (SSE3), about twice slower at large n (#429, #512). The AVX2 kernels are correct and available on
+  # every x86 runner, as in main.yml.
+  OPENBLAS_CORETYPE: Haswell
 
 jobs:
   python-notebooks:
     runs-on: ubuntu-22.04
-    # docs/math/subsetofdata_vs_cholesky.ipynb's full-data exact fit (n=6000,
-    # single-threaded under OMP_NUM_THREADS=1) alone takes ~20 min on a 4-core
-    # machine and up to ~30 min on a slower runner: room for it plus the rest.
+    # The longest cell is the full-data exact fit of docs/math/subsetofdata_vs_cholesky.ipynb
+    # (n=6000, single-threaded under OMP_NUM_THREADS=1): the whole notebook took 90 s to 11 min
+    # from 2026-11-23 to 2026-12-22, depending on the runner.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -51,11 +66,177 @@ jobs:
             cmake matplotlib scipy nbclient nbformat ipykernel
 
       - name: Build and install pylibkriging
-        run: python -m pip install --no-build-isolation .
+        run: |
+          python -m pip wheel --no-build-isolation --no-deps -w dist .
+          python -m pip install dist/*.whl
+
+      - name: Keep the wheel for python-comparisons
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: notebooks-pylibkriging
+          path: dist/*.whl
+
+      # CPU and OpenBLAS kernels in the log, and a clear failure if this BLAS is wrong on this CPU
+      - name: Check the BLAS
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          python - <<'PY'
+          import sys
+          import pylibkriging as lk
+          check = lk.linearalgebra_check()
+          print(check["backend"])
+          print(check["report"])
+          sys.exit(0 if check["ok"] else 1)
+          PY
 
       - name: Execute the notebooks
         # The "Installation" cells of the notebooks (venv, pip, cmake) are not run:
         # the environment is the one prepared above.
         run: |
-          python tools/notebooks/run_notebooks.py --skip-setup --kernel python3 --timeout 3600 \
+          python tools/notebooks/run_notebooks.py --skip-setup --kernel python3 --timeout 1800 \
             bindings/Python/*.ipynb docs/math/*.ipynb
+
+  binding-notebooks:
+    name: ${{ matrix.binding }}-notebooks
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        binding: [r, octave, julia]
+    env:
+      MODE: Release
+      BUILD_TEST: false # bindings only (install.lib target)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+        if: matrix.binding == 'r'
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+        if: matrix.binding == 'julia'
+
+      - uses: lukka/get-cmake@v4.3.2
+        with:
+          cmakeVersion: '~4.2.0'
+
+      - name: Install dependencies
+        run: |
+          tools/linux-macos/apt-install.sh --update liblapack-dev
+          case "${{ matrix.binding }}" in
+            r)      tools/linux-macos/apt-install.sh gfortran ;;
+            octave) tools/linux-macos/apt-install.sh --no-install-recommends \
+                      octave liboctave-dev libopenblas0 gnuplot-nox ghostscript fonts-freefont-otf ;;
+          esac
+          python -m pip install nbclient nbformat ipykernel jupyter_client octave_kernel
+
+      # as in binding-api.yml
+      - name: Build
+        run: |
+          export ENABLE_PYTHON_BINDING=off ENABLE_OCTAVE_BINDING=off ENABLE_MATLAB_BINDING=off ENABLE_JULIA_BINDING=off
+          case "${{ matrix.binding }}" in
+            octave) ENABLE_OCTAVE_BINDING=on tools/linux-macos/build.sh ;;
+            julia)  ENABLE_JULIA_BINDING=on tools/linux-macos/build.sh ;;
+            r)
+              CC=$(R CMD config CC) CXX=$(R CMD config CXX) \
+                EXTRA_CMAKE_OPTIONS="-DBUILD_SHARED_LIBS=off -DSTATIC_LIB=on" \
+                tools/linux-macos/build.sh
+              export LIBKRIGING_PATH=${PWD}/build/installed
+              cd bindings/R
+              Rscript -e 'install.packages(c("Rcpp", "testthat", "foreach"))'
+              MAKEFLAGS=-j$(nproc) MAKE_SHARED_LIBS=off STATIC_LIB=on make
+              ;;
+          esac
+
+      - name: Install the Jupyter kernel
+        run: |
+          case "${{ matrix.binding }}" in
+            r)     Rscript -e 'install.packages("IRkernel"); IRkernel::installspec()' ;;
+            julia) julia -e 'using Pkg; Pkg.add(["IJulia", "Plots"]);
+                             Pkg.develop(path="bindings/Julia/jlibkriging");
+                             using IJulia; IJulia.installkernel("Julia"; specname="julia-ci")' ;;
+          esac
+          python -m jupyter kernelspec list
+
+      - name: Execute the notebooks
+        run: |
+          case "${{ matrix.binding }}" in
+            r)      R_LIBS=${PWD}/bindings/R/Rlibs python tools/notebooks/run_notebooks.py bindings/R/*.ipynb ;;
+            octave) python tools/notebooks/run_notebooks.py bindings/Octave/*.ipynb ;;
+            julia)  GKSwstype=100 python tools/notebooks/run_notebooks.py --kernel julia-ci bindings/Julia/*.ipynb ;;
+          esac
+
+      - name: Execute the comparison notebooks
+        if: github.event_name != 'pull_request' && !cancelled()
+        run: |
+          case "${{ matrix.binding }}" in
+            r)
+              Rscript -e 'install.packages(c("DiceKriging", "RobustGaSP"))'
+              R_LIBS=${PWD}/bindings/R/Rlibs python tools/notebooks/run_notebooks.py \
+                docs/comparisons/libKriging_vs_{DiceKriging,RobustGaSP}.ipynb ;;
+            octave)
+              git clone --depth 1 https://github.com/stk-kriging/stk.git "$RUNNER_TEMP/stk"
+              STK_PATH=$RUNNER_TEMP/stk python tools/notebooks/run_notebooks.py \
+                docs/comparisons/libKriging_vs_STK.ipynb ;;
+            julia)
+              # PDMats 0.11.41 makes GaussianProcesses.jl 0.12.6 fail (ambiguous ldiv!)
+              julia -e 'using Pkg; Pkg.add([PackageSpec(name="GaussianProcesses"),
+                                            PackageSpec(name="PDMats", version="0.11.35")])'
+              GKSwstype=100 python tools/notebooks/run_notebooks.py --kernel julia-ci \
+                docs/comparisons/libKriging_vs_GaussianProcessesJL.ipynb ;;
+          esac
+
+  python-comparisons:
+    name: python-comparisons (${{ matrix.package }})
+    if: github.event_name != 'pull_request'
+    needs: python-notebooks
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: sklearn, pip: 'scikit-learn' }
+          - { package: SMT, pip: 'smt' }
+          - { package: OpenTURNS, pip: 'openturns' }
+          # GPy 1.16.1 fails in its own Cholesky ("not pd: non-finite entries in matrix")
+          - { package: GPy, pip: 'GPy==1.14.2 scikit-learn' }
+          # gpflow and tensorflow-probability still need pkg_resources and Keras 2
+          - { package: GPflow, pip: 'gpflow tensorflow-cpu<2.20 tf-keras<2.20 tensorflow-probability setuptools<81' }
+          - { package: GPyTorch, pip: 'torch gpytorch --extra-index-url https://download.pytorch.org/whl/cpu' }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: notebooks-pylibkriging
+          path: dist
+
+      - name: Install pylibkriging and the compared package
+        env:
+          PACKAGES: ${{ matrix.pip }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y liblapack3 libopenblas0
+          # word splitting wanted: one requirement per word
+          python -m pip install dist/*.whl matplotlib scipy nbclient nbformat ipykernel $PACKAGES
+
+      - name: Execute the comparison notebook
+        run: |
+          python tools/notebooks/run_notebooks.py --kernel python3 --timeout 3600 \
+            docs/comparisons/libKriging_vs_${{ matrix.package }}.ipynb

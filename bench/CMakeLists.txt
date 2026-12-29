@@ -37,14 +37,36 @@ target_link_libraries(bench-warpkriging LINK_PUBLIC Kriging)
 add_executable(bench-mlpkriging bench-mlpkriging.cpp)
 target_link_libraries(bench-mlpkriging LINK_PUBLIC Kriging)
 
+add_executable(bench-blas-threads bench-blas-threads.cpp)
+target_link_libraries(bench-blas-threads LINK_PUBLIC Kriging)
+
+add_executable(bench-threads bench-threads.cpp)
+target_link_libraries(bench-threads LINK_PUBLIC Kriging)
+add_executable(bench-threads-ops bench-threads-ops.cpp)
+target_link_libraries(bench-threads-ops LINK_PUBLIC Kriging)
+
+# Statistical benchmark base (T7): bench/fit-protocol/README.md
+add_executable(bench-fit-protocol bench-fit-protocol.cpp)
+target_link_libraries(bench-fit-protocol LINK_PUBLIC Kriging)
+
 # Optionally install benchmarks
-install(TARGETS bench-kriging bench-nuggetkriging bench-noisekriging bench-linearalgebra bench-fit-profile bench-adambfgs bench-warpkriging bench-mlpkriging bench-nestedkriging bench-vecchia bench-nystrom
-        RUNTIME DESTINATION bin/bench)
+install(TARGETS bench-kriging bench-nuggetkriging bench-noisekriging bench-linearalgebra bench-fit-profile bench-adambfgs bench-warpkriging bench-mlpkriging bench-nestedkriging bench-vecchia bench-nystrom bench-threads bench-threads-ops bench-fit-protocol bench-blas-threads
+        RUNTIME DESTINATION bin/bench
+        OPTIONAL)  # install.lib does not build them (#384)
 
 # Add custom target to build all benchmarks
 add_custom_target(all_benchmarks
-    DEPENDS bench-kriging bench-nuggetkriging bench-noisekriging bench-linearalgebra bench-fit-profile bench-adambfgs bench-warpkriging bench-mlpkriging bench-nestedkriging bench-vecchia bench-nystrom
+    DEPENDS bench-kriging bench-nuggetkriging bench-noisekriging bench-linearalgebra bench-fit-profile bench-adambfgs bench-warpkriging bench-mlpkriging bench-nestedkriging bench-vecchia bench-nystrom bench-threads bench-threads-ops bench-fit-protocol bench-blas-threads
     COMMENT "Building all benchmark executables")
+
+# Smoke run of the fit protocol (always on: a few seconds): every option path of
+# bench-fit-protocol, including the jitter-rule candidate columns (#465)
+add_test(NAME bench-fit-protocol-smoke
+        COMMAND bench-fit-protocol --optim BFGS --kernel gauss,matern5_2 --noise none,nugget
+                --objective LL,LOO,LMP --function branin4 --n 15 --sets 1 --ntest 30
+                --candidates 1 --rcond-check 0
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(bench-fit-protocol-smoke PROPERTIES FAIL_REGULAR_EXPRESSION ",error,|error:")
 
 # Add CTest entries for benchmarks (optional - can be run manually or via CI)
 if(ENABLE_BENCH_TESTS)

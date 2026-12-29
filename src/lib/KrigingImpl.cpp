@@ -16,21 +16,120 @@
 #include "libKriging/utils/jsonutils.hpp"
 #include "libKriging/utils/nlohmann/json.hpp"
 
+#include "BlasThreads.hpp"
+#include "OmpLoops.hpp"
+#include "ParallelFor.hpp"
+#include "SeparableDln.hpp"
+#include "ThreadBudget.hpp"
+
+#include <array>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>
+#endif
+
 namespace {
-inline int get_optimal_threads(int max_default = 2) {
-  int max_threads = omp_get_max_threads();
-  if (max_threads <= 0) {
-    return 1;
+// Basis change of a polynomial trend under an affine change of its input:
+// returns the p x p matrix A such that, for every x (row vector),
+//   F(a + b % x) = F(x) * A
+// where F is Trend::regressionModelMatrix(regmodel, .) (same column layout).
+// Exact (no solve): constant, linear, interactive (x_i x_j, j < i) and
+// quadratic (x_i x_j, j <= i) bases are all closed under affine maps.
+arma::mat trend_affine_map(const Trend::RegressionModel& regmodel,
+                           const arma::uword d,
+                           const arma::rowvec& a,
+                           const arma::rowvec& b) {
+  using RM = Trend::RegressionModel;
+  if (regmodel == RM::None)
+    return arma::mat(0, 0);
+  if (regmodel == RM::Constant)
+    return arma::mat(1, 1, arma::fill::ones);
+  // column index of each basis function, replicating regressionModelMatrix's layout
+  const bool interactive = (regmodel == RM::Interactive);
+  const bool quadratic = (regmodel == RM::Quadratic);
+  arma::uvec lin_idx(d);
+  arma::umat quad_idx(d, d, arma::fill::zeros);  // quad_idx(i, j), j <= i (j < i for interactive)
+  arma::uword count = 1;
+  for (arma::uword i = 0; i < d; i++) {
+    lin_idx(i) = count++;
+    if (interactive || quadratic) {
+      const arma::uword jmax = quadratic ? i + 1 : i;
+      for (arma::uword j = 0; j < jmax; j++)
+        quad_idx(i, j) = count++;
+    }
   }
-  return (max_threads > max_default) ? max_default : max_threads;
+  const arma::uword p = count;
+  arma::mat A(p, p, arma::fill::zeros);
+  A(0, 0) = 1.0;
+  for (arma::uword i = 0; i < d; i++) {
+    // z_i = a_i + b_i x_i
+    const arma::uword k = lin_idx(i);
+    A(0, k) += a(i);
+    A(lin_idx(i), k) += b(i);
+    if (interactive || quadratic) {
+      const arma::uword jmax = quadratic ? i + 1 : i;
+      for (arma::uword j = 0; j < jmax; j++) {
+        // z_i z_j = a_i a_j + a_i b_j x_j + b_i a_j x_i + b_i b_j x_i x_j
+        const arma::uword kk = quad_idx(i, j);
+        A(0, kk) += a(i) * a(j);
+        A(lin_idx(j), kk) += a(i) * b(j);
+        A(lin_idx(i), kk) += b(i) * a(j);
+        A(quad_idx(i, j), kk) += b(i) * b(j);
+      }
+    }
+  }
+  return A;
 }
 }  // namespace
-#endif
+
+arma::vec KrigingImpl::beta_to_original(const arma::vec& beta_n) const {
+  return beta_to_original(beta_n, m_centerY, m_scaleY);
+}
+
+arma::vec KrigingImpl::beta_to_original(const arma::vec& beta_n, double centerY, double scaleY) const {
+  if (!m_normalize || beta_n.is_empty())
+    return beta_n;
+  // F(x_n) = F(x) * A with x_n = (x - centerX) / scaleX, hence
+  // F(x) * beta_o = scaleY * F(x_n) * beta_n + centerY  <=>  beta_o = scaleY * A * beta_n + centerY * e_0
+  const arma::uword d = m_scaleX.n_elem;
+  const arma::mat A = trend_affine_map(m_regmodel, d, -m_centerX / m_scaleX, 1.0 / m_scaleX);
+  if (A.n_cols != beta_n.n_elem)
+    throw std::invalid_argument("beta has " + std::to_string(beta_n.n_elem) + " coefficients, the "
+                                + Trend::toString(m_regmodel) + " trend needs " + std::to_string(A.n_cols));
+  arma::vec beta_o = scaleY * (A * beta_n);
+  beta_o(0) += centerY;
+  return beta_o;
+}
+
+arma::vec KrigingImpl::beta_from_original(const arma::vec& beta_o) const {
+  if (!m_normalize || beta_o.is_empty())
+    return beta_o;
+  // F(x) = F(x_n) * B with x = centerX + scaleX % x_n, hence
+  // beta_n = (B * beta_o - centerY * e_0) / scaleY
+  const arma::uword d = m_scaleX.n_elem;
+  const arma::mat B = trend_affine_map(m_regmodel, d, m_centerX, m_scaleX);
+  if (B.n_cols != beta_o.n_elem)
+    throw std::invalid_argument("beta has " + std::to_string(beta_o.n_elem) + " coefficients, the "
+                                + Trend::toString(m_regmodel) + " trend needs " + std::to_string(B.n_cols));
+  arma::vec beta_n = B * beta_o;
+  beta_n(0) -= m_centerY;
+  return beta_n / m_scaleY;
+}
+
+double KrigingImpl::trend_log_abs_det_to_original() const {
+  if (!m_normalize || m_regmodel == Trend::RegressionModel::None)
+    return 0.0;
+  const arma::uword d = m_scaleX.n_elem;
+  const arma::mat A = trend_affine_map(m_regmodel, d, -m_centerX / m_scaleX, 1.0 / m_scaleX);
+  double val = 0.0, sign = 0.0;
+  arma::log_det(val, sign, A);
+  return val;
+}
 
 // Sentinel used with LinearAlgebra::cholCov / update_cholCov when no
 // per-point diagonal override is required (plain Kriging, or Nugget/Noise
@@ -137,6 +236,42 @@ void KrigingImpl::populate_Model(KModel& m,
   t0 = Bench::toc(bench, "z = L \\ (y - F*b), SSE = z'z", t0);
 }
 
+double KrigingImpl::interpolation_residual(const KModel& m, double nugget, const arma::mat* Y) const {
+  const arma::mat& y = (Y != nullptr) ? *Y : static_cast<const arma::mat&>(m_y);
+  const arma::mat b
+      = LinearAlgebra::solve_upper(m.Rstar, LinearAlgebra::solve_lower(m.Rstar.t(), m.Fstar.t() * m.ystar));
+  const arma::mat r = y - m_F * b;
+  const arma::mat alpha = LinearAlgebra::solve_upper(m.L.t(), m.Estar);
+  arma::rowvec sd = arma::stddev(y, 0, 0);
+  sd.transform([](double v) { return v > 0.0 ? v : 1.0; });
+  arma::mat e = arma::abs(r - m.R * alpha - nugget * alpha);
+  e.each_row() /= sd;
+  return e.max();
+}
+
+void KrigingImpl::populate_committed(KModel& m,
+                                     bool check_residual,
+                                     const std::function<void()>& populate,
+                                     const arma::mat* Y) const {
+  LinearAlgebra::reset_committed_factor();
+  {
+    LinearAlgebra::CommittedCholScope committed;
+    populate();
+  }
+  double nugget = 0.0;
+  // a block update (update(refit = false)) keeps the rcond test on its new
+  // block and is not checked
+  if (!check_residual || !LinearAlgebra::committed_factor(nugget))
+    return;
+  // against the matrix factorized, R + nugget I: the round-off of the
+  // factorization, not the deliberate effect of a retry nugget
+  const double res = interpolation_residual(m, nugget, Y);
+  const bool fallback = !(res <= LinearAlgebra::chol_residual_tol);
+  LinearAlgebra::record_committed_residual(res, fallback);
+  if (fallback)
+    populate();  // outside the scope: the rcond test of the retry applies
+}
+
 KrigingImpl::KModel KrigingImpl::allocate_KModel() const {
   const arma::uword n = m_X.n_rows;
   const arma::uword p = m_F.n_cols;
@@ -162,34 +297,22 @@ arma::mat KrigingImpl::cross_corr(const arma::mat& Xn_o,
   const arma::uword n_o = Xn_o.n_cols;
   const arma::uword n_n = Xn_n.n_cols;
   arma::mat R_on = arma::mat(n_o, n_n, arma::fill::none);
-#ifdef _OPENMP
-  arma::uword total_work = n_o * n_n;
-  if (total_work >= 40000) {
-    int optimal_threads = get_optimal_threads(2);
-#pragma omp parallel for schedule(static) collapse(2) num_threads(optimal_threads) if (total_work >= 40000)
-    for (arma::sword i = 0; i < static_cast<arma::sword>(n_o); i++) {
-      for (arma::sword j = 0; j < static_cast<arma::sword>(n_n); j++) {
-        arma::vec dij = Xn_o.col(i) - Xn_n.col(j);
-        if (coincident_to_one && dij.is_zero(arma::datum::eps))
-          R_on.at(i, j) = 1.0;
-        else
-          R_on.at(i, j) = _Cov(dij, m_theta) * factor;
-      }
-    }
-  } else {
-#endif
-    for (arma::uword i = 0; i < n_o; i++) {
-      for (arma::uword j = 0; j < n_n; j++) {
-        arma::vec dij = Xn_o.col(i) - Xn_n.col(j);
-        if (coincident_to_one && dij.is_zero(arma::datum::eps))
-          R_on.at(i, j) = 1.0;
-        else
-          R_on.at(i, j) = _Cov(dij, m_theta) * factor;
-      }
-    }
-#ifdef _OPENMP
-  }
-#endif
+  libKriging::detail::parallel_for(
+      0,
+      static_cast<long>(n_o * n_n),
+      512,
+      libKriging::detail::omp_threads(),
+      n_o * n_n >= 40000,
+      [&](long lo, long hi) {
+        for (arma::uword idx = static_cast<arma::uword>(lo); idx < static_cast<arma::uword>(hi); idx++) {
+          const arma::uword i = idx / n_n, j = idx % n_n;
+          arma::vec dij = Xn_o.col(i) - Xn_n.col(j);
+          if (coincident_to_one && dij.is_zero(arma::datum::eps))
+            R_on.at(i, j) = 1.0;
+          else
+            R_on.at(i, j) = _Cov(dij, m_theta) * factor;
+        }
+      });
   return R_on;
 }
 
@@ -217,6 +340,10 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> KrigingImpl::p
   arma::mat Sigma_n = arma::mat(n_n, n_n, arma::fill::zeros);
   arma::mat Dyhat_n = arma::mat(n_n, d_input, arma::fill::zeros);
   arma::mat Dysd2_n = arma::mat(n_n, d_input, arma::fill::zeros);
+  // Floor of the predicted variance (units of sigma2): the variance is 1 - r'R^-1 r + ..., computed from terms
+  // of order 1, so its rounding is a few eps
+  const double predict_var_floor = 4.0 * arma::datum::eps;
+  arma::uvec ysd2_at_floor(n_n, arma::fill::zeros);
 
   arma::mat Xn_o = trans(m_X);  // already in feature space (normalized)
   arma::mat Xn_n = X_n;
@@ -260,7 +387,12 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> KrigingImpl::p
 
   if (return_stdev) {
     ysd2_n = 1.0 - sum(Rstar_on % Rstar_on, 0).as_col() + sum(Ecirc_n % Ecirc_n, 1).as_col();
-    ysd2_n.transform([](double val) { return (std::isnan(val) || val < 0 ? 0.0 : val); });
+    // Floor instead of 0: at (or, for warped inputs, near) a training point the variance is a difference of
+    // nearly equal terms, i.e. rounding of order eps and often negative. A zero stdev would give NaN
+    // NLPD / stdev derivative, so it is floored at the rounding level (in units of sigma2).
+    ysd2_n.transform(
+        [&](double val) { return (std::isnan(val) || val < predict_var_floor ? predict_var_floor : val); });
+    ysd2_at_floor = ysd2_n <= predict_var_floor;
     ysd2_n *= var_scale * m_scaleY * m_scaleY;
     t0 = Bench::toc(nullptr, "ysd2_n     ", t0);
   }
@@ -303,7 +435,9 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> KrigingImpl::p
 
       if (return_stdev) {
         arma::mat DEcirc_n_i = LinearAlgebra::solve_lower(m_circ.t(), trans(DF_n_i - W_i.t() * m_M));
-        Dysd2_n.row(i) = -2 * Rstar_on.col(i).t() * W_i + 2 * Ecirc_n.row(i) * DEcirc_n_i;
+        // the floored variance is rounding: its derivative is defined as 0
+        if (!ysd2_at_floor.at(i))
+          Dysd2_n.row(i) = -2 * Rstar_on.col(i).t() * W_i + 2 * Ecirc_n.row(i) * DEcirc_n_i;
         t0 = Bench::toc(nullptr, "Dysd2_n    ", t0);
       }
     }
@@ -320,6 +454,23 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> KrigingImpl::p
                          std::move(Sigma_n),
                          std::move(Dyhat_n),
                          std::move(Dysd2_n / (2 * arma::sqrt(ysd2_n) * arma::mat(1, d_input, arma::fill::ones))));
+}
+
+void KrigingImpl::check_noise_variances(const arma::vec& noise_var, const char* what) {
+  if (noise_var.has_nan() || arma::any(noise_var < 0.0))
+    throw std::invalid_argument(std::string(what) + ": with_noise must hold non-negative noise variances");
+}
+
+void KrigingImpl::add_noise_draws(arma::mat& y_n, const arma::vec& noise_var, const char* what) {
+  if (noise_var.n_elem == 0)
+    return;
+  check_noise_variances(noise_var, what);
+  arma::mat eps = Random::randn_mat(y_n.n_rows, y_n.n_cols);
+  if (noise_var.n_elem == 1)
+    eps *= std::sqrt(noise_var.at(0));
+  else
+    eps.each_col() %= arma::sqrt(noise_var);
+  y_n += eps;
 }
 
 arma::mat KrigingImpl::simulate_impl(int nsim,
@@ -379,7 +530,7 @@ arma::mat KrigingImpl::simulate_impl(int nsim,
 
   arma::mat y_n = arma::mat(n_n, nsim, arma::fill::none);
   y_n.each_col() = yhat_n;
-  Random::reset_seed(seed);
+  Random::seed_engine(seed);
   y_n += LSigma_nKo * Random::randn_mat(n_n, nsim) * std::sqrt(m_sigma2);
 
   y_n = m_centerY + m_scaleY * y_n;
@@ -398,6 +549,22 @@ arma::mat KrigingImpl::simulate_impl(int nsim,
   }
 
   return y_n;
+}
+
+void KrigingImpl::clear_simulate_state() {
+  lastsim_Xn_n.reset();
+  lastsim_y_n.reset();
+  lastsim_nsim = 0;
+  lastsim_seed = 0;
+  lastsim_L_oCn.reset();
+  lastsim_Ecirc_nKo.reset();
+  lastsim_LSigma_nKo.reset();
+  lastsimup_Xn_u.reset();
+  lastsimup_y_u.reset();
+  lastsimup_Wtild_nKu.reset();
+  lastsimup_R_uo.reset();
+  lastsimup_R_un.reset();
+  lastsimup_R_uu.reset();
 }
 
 arma::mat KrigingImpl::update_simulate_impl(const arma::vec& y_u,
@@ -496,11 +663,11 @@ arma::mat KrigingImpl::update_simulate_impl(const arma::vec& y_u,
     const arma::mat A = LinearAlgebra::solve_lower(lastsim_LSigma_nKo, Sigma_unKo.t() / Sigma_divisor);
     arma::vec S_eigval;
     arma::mat S_eigvec;
-    arma::eig_sym(S_eigval, S_eigvec, arma::symmatu(Sigma_uKo / Sigma_divisor - A.t() * A));
+    LinearAlgebra::eig_sym(S_eigval, S_eigvec, arma::symmatu(Sigma_uKo / Sigma_divisor - A.t() * A));
     const arma::mat LS_u = S_eigvec * arma::diagmat(arma::sqrt(arma::clamp(S_eigval, 0.0, arma::datum::inf)));
 
     arma::vec yhat_u = F_u * m_beta + Rstar_ou.t() * m_z;
-    Random::reset_seed(lastsim_seed);
+    Random::seed_engine(lastsim_seed);
     const arma::mat Z_n = Random::randn_mat(n_n, lastsim_nsim);  // the normals behind lastsim_y_n
     const arma::mat Z_u = Random::randn_mat(n_u, lastsim_nsim);  // fresh ones, independent of Z_n
     lastsimup_y_u = A.t() * Z_n + LS_u * Z_u;
@@ -600,6 +767,9 @@ void KrigingImpl::dump_common_to_json(nlohmann::json& j) const {
   j["regmodel"] = Trend::toString(m_regmodel);
   j["optim"] = m_optim;
   j["objective"] = m_objective;
+  // Only emit `method` when approximate so exact save files stay byte-identical
+  if (m_method != "exact")
+    j["method"] = m_method;
   // Auxiliary data
   j["dX"] = to_json(m_dX);
   j["maxdX"] = to_json(m_maxdX);
@@ -634,6 +804,7 @@ void KrigingImpl::load_common_from_json(const nlohmann::json& j) {
   m_regmodel = Trend::fromString(j["regmodel"].template get<std::string>());
   m_optim = j["optim"].template get<decltype(m_optim)>();
   m_objective = j["objective"].template get<decltype(m_objective)>();
+  m_method = j.contains("method") ? j["method"].template get<std::string>() : std::string("exact");
   m_dX = mat_from_json(j["dX"]);
   m_maxdX = colvec_from_json(j["maxdX"]);
   m_F = mat_from_json(j["F"]);
@@ -655,7 +826,13 @@ void KrigingImpl::load_common_from_json(const nlohmann::json& j) {
   m_is_empty = false;
 }
 
-bool KrigingImpl::summary_top(std::ostringstream& oss, const arma::mat* X_display_override) const {
+bool KrigingImpl::summary_top(std::ostringstream& oss,
+                              const arma::mat* X_display_override,
+                              const SummaryValues* values) const {
+  const arma::vec& beta_disp = values ? values->beta : m_beta;
+  const double sigma2_disp = values ? values->sigma2 : m_sigma2;
+  const arma::vec& theta_disp = values ? values->theta : m_theta;
+  const arma::vec& noise_disp = values ? values->noise : m_noise;
   const arma::mat& X_disp = X_display_override ? *X_display_override : m_X;
   if (X_disp.is_empty() || X_disp.n_rows == 0) {
     oss << "* covariance:\n";
@@ -681,21 +858,21 @@ bool KrigingImpl::summary_top(std::ostringstream& oss, const arma::mat* X_displa
       oss << ",";
   }
   oss << " -> " << m_y.n_elem << "x[" << arma::min(m_y) << "," << arma::max(m_y) << "]\n";
-  if (!m_noise.is_empty())
-    oss << "  * noise: " << m_noise.n_elem << "x[" << arma::min(m_noise) << "," << arma::max(m_noise) << "]\n";
+  if (!noise_disp.is_empty())
+    oss << "  * noise: " << noise_disp.n_elem << "x[" << arma::min(noise_disp) << "," << arma::max(noise_disp) << "]\n";
   oss << "* trend " << Trend::toString(m_regmodel);
   oss << ((m_est_beta) ? " (est.): " : ": ");
-  vec_printer(m_beta);
+  vec_printer(beta_disp);
   oss << "\n";
   oss << "* variance";
   oss << ((m_est_sigma2) ? " (est.): " : ": ");
-  oss << m_sigma2;
+  oss << sigma2_disp;
   oss << "\n";
   oss << "* covariance:\n";
   oss << "  * kernel: " << m_covType << "\n";
   oss << "  * range";
   oss << ((m_est_theta) ? " (est.): " : ": ");
-  vec_printer(m_theta);
+  vec_printer(theta_disp);
   oss << "\n";
   return true;
 }
@@ -703,6 +880,8 @@ bool KrigingImpl::summary_top(std::ostringstream& oss, const arma::mat* X_displa
 void KrigingImpl::summary_bottom(std::ostringstream& oss) const {
   oss << "  * fit:\n";
   oss << "    * objective: " << m_objective << "\n";
+  if (m_method != "exact")
+    oss << "    * method: " << m_method << "\n";
   oss << "    * optim: " << m_optim << "\n";
 }
 
@@ -715,14 +894,15 @@ arma::mat KrigingImpl::fit_setup_impl(const arma::vec& y,
                                       const std::optional<arma::mat>& theta,
                                       bool build_dX) {
   // Normalization of output
-  double centerY;
-  double scaleY;
+  double centerY = 0;
+  double scaleY = 1;
   if (normalize) {
     centerY = min(y);
     scaleY = max(y) - min(y);
-  } else {
-    centerY = 0;
-    scaleY = 1;
+    // a constant output has a zero range: keep it unscaled (only centered)
+    // instead of dividing by zero
+    if (scaleY == 0.0)
+      scaleY = 1.0;
   }
   m_centerY = centerY;
   m_scaleY = scaleY;
@@ -733,9 +913,9 @@ arma::mat KrigingImpl::fit_setup_impl(const arma::vec& y,
   m_est_beta = is_beta_estim && (m_regmodel != Trend::RegressionModel::None);
   if (!m_est_beta && beta.has_value() && beta.value().n_elem > 0) {  // Force beta fixed (not estimated, no variance)
     m_est_beta = false;
-    m_beta = beta.value();
-    if (m_normalize)
-      m_beta /= scaleY;
+    // given in the original scale: exact affine transform to the normalized one
+    // (needs m_regmodel and the normalization constants, both set above)
+    m_beta = beta_from_original(beta.value());
   } else
     m_est_beta = true;
 
@@ -756,6 +936,9 @@ arma::mat KrigingImpl::fit_setup_X_impl(const arma::mat& X,
   if (m_normalize) {
     centerX = min(X, 0);
     scaleX = max(X, 0) - min(X, 0);
+    // a constant column has a zero range: keep it unscaled (only centered)
+    // instead of dividing by zero
+    scaleX.replace(0.0, 1.0);
   } else {
     centerX = arma::rowvec(d, arma::fill::zeros);
     scaleX = arma::rowvec(d, arma::fill::ones);
@@ -791,11 +974,12 @@ arma::mat KrigingImpl::fit_setup_X_impl(const arma::mat& X,
     theta0 = theta.value();
     if ((theta0.n_cols != d) && (theta0.n_rows == d))
       theta0 = theta0.t();
+    if (theta0.n_cols != d)
+      throw std::runtime_error("Dimension of theta should be kx" + std::to_string(d)
+                               + " (one starting point per row, one column per input) instead of "
+                               + std::to_string(theta0.n_rows) + "x" + std::to_string(theta0.n_cols));
     if (m_normalize)
       theta0.each_row() /= scaleX;
-    if (theta0.n_cols != d)
-      throw std::runtime_error("Dimension of theta should be nx" + std::to_string(d) + " instead of "
-                               + std::to_string(theta0.n_rows) + "x" + std::to_string(theta0.n_cols));
   }
   return theta0;
 }
@@ -811,6 +995,20 @@ void KrigingImpl::print_bench(const std::map<std::string, double>& bench) {
   for (auto& kv : bench)
     arma::cout << "| " << Bench::pad(kv.first, num, ' ') << " | " << kv.second << " |" << arma::endl;
 }
+
+namespace {
+// Threads of the gradient pair loops: the budget from n = omp_min_rows() on, 1
+// below. A performance setting only: the sums do not depend on it
+// (SeparableDln.hpp, sum_pairs_dln).
+int pair_loop_threads(arma::uword n) {
+#ifdef LK_OMP_LOOPS
+  if (n >= libKriging::detail::omp_min_rows())
+    return libKriging::detail::omp_threads();
+#endif
+  (void)n;
+  return 1;
+}
+}  // namespace
 
 void KrigingImpl::compute_ll_grad_theta_vecs(const arma::mat& R,
                                              const arma::mat& Rinv,
@@ -828,21 +1026,37 @@ void KrigingImpl::compute_ll_grad_theta_vecs(const arma::mat& R,
   // its complexity class.
   arma::mat dX_local;
   const arma::mat& dX = m_dX.is_empty() ? (dX_local = LinearAlgebra::compute_dX(m_X)) : m_dX;
-  const bool multi = x.n_cols > 1;
-  for (arma::uword i = 0; i < n; i++) {
-    for (arma::uword j = 0; j < i; j++) {
-      arma::vec dlnCov = _DlnCovDtheta(dX.col(i * n + j), theta);
-      double R_ij = R.at(i, j);
-      double x_i = multi ? 1.0 : x.at(i);
-      double x_j = multi ? arma::dot(x.row(i), x.row(j)) : x.at(j);
-      double Rinv_ij = Rinv.at(i, j);
-      for (arma::uword k = 0; k < d; k++) {
-        double gradR_k_ij = R_ij * dlnCov.at(k);
-        term1_vec.at(k) += 2.0 * x_i * gradR_k_ij * x_j;
-        term2_vec.at(k) -= 2.0 * Rinv_ij * gradR_k_ij;
-      }
-    }
-  }
+  // dR/dtheta_k = R % D_k (zero diagonal), so over the pairs j < i:
+  //   term1_k = x' dR/dtheta_k x  = sum 2 x_i x_j R_ij D_k(i, j)
+  //   term2_k = -tr(R^-1 dR/dtheta_k) = sum -2 Rinv_ij R_ij D_k(i, j)
+  // With q > 1 columns, x_i x_j is the dot product of the rows i and j of x
+  // (columns of xt, contiguous).
+  const arma::uword q = x.n_cols;
+  const arma::mat xt = (q > 1) ? arma::mat(x.t()) : arma::mat();
+  arma::vec out(2 * d);
+  libKriging::detail::with_dln(m_covType, theta, [&](const auto& dln) {
+    libKriging::detail::sum_pairs_dln<2>(
+        dX,
+        n,
+        theta,
+        dln,
+        pair_loop_threads(n),
+        [&](arma::uword i, arma::uword j) {
+          const double R_ij = R.at(j, i);  // symmetric: column i, contiguous in j
+          if (q > 1) {
+            const double* xi = xt.colptr(i);
+            const double* xj = xt.colptr(j);
+            double xx = 0.0;
+            for (arma::uword l = 0; l < q; l++)
+              xx += xi[l] * xj[l];
+            return std::array<double, 2>{2.0 * xx * R_ij, -2.0 * Rinv.at(j, i) * R_ij};
+          }
+          return std::array<double, 2>{2.0 * x.at(i) * x.at(j) * R_ij, -2.0 * Rinv.at(j, i) * R_ij};
+        },
+        out.memptr());
+  });
+  term1_vec += out.head(d);
+  term2_vec += out.tail(d);
 }
 
 arma::vec KrigingImpl::compute_lmp_theta_ans(const KModel& m,
@@ -853,30 +1067,47 @@ arma::vec KrigingImpl::compute_lmp_theta_ans(const KModel& m,
                                              std::map<std::string, double>* bench) const {
   const arma::uword n = m_X.n_rows;
   const arma::uword d = theta.n_elem;
-  arma::vec ans(d, arma::fill::none);
-  arma::mat Wb_k;
   // See compute_ll_grad_theta_vecs's comment: lazily rebuild m_dX locally if
   // it was skipped at fit time (Nystrom/light Vecchia) but this exact
   // (LMP-gradient) path is reached anyway.
   arma::mat dX_local;
   const arma::mat& dX = m_dX.is_empty() ? (dX_local = LinearAlgebra::compute_dX(m_X)) : m_dX;
-  for (arma::uword k = 0; k < d; k++) {
-    auto t0 = Bench::tic();
-    arma::mat gradR_k(n, n, arma::fill::zeros);
-    for (arma::uword i = 0; i < n; i++) {
-      for (arma::uword j = 0; j < i; j++) {
-        arma::vec dlnCov = _DlnCovDtheta(dX.col(i * n + j), theta);
-        double gradR_k_ij = m.R.at(i, j) * dlnCov.at(k);
-        gradR_k.at(i, j) = gradR_k_ij;
-        gradR_k.at(j, i) = gradR_k_ij;
-      }
-    }
-    t0 = Bench::toc(bench, "gradR_k [optimized]", t0);
-    Wb_k = LinearAlgebra::solve_upper(m.L.t(), LinearAlgebra::solve_lower(m.L, gradR_k)).t()
-           - gradR_k * Rinv_X_Xt_Rinv_X_inv_Xt_Rinv;
-    t0 = Bench::toc(bench, "Wb_k = gradR_k \\ L \\ Tt - gradR_k * RiFFtRiFiFtRi", t0);
-    ans[k] = -sum(Wb_k.diag()) / 2.0 + as_scalar(trans(m_y) * trans(Wb_k) * Q_output) / (2.0 * sigma2);
-    t0 = Bench::toc(bench, "ans[k] = Sum(diag(Wb_k)) + yt * Wb_kt * Qo / S2...", t0);
+  auto t0 = Bench::tic();
+  // With G_k = dR/dtheta_k = R % D_k (symmetric, zero diagonal), P =
+  // Rinv_X_Xt_Rinv_X_inv_Xt_Rinv and M = R^-1 - P, the former
+  // Wb_k = (L^-T L^-1 G_k)' - G_k P is G_k M, so
+  //   ans_k = -tr(G_k M) / 2 + (M y)' G_k Q / (2 sigma2)
+  //         = sum_{j < i} G_k(i, j) [-(M_ij + M_ji) / 2 + (u_i q_j + u_j q_i) / (2 sigma2)]
+  // with u = M y, q = Q: one R^-1 (O(n^3)) then O(d n^2), instead of d
+  // triangular solves with n right-hand sides (O(d n^3)).
+  const arma::mat& P = Rinv_X_Xt_Rinv_X_inv_Xt_Rinv;
+  arma::vec u;
+  arma::mat S;  // M + M' = 2 R^-1 - P - P'
+  {
+    arma::mat Rinv_local;
+    const bool has_Rinv = (m.Rinv.memptr() != nullptr) && (arma::size(m.Rinv) == arma::size(m.L));
+    const arma::mat& Rinv = has_Rinv ? m.Rinv : (Rinv_local = LinearAlgebra::inv_sympd(m.L));
+    t0 = Bench::toc(bench, "R^-1 = L^-T * L^-1", t0);
+    u = Rinv * m_y - P * m_y;
+    S = 2.0 * Rinv - P - P.t();
   }
+  const double* q = Q_output.memptr();
+  const double c = 1.0 / (2.0 * sigma2);
+  t0 = Bench::toc(bench, "u = M y, S = M + M'", t0);
+  arma::vec ans(d);
+  libKriging::detail::with_dln(m_covType, theta, [&](const auto& dln) {
+    libKriging::detail::sum_pairs_dln<1>(
+        dX,
+        n,
+        theta,
+        dln,
+        pair_loop_threads(n),
+        [&](arma::uword i, arma::uword j) {
+          // R and S symmetric: column i, contiguous in j
+          return std::array<double, 1>{m.R.at(j, i) * (-0.5 * S.at(j, i) + c * (u.at(i) * q[j] + u.at(j) * q[i]))};
+        },
+        ans.memptr());
+  });
+  t0 = Bench::toc(bench, "ans[k] = Sum(G_k % W) [vectorized]", t0);
   return ans;
 }

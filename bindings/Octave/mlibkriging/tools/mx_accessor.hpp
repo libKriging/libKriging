@@ -3,6 +3,7 @@
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
+#include <cmath>
 #include <cstring>
 
 #include "ObjectAccessor.hpp"
@@ -13,6 +14,22 @@ enum class eMxType { String, Matrix, Uint64, Int32, Logical, Scalar, Unknown };
 std::ostream& operator<<(std::ostream& o, eMxType type);
 
 eMxType get_type(mxArray*);
+
+// mxArrayToString that also accepts a MATLAB string scalar (what a double-quoted literal is in
+// MATLAB; a char array in Octave), which mxArrayToString rejects. Returns nullptr if x is neither;
+// the caller frees the result with mxFree.
+inline char* mxStringOrCharToString(const mxArray* x) {
+  if (mxIsClass(x, "string")) {
+    mxArray* in = const_cast<mxArray*>(x);
+    mxArray* out[1] = {};
+    if (mexCallMATLAB(1, out, 1, &in, "char") != 0 || out[0] == nullptr)
+      return nullptr;
+    char* str = mxArrayToString(out[0]);
+    mxDestroyArray(out[0]);
+    return str;
+  }
+  return mxArrayToString(x);
+}
 
 template <typename T>
 struct converter_trait {
@@ -98,20 +115,41 @@ inline auto converter<ObjectRef>(mxArray* x, const std::string& /*parameter*/) {
   return getObject(x);
 }
 
+// A real double scalar holding an integer in [lo, hi]: the default numeric type
+// of Octave / MATLAB, so that k.simulate(10, 123, X, false) works as well as
+// k.simulate(int32(10), int32(123), X, false).
+inline bool is_integer_valued_double(mxArray* x, double lo, double hi) {
+  if (!mxIsDouble(x) || mxIsComplex(x) || mxGetNumberOfElements(x) != 1) {
+    return false;
+  }
+  const double v = mxGetScalar(x);
+  return std::isfinite(v) && v == std::floor(v) && v >= lo && v <= hi;
+}
+
 template <>
 inline auto converter<uint64_t>(mxArray* x, const std::string& parameter) {
-  if (!mxIsUint64(x) || mxIsComplex(x) || mxGetNumberOfElements(x) != 1) {
-    throw MxException(LOCATION(), "mLibKriging:badType", parameter, " is not an unsigned 64bits int");
+  if (mxIsUint64(x) && !mxIsComplex(x) && mxGetNumberOfElements(x) == 1) {
+    return *static_cast<uint64_t*>(mxGetData(x));
   }
-  return *static_cast<uint64_t*>(mxGetData(x));
+  if (is_integer_valued_double(x, 0.0, 9007199254740992.0)) {  // 2^53, exact in a double
+    return static_cast<uint64_t>(mxGetScalar(x));
+  }
+  throw MxException(LOCATION(),
+                    "mLibKriging:badType",
+                    parameter,
+                    " is not an unsigned 64bits int (nor a non-negative integer-valued double)");
 }
 
 template <>
 inline auto converter<int32_t>(mxArray* x, const std::string& parameter) {
-  if (!mxIsInt32(x) || mxIsComplex(x) || mxGetNumberOfElements(x) != 1) {
-    throw MxException(LOCATION(), "mLibKriging:badType", parameter, " is not an unsigned 64bits int");
+  if (mxIsInt32(x) && !mxIsComplex(x) && mxGetNumberOfElements(x) == 1) {
+    return *static_cast<int32_t*>(mxGetData(x));
   }
-  return *static_cast<int32_t*>(mxGetData(x));
+  if (is_integer_valued_double(x, -2147483648.0, 2147483647.0)) {
+    return static_cast<int32_t>(mxGetScalar(x));
+  }
+  throw MxException(
+      LOCATION(), "mLibKriging:badType", parameter, " is not a 32bits int (nor an integer-valued double)");
 }
 
 template <>
@@ -186,7 +224,9 @@ inline void setter<uint64_t>(const uint64_t& v, mxArray*& x) {
 
 template <>
 inline void setter<int32_t>(const int32_t& v, mxArray*& x) {
-  x = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
+  // int32, not uint64: a uint64 array with only its low 4 bytes written turned
+  // -1 (e.g. Parallel.get_blas_threads_min_n(), automatic) into 4294967295
+  x = mxCreateNumericMatrix(1, 1, mxINT32_CLASS, mxREAL);
   *static_cast<int32_t*>(mxGetData(x)) = v;
 }
 

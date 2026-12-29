@@ -112,6 +112,13 @@ jobs:
           echo "ENABLE_PYTHON_BINDING=off" >> $GITHUB_ENV
           echo "ENABLE_OCTAVE_BINDING=off" >> $GITHUB_ENV
 
+      - name: Oldest macOS supported by the archive
+        # otherwise the compiler builds for the macOS of the runner; 11.0 is the first one on arm64
+        shell: bash
+        run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> $GITHUB_ENV
+        if: runner.os == 'macOS'
+
       - name: Define local variables Unix Like
         shell: bash
         run: |
@@ -130,7 +137,11 @@ jobs:
           if [ "${{matrix.force_update}}" == "on" ]; then
             sudo apt update
           fi
-          sudo apt install -qy liblapack-dev gfortran
+          sudo apt install -qy liblapack-dev gfortran patchelf  # patchelf: tools/release/r-release.sh
+          # Ubuntu 22.04's OpenBLAS 0.3.20 gives wrong results with its Cooperlake
+          # kernels on Xeon 6973P-C runners (docs/dev/parallel.md 4, #429; 101 R tests
+          # failed on the v2.0.0-rc2 release): use its AVX2 kernels, as main.yml.
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
         if: runner.os == 'Linux' # or use $RUNNER_OS
 
       - name: install
@@ -149,6 +160,38 @@ jobs:
       - name: script
         shell: bash
         run: tools/${BUILD_NAME}/build.sh
+
+      - name: runner diagnostics
+        # CPU model / instruction sets and the OpenBLAS kernel picked at run
+        # time: some runners give numerically wrong results (e.g. 101 R tests
+        # failing on one R Linux runner of PR #404, passing on rerun with the
+        # same image; also the v2.0.0-rc2 R release job), which these logs make
+        # it possible to attribute.
+        shell: bash
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            LC_ALL=C lscpu | grep -E "^(Model name|Vendor ID|CPU\(s\)|Thread|Core|Socket|L3)" || true
+            echo "SIMD: $(grep -o -w -E 'avx512[a-z_0-9]*|avx2|fma' /proc/cpuinfo | sort -u | tr '\n' ' ')"
+          else
+            sysctl -n machdep.cpu.brand_string hw.ncpu 2>/dev/null || true
+          fi
+          python3 - <<'PYEOF'
+          import ctypes
+          for name in ("libopenblas.so.0", "libopenblas.dylib"):
+              try:
+                  lib = ctypes.CDLL(name)
+              except OSError:
+                  continue
+              lib.openblas_get_config.restype = ctypes.c_char_p
+              lib.openblas_get_corename.restype = ctypes.c_char_p
+              print(f"{name}: {lib.openblas_get_config().decode()} | core: {lib.openblas_get_corename().decode()}"
+                    f" | threads: {lib.openblas_get_num_threads()}")
+              break
+          else:
+              print("system OpenBLAS: not found")
+          PYEOF
+        if: runner.os != 'Windows'
 
       - name: test
         shell: bash
@@ -210,7 +253,12 @@ jobs:
             if hub release show "$GIT_TAG" >/dev/null 2>&1; then
               echo "Release $GIT_TAG already exists, skipping creation"
             else
-              hub release create -F RELEASE_NOTE.md "$GIT_TAG"
+              # a release candidate is a GitHub pre-release: never shown as the latest release
+              if [[ "$GIT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]; then
+                hub release create --prerelease -F RELEASE_NOTE.md "$GIT_TAG"
+              else
+                hub release create -F RELEASE_NOTE.md "$GIT_TAG"
+              fi
             fi
           fi
 

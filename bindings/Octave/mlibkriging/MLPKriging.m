@@ -3,7 +3,12 @@ classdef MLPKriging < handle
     %
     %   mk = MLPKriging(y, X, hidden_dims, d_out, activation, kernel)
     %   mk = MLPKriging(y, X, hidden_dims, d_out, activation, kernel, ...
-    %                   regmodel, normalize, optim, objective)
+    %                   regmodel, normalize, optim, objective [, parameters, method])
+    %   method: only "exact" is implemented for MLPKriging.
+    %   parameters: struct; fields theta (kernel range vector, d_out entries)
+    %   and mlp_params (flat network weights, see mlp_params()) are taken
+    %   as explicit starting values (used as is with optim "none"); other
+    %   fields (max_iter_adam, adam_lr, ...) are tuning options.
     %
     %   hidden_dims is a numeric vector of hidden layer sizes, e.g. [16 8].
     %
@@ -36,6 +41,10 @@ classdef MLPKriging < handle
             [varargout{1:nargout}] = mLibKriging("MLPKriging::predict", obj.ref, varargin{:});
         end
 
+        % simulate(nsim, seed, X [, will_update [, with_noise]]): nsim / seed
+        % as int32 or integer-valued double; with_noise: observation-noise VARIANCES (column vector, one
+        % per row of X, or a scalar; [] / omitted: no noise), negative / NaN
+        % values raise
         function varargout = simulate(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("MLPKriging::simulate", obj.ref, varargin{:});
         end
@@ -62,6 +71,10 @@ classdef MLPKriging < handle
 
         function varargout = kernel(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("MLPKriging::kernel", obj.ref, varargin{:});
+        end
+
+        function varargout = method(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("MLPKriging::method", obj.ref, varargin{:});
         end
 
         function varargout = X(obj, varargin)
@@ -116,6 +129,10 @@ classdef MLPKriging < handle
             [varargout{1:nargout}] = mLibKriging("MLPKriging::beta", obj.ref, varargin{:});
         end
 
+        function varargout = mlp_params(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("MLPKriging::mlp_params", obj.ref, varargin{:});
+        end
+
         function varargout = theta(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("MLPKriging::theta", obj.ref, varargin{:});
         end
@@ -138,6 +155,20 @@ classdef MLPKriging < handle
 
         function varargout = activation(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("MLPKriging::activation", obj.ref, varargin{:});
+        end
+
+        function varargout = objective(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("MLPKriging::objective", obj.ref, varargin{:});
+        end
+
+        % diagonal jitter of the fit (logLikelihood) / of the committed model
+        % (predict, simulate, update), docs/dev/CholJitter.md
+        function varargout = chol_jitter(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("MLPKriging::chol_jitter", obj.ref, varargin{:});
+        end
+
+        function varargout = model_chol_jitter(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("MLPKriging::model_chol_jitter", obj.ref, varargin{:});
         end
 
         function k2 = copy(obj)

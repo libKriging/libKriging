@@ -38,8 +38,9 @@ outputs(X) = Matrix{Float64}(reduce(vcat, [code(X[i, :])' for i in 1:size(X, 1)]
 
     @testset "shared with one output is Kriging" begin
         y = Y[:, 5]
-        km = Kriging(y, X, "matern5_2")
-        k = MultiOutputKriging(y, X, "matern5_2"; output_model="shared")
+        # one start: rounding moves the stopping point of BFGS4 on a flat optimum
+        km = Kriging(y, X, "matern5_2"; optim="BFGS")
+        k = MultiOutputKriging(y, X, "matern5_2"; output_model="shared", optim="BFGS")
         @test isapprox(theta(k), theta(km); rtol=1e-6)
         @test isapprox(log_likelihood(k), log_likelihood(km); rtol=1e-8)
         pk = predict(km, Xt)
@@ -70,6 +71,7 @@ outputs(X) = Matrix{Float64}(reduce(vcat, [code(X[i, :])' for i in 1:size(X, 1)]
         @test maximum(abs.(kron(f.Sigma, f.Cx) .- p.cov)) < 1e-8 * maximum(abs.(p.cov))
         sims = simulate(k, 2000, 3, Xt)
         @test size(sims) == (10, 3, 2000)
+        @test simulate(k, Xt; nsim=4) == simulate(k, 4, 123, Xt)
         emp = dropdims(mean(sims, 3); dims=3)
         @test maximum(abs.(emp .- p.mean) ./ max.(p.stdev, 1e-12)) < 15 / sqrt(2000)
     end
@@ -98,6 +100,10 @@ outputs(X) = Matrix{Float64}(reduce(vcat, [code(X[i, :])' for i in 1:size(X, 1)]
         k2 = MultiOutputKriging("matern5_2"; output_model="shared")
         fit!(k2, Y, X; optim="none", theta=[0.3, 0.4])
         @test theta(k2) ≈ [0.3, 0.4]
+        k3 = MultiOutputKriging("matern5_2"; output_model="shared")
+        fit!(k3, Y, X; optim="none", parameters=Dict("theta" => [0.3, 0.4]))
+        @test theta(k3) == theta(k2)
+        @test_throws ArgumentError fit!(k3, Y, X; parameters=Dict("range" => [0.3, 0.4]))
         @test_throws ErrorException MultiOutputKriging(Y, X, "matern5_2"; output_model="foo")
     end
 

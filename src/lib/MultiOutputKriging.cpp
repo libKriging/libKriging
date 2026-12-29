@@ -12,6 +12,11 @@
 #include "libKriging/utils/jsonutils.hpp"
 #include "libKriging/utils/nlohmann/json.hpp"
 
+#include "FlatStart.hpp"
+#include "RestartPolicy.hpp"
+#include "TaskPool.hpp"
+#include "ThreadBudget.hpp"
+
 #include <fstream>
 #include <iomanip>
 #include <lbfgsb_cpp/lbfgsb.hpp>
@@ -124,8 +129,37 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
   arma::cube sim_Yn;
   int sim_seed = 0;
 
+  /// Fixed jitter on the diagonal of the committed model's R (0 = exact), as in
+  /// Kriging; the one of the objectives is KrigingImpl::m_chol_jitter
+  double m_model_chol_jitter = 0.0;
+
   [[nodiscard]] bool fitted() const { return !m_is_empty; }
+  /// θ on the internal (normalized X) scale
   [[nodiscard]] const arma::vec& theta_() const { return m_theta; }
+
+  // Original scale of X and Y (as the accessors of Kriging since 2.0; the
+  // scales are 1 without normalization)
+  [[nodiscard]] arma::vec theta_raw() const { return m_theta % m_scaleX.t(); }
+  /// θ part (first d values) of a parameter vector, original -> internal scale
+  [[nodiscard]] arma::vec to_internal(arma::vec par) const {
+    par.head(m_X.n_cols) /= m_scaleX.t();
+    return par;
+  }
+  /// Gradient in θ (first d values), internal -> original scale
+  void grad_to_raw(arma::vec& grad) const { grad.head(m_X.n_cols) /= m_scaleX.t(); }
+  [[nodiscard]] arma::vec sigma2_raw() const { return s2 % arma::square(scaleY.t()); }
+  [[nodiscard]] arma::mat beta_raw() const {
+    arma::mat out(arma::size(B));
+    if (!B.is_empty())
+      for (arma::uword j = 0; j < B.n_cols; ++j)
+        out.col(j) = beta_to_original(B.col(j), centerY(j), scaleY(j));
+    return out;
+  }
+  /// Y_j = centerY_j + scaleY_j Yn_j: log p(Y) = log p(Yn) - n Σ_j log(scaleY_j)
+  /// (outputs entering the likelihood)
+  [[nodiscard]] double ll_offset() const {
+    return -static_cast<double>(m_X.n_rows) * arma::accu(arma::log(scaleY.elem(active)));
+  }
   [[nodiscard]] bool kernel_form() const { return sigma_form == SigmaForm::Kernel; }
 
   void normalize_outputs(const arma::mat& Yraw, bool normalize) {
@@ -155,9 +189,23 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
       active = arma::regspace<arma::uvec>(0, Yraw.n_cols - 1);
   }
 
+  // Factorization at θ with a fixed jitter on the diagonal, as Kriging:
+  // m_chol_jitter in the objectives, m_model_chol_jitter in the committed model
+  void populate(KModel& m, const arma::vec& theta, double jitter) const {
+    const arma::vec diag
+        = jitter > 0.0 ? arma::vec(m_X.n_rows, arma::fill::value(1.0 + jitter)) : arma::vec(KrigingImpl::ones);
+    populate_Model(m, theta, 1.0, diag, false, nullptr, &Y);
+  }
+
   KModel make_model(const arma::vec& theta) const {
     KModel m = allocate_KModel();
-    populate_Model(m, theta, 1.0, KrigingImpl::ones, false, nullptr, &Y);
+    populate(m, theta, m_chol_jitter);
+    return m;
+  }
+
+  KModel make_committed_model(const arma::vec& theta) const {
+    KModel m = allocate_KModel();
+    populate_committed(m, /*check_residual=*/true, [&]() { populate(m, theta, m_model_chol_jitter); }, &Y);
     return m;
   }
 
@@ -170,7 +218,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
 
     KModel m_local;
     if (model != nullptr)
-      populate_Model(*model, theta, 1.0, KrigingImpl::ones, false, nullptr, &Y);
+      populate(*model, theta, m_chol_jitter);
     else
       m_local = make_model(theta);
     KModel& m = (model != nullptr) ? *model : m_local;
@@ -227,7 +275,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
 
     KModel m_local;
     if (model != nullptr)
-      populate_Model(*model, theta, 1.0, KrigingImpl::ones, false, nullptr, &Y);
+      populate(*model, theta, m_chol_jitter);
     else
       m_local = make_model(theta);
     KModel& m = (model != nullptr) ? *model : m_local;
@@ -268,7 +316,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     const arma::uword d = m_X.n_cols;
     KModel m_local;
     if (model != nullptr)
-      populate_Model(*model, theta, 1.0, KrigingImpl::ones, false, nullptr, &Y);
+      populate(*model, theta, m_chol_jitter);
     else
       m_local = make_model(theta);
     KModel& m = (model != nullptr) ? *model : m_local;
@@ -374,6 +422,8 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     m_objective = objective;
     m_is_empty = true;
     clear_sim();
+    m_chol_jitter = LinearAlgebra::kernel_chol_jitter(m_covType);
+    m_model_chol_jitter = LinearAlgebra::model_chol_jitter(m_chol_jitter);
 
     normalize_outputs(Yraw, normalize);
     arma::mat theta0 = fit_setup_X_impl(X, regmodel, normalize, parameters.theta);
@@ -400,11 +450,14 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
         throw std::invalid_argument("MultiOutputKriging: theta (1 x " + std::to_string(d) + ")"
                                     + (kernel_form() ? " and output_theta (1 x " + std::to_string(dt) + ")" : "")
                                     + " must be given when optim = \"none\" or is_theta_estim = false");
+      if (optim != "none" && theta0.n_rows != 1)
+        throw std::invalid_argument("MultiOutputKriging: is_theta_estim = false needs a single theta (1 x "
+                                    + std::to_string(d) + "), got " + std::to_string(theta0.n_rows) + " rows");
       m_theta = trans(theta0.row(0));
       if (kernel_form())
         phi = trans(parameters.output_theta->row(0));
       m_est_theta = false;
-      KModel m = make_model(m_theta);
+      KModel m = make_committed_model(m_theta);
       commit(m);
       return;
     }
@@ -432,18 +485,33 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
       multistart = std::max(multistart, static_cast<int>(theta0.n_rows));
     if (parameters.output_theta.has_value())
       multistart = std::max(multistart, static_cast<int>(parameters.output_theta->n_rows));
-    const arma::mat theta0_rand = arma::repmat(trans(theta_lower), multistart_parsed, 1)
-                                  + Random::randu_mat(multistart_parsed, d)
-                                        % arma::repmat(trans(theta_upper - theta_lower), multistart_parsed, 1);
+    // log-uniform between the bounds (uniform if the lower one is not positive)
+    auto draw = [multistart_parsed](const arma::vec& lower, const arma::vec& upper) {
+      arma::mat out = Random::randu_mat(multistart_parsed, lower.n_elem);
+      for (arma::uword j = 0; j < lower.n_elem; ++j) {
+        const double lo = lower(j), up = upper(j);
+        if (lo > 0.0)
+          out.col(j) = arma::exp(std::log(lo) + out.col(j) * (std::log(up) - std::log(lo)));
+        else
+          out.col(j) = lo + out.col(j) * (up - lo);
+      }
+      return out;
+    };
+    arma::mat theta0_rand = draw(theta_lower, theta_upper);
+    // starts on the R ~ I plateau moved towards the upper bound (#517)
+    if (Optim::flat_start_correlation > 0.0 && arma::all(theta_lower > 0.0))
+      for (arma::uword r = 0; r < theta0_rand.n_rows; ++r) {
+        arma::vec th = theta0_rand.row(r).t();
+        if (libKriging::detail::lift_flat_start(th, theta_upper, m_X, _Cov, Optim::flat_start_correlation))
+          theta0_rand.row(r) = th.t();
+      }
     theta0 = starts(parameters.theta.has_value() ? std::optional<arma::mat>(theta0) : std::nullopt,
                     arma::join_cols(theta0_rand, arma::repmat(theta0_rand.row(0), multistart, 1)),
                     multistart);
     if (kernel_form()) {
       // φ: bounds from the ranges of t, starts drawn after those of θ
       auto [phi_lower, phi_upper] = tker->bounds();
-      const arma::mat phi0_rand = arma::repmat(trans(phi_lower), multistart_parsed, 1)
-                                  + Random::randu_mat(multistart_parsed, dt)
-                                        % arma::repmat(trans(phi_upper - phi_lower), multistart_parsed, 1);
+      const arma::mat phi0_rand = draw(phi_lower, phi_upper);
       theta0 = arma::join_rows(theta0,
                                starts(parameters.output_theta,
                                       arma::join_cols(phi0_rand, arma::repmat(phi0_rand.row(0), multistart, 1)),
@@ -469,10 +537,16 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     const arma::vec gamma_lower = to_gamma(theta_lower);
     const arma::vec gamma_upper = to_gamma(theta_upper);
 
-    double best_ofn = std::numeric_limits<double>::infinity();
-    arma::vec best_theta;
-    std::string last_error;
-    for (int s = 0; s < multistart; ++s) {
+    // One start: same sequence as Kriging::fit (noise-free), so that q = 1
+    // gives the same model: BFGS with its restarts, resume after a premature
+    // stop (#534), extension of the upper bound of θ (#519).
+    struct StartResult {
+      double f = std::numeric_limits<double>::infinity();
+      arma::vec theta;
+      std::string error;
+    };
+    auto run_start = [&](int s) -> StartResult {
+      StartResult result;
       try {
         const arma::vec theta_start = theta0.row(s).t();
         arma::vec gamma = to_gamma(theta_start);
@@ -489,39 +563,119 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
         optimizer.factr = Optim::objective_rel_tolerance / 1E-13 / tol_scale;
         arma::ivec bounds_type{D, arma::fill::value(2)};
 
-        // same restart policy as Kriging
-        double start_best = std::numeric_limits<double>::infinity();
-        arma::vec start_best_gamma = gamma;
-        for (int retry = 0; retry <= Optim::max_restart; ++retry) {
-          auto res
-              = optimizer.minimize([&](const arma::vec& g, arma::vec& grad) -> double { return ofn(g, &grad, &m); },
-                                   gamma,
-                                   lower.memptr(),
-                                   upper.memptr(),
-                                   bounds_type.memptr());
-          if (res.f_opt < start_best) {
-            start_best = res.f_opt;
-            start_best_gamma = gamma;
+        // last evaluated point, with its value and gradient
+        arma::vec last_x, last_grad;
+        double last_f = arma::datum::inf;
+        auto minimize = [&](arma::vec& g0) {
+          return optimizer.minimize(
+              [&](const arma::vec& g, arma::vec& grad) -> double {
+                const double f = ofn(g, &grad, &m);
+                last_x = g;
+                last_grad = grad;
+                last_f = f;
+                return f;
+              },
+              g0,
+              lower.memptr(),
+              upper.memptr(),
+              bounds_type.memptr());
+        };
+
+        using libKriging::detail::RestartPolicy;
+        RestartPolicy restarts({Optim::max_restart, optimizer.factr, /*worse_criterion=*/true});
+        arma::vec best_gamma = gamma;
+        std::string best_task;
+        while (true) {
+          const auto res = minimize(gamma);
+          if (restarts.record(res.f_opt)) {
+            best_gamma = gamma;
+            best_task = res.task;
           }
-          const double sol_to_lb = arma::min(arma::abs(from_gamma(gamma) - theta_lower));
-          if ((retry < Optim::max_restart)
-              && ((res.task.rfind("ABNORMAL_TERMINATION_IN_LNSRCH", 0) == 0) || (res.num_iters <= 2)
-                  || (sol_to_lb < arma::datum::eps) || (res.f_opt > start_best))) {
-            const arma::vec restart_theta = (theta_start + theta_lower) / std::pow(2.0, retry + 1);
-            gamma = to_gamma(restart_theta);
-            lower = arma::min(gamma, lower);
-            upper = arma::max(gamma, upper);
-          } else {
+          const double sol_to_lb = RestartPolicy::distance_to_lower(from_gamma(gamma), theta_lower, theta_upper);
+          if (!restarts.restart(res.task, res.num_iters, sol_to_lb < arma::datum::eps))
             break;
+          gamma = to_gamma(restarts.restart_theta(theta_start, theta_lower, theta_upper));
+          lower = arma::min(gamma, lower);
+          upper = arma::max(gamma, upper);
+        }
+        double f_best = restarts.best();
+
+        // Premature stop on the relative reduction of the objective (#534)
+        auto resumable = [](const std::string& task) { return task.rfind("CONVERGENCE: REL_REDUCTION_OF_F", 0) == 0; };
+        if (resumable(best_task) && Optim::max_restart > 0) {
+          arma::vec grad(D);
+          auto value_grad_at_best = [&]() -> double {
+            if (last_x.n_elem == best_gamma.n_elem && arma::approx_equal(last_x, best_gamma, "absdiff", 0.0)) {
+              grad = last_grad;
+              return last_f;
+            }
+            return ofn(best_gamma, &grad, &m);
+          };
+          f_best = value_grad_at_best();
+          for (int resumes = 0; resumes < Optim::max_restart; ++resumes) {
+            arma::vec pg = grad;  // projected gradient
+            for (arma::uword i = 0; i < D; ++i)
+              if ((best_gamma(i) <= lower(i) && pg(i) > 0.0) || (best_gamma(i) >= upper(i) && pg(i) < 0.0))
+                pg(i) = 0.0;
+            const double f_tol = optimizer.factr * arma::datum::eps * std::max(1.0, std::abs(f_best));
+            if (!(0.5 * arma::dot(pg, pg) > f_tol))
+              break;
+            gamma = best_gamma;
+            const auto res = minimize(gamma);
+            if (!(res.f_opt < f_best))
+              break;
+            const bool improved = res.f_opt < f_best - f_tol;
+            best_gamma = gamma;
+            f_best = res.f_opt;
+            if (!improved || !resumable(res.task))
+              break;
+            f_best = value_grad_at_best();
           }
         }
-        const double f = ofn(start_best_gamma, nullptr, &m);
-        if (f < best_ofn) {
-          best_ofn = f;
-          best_theta = from_gamma(start_best_gamma);
+
+        // Ranges θ at their upper bound (#519); the bounds of φ are kept
+        if (Optim::theta_upper_limit_factor > Optim::theta_upper_factor && Optim::theta_upper_factor > 0.0) {
+          const arma::vec up0 = theta_upper.head(d);
+          const arma::vec limit = up0 * (Optim::theta_upper_limit_factor / Optim::theta_upper_factor);
+          arma::vec up = up0;
+          while (true) {
+            const arma::vec th = arma::vec(from_gamma(best_gamma)).head(d);
+            const arma::uvec at_upper
+                = arma::find((th >= up * (1.0 - 1e-6)) % (up0 > theta_lower.head(d)) % (up < limit));
+            if (at_upper.is_empty())
+              break;
+            up(at_upper) = arma::min(10.0 * up(at_upper), limit(at_upper));
+            upper.head(d) = arma::max(upper.head(d), to_gamma(up));
+            gamma = best_gamma;
+            const auto res = minimize(gamma);
+            if (!(res.f_opt < f_best))
+              break;
+            f_best = res.f_opt;
+            best_gamma = gamma;
+          }
         }
+
+        result.f = ofn(best_gamma, nullptr, &m);
+        result.theta = from_gamma(best_gamma);
       } catch (const std::exception& e) {
-        last_error = e.what();
+        result.error = e.what();
+      }
+      return result;
+    };
+
+    std::vector<StartResult> results(multistart);
+    libKriging::detail::run_task_pool(
+        multistart, [&](int s) { results[s] = run_start(s); }, "multistart", /*stagger=*/false);
+
+    double best_ofn = std::numeric_limits<double>::infinity();
+    arma::vec best_theta;
+    std::string last_error;
+    for (const auto& r : results) {
+      if (!r.error.empty())
+        last_error = r.error;
+      else if (r.f < best_ofn) {
+        best_ofn = r.f;
+        best_theta = r.theta;
       }
     }
     if (best_theta.is_empty())
@@ -532,7 +686,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     if (kernel_form())
       phi = best_theta.tail(dt);
     m_est_theta = true;
-    KModel m = make_model(m_theta);
+    KModel m = make_committed_model(m_theta);
     commit(m);
   }
 
@@ -590,7 +744,9 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     arma::mat stdev;
     if (return_stdev) {
       arma::vec base = 1.0 - arma::sum(Rstar_on % Rstar_on, 0).as_col() + arma::sum(Ecirc_n % Ecirc_n, 1);
-      base.transform([](double v) { return (std::isnan(v) || v < 0) ? 0.0 : v; });
+      // floored at the rounding level, as Kriging (KrigingImpl::predict_impl)
+      const double floor = 4.0 * arma::datum::eps;
+      base.transform([floor](double v) { return (std::isnan(v) || v < floor) ? floor : v; });
       stdev = arma::sqrt(base * vscale);
     }
 
@@ -648,7 +804,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
 
     // outputs drawn in turn from one seeded stream (q = 1 matches Kriging)
     arma::cube yn(m, q, nsim);
-    Random::reset_seed(seed);
+    Random::seed_engine(seed);
     std::vector<arma::mat> E(q);
     for (arma::uword j = 0; j < q; ++j)
       E[j] = L * Random::randn_mat(m, nsim);
@@ -708,7 +864,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     Yn_u.each_row() /= scaleY;
 
     arma::cube out(m, q, nsim);
-    Random::reset_seed(sim_seed + 1);
+    Random::seed_engine(sim_seed + 1);
     std::vector<arma::mat> Eu(q);
     for (arma::uword j = 0; j < q; ++j)
       Eu[j] = L_u * Random::randn_mat(u, nsim);
@@ -740,7 +896,7 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     m_dX = LinearAlgebra::compute_dX(m_X);
     m_maxdX = arma::max(arma::abs(m_dX), 1);
     m_F = Trend::regressionModelMatrix(m_regmodel, m_X);
-    KModel m = make_model(m_theta);
+    KModel m = make_committed_model(m_theta);
     commit(m);
     clear_sim();
   }
@@ -748,13 +904,14 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
   // Closed-form LOO (Dubrule 1983), shared R: (mean, stdev) n × q
   std::tuple<arma::mat, arma::mat> leaveOneOut() const {
     const arma::uword n = m_X.n_rows;
-    const arma::mat Linv = LinearAlgebra::solve_lower(m_T, arma::mat(n, n, arma::fill::eye));
+    const KModel m = make_model(m_theta);  // factorization of the objectives, as Kriging::leaveOneOutVec
+    const arma::mat Linv = LinearAlgebra::solve_lower(m.L, arma::mat(n, n, arma::fill::eye));
     arma::mat Q, Rq;
-    LinearAlgebra::qr_econ(Q, Rq, m_M);
+    LinearAlgebra::qr_econ(Q, Rq, m.Fstar);
     const arma::mat A = Q.t() * Linv;
     const arma::mat H = LinearAlgebra::crossprod(Linv) - LinearAlgebra::crossprod(A);
     const arma::vec s2loo = 1.0 / H.diag();
-    arma::mat err = Linv.t() * Z;
+    arma::mat err = Linv.t() * m.Estar;
     err.each_col() %= s2loo;
     arma::mat mean = Y - err;
     mean.each_row() %= scaleY;
@@ -780,6 +937,8 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     j["objective"] = m_objective;
     j["theta"] = to_json(m_theta);
     j["est_theta"] = m_est_theta;
+    j["chol_jitter"] = m_chol_jitter;
+    j["model_chol_jitter"] = m_model_chol_jitter;
     if (kernel_form())
       j["output_theta"] = to_json(phi);
   }
@@ -798,6 +957,8 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     m_objective = j["objective"].template get<std::string>();
     m_theta = colvec_from_json(j["theta"]);
     m_est_theta = j["est_theta"].template get<bool>();
+    m_chol_jitter = j["chol_jitter"].template get<double>();
+    m_model_chol_jitter = j["model_chol_jitter"].template get<double>();
     if (kernel_form())
       phi = colvec_from_json(j["output_theta"]);
     m_dX = LinearAlgebra::compute_dX(m_X);
@@ -805,17 +966,18 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
     m_F = Trend::regressionModelMatrix(m_regmodel, m_X);
     m_est_beta = true;
     m_est_sigma2 = true;
-    KModel m = make_model(m_theta);
+    KModel m = make_committed_model(m_theta);
     commit(m);
   }
 
   std::string summary() const {
     std::ostringstream os;
-    os << "  * theta: " << arma::trans(m_theta);
-    if (kernel_form())
+    // original scale, like the accessors
+    os << "  * theta: " << arma::trans(theta_raw());
+    if (kernel_form() && !m_normalize)
       os << "  * sigma2: " << s2(0) << "\n";
     else
-      os << "  * sigma2: " << arma::trans(s2);
+      os << "  * sigma2: " << arma::trans(sigma2_raw());
     if (kernel_form()) {
       os << "  * output kernel: " << tker->kernel() << ", theta: " << arma::trans(phi);
     } else if (full) {
@@ -941,20 +1103,20 @@ MultiOutputKriging::SharedModel& MultiOutputKriging::shared(const std::string& w
   return const_cast<SharedModel&>(static_cast<const MultiOutputKriging*>(this)->shared(where));
 }
 
-const arma::vec& MultiOutputKriging::theta() const {
-  return shared("theta").theta_();
+arma::vec MultiOutputKriging::theta() const {
+  return shared("theta").theta_raw();
 }
 
-const arma::vec& MultiOutputKriging::sigma2() const {
-  return shared("sigma2").s2;
+arma::vec MultiOutputKriging::sigma2() const {
+  return shared("sigma2").sigma2_raw();
 }
 
-const arma::mat& MultiOutputKriging::beta() const {
-  return shared("beta").B;
+arma::mat MultiOutputKriging::beta() const {
+  return shared("beta").beta_raw();
 }
 
-const arma::mat& MultiOutputKriging::output_cov() const {
-  return shared("output_cov").Sig;
+arma::mat MultiOutputKriging::output_cov() const {
+  return shared("output_cov").output_cov_raw();
 }
 
 std::tuple<arma::mat, arma::mat> MultiOutputKriging::predictCovFactors(const arma::mat& X_n) {
@@ -962,15 +1124,17 @@ std::tuple<arma::mat, arma::mat> MultiOutputKriging::predictCovFactors(const arm
   if (X_n.n_cols != m_X.n_cols)
     throw std::invalid_argument("MultiOutputKriging::predictCovFactors: X_n has " + std::to_string(X_n.n_cols)
                                 + " columns, expected " + std::to_string(m_X.n_cols));
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   arma::mat C = sm.conditional(X_n).second;
   return std::make_tuple(std::move(C), sm.output_cov_raw());
 }
 
 double MultiOutputKriging::logLikelihood() {
   const SharedModel& sm = shared("logLikelihood");
-  if (sm.kernel_form())
-    return sm.logLikelihoodKernel(sm.theta_(), sm.phi, nullptr, nullptr);
-  return sm.logLikelihood(sm.theta_(), nullptr, nullptr);
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
+  const double ll = sm.kernel_form() ? sm.logLikelihoodKernel(sm.theta_(), sm.phi, nullptr, nullptr)
+                                     : sm.logLikelihood(sm.theta_(), nullptr, nullptr);
+  return ll + sm.ll_offset();
 }
 
 const arma::vec& MultiOutputKriging::output_theta() const {
@@ -985,8 +1149,11 @@ std::tuple<double, arma::vec> MultiOutputKriging::leaveOneOutFun(const arma::vec
   if (theta.n_elem != m_X.n_cols)
     throw std::invalid_argument("MultiOutputKriging::leaveOneOutFun: theta must have " + std::to_string(m_X.n_cols)
                                 + " elements");
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   arma::vec g;
-  const double loo = sm.leaveOneOutObj(theta, grad ? &g : nullptr, nullptr);
+  const double loo = sm.leaveOneOutObj(sm.to_internal(theta), grad ? &g : nullptr, nullptr);
+  if (grad)
+    sm.grad_to_raw(g);
   return std::make_tuple(loo, std::move(g));
 }
 
@@ -997,13 +1164,15 @@ std::tuple<double, arma::vec> MultiOutputKriging::logLikelihoodFun(const arma::v
   if (theta.n_elem != np)
     throw std::invalid_argument("MultiOutputKriging::logLikelihoodFun: theta must have " + std::to_string(np)
                                 + " elements" + (sm.kernel_form() ? " (theta, then output_theta)" : ""));
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
+  const arma::vec par = sm.to_internal(theta);
   arma::vec g;
-  if (sm.kernel_form()) {
-    const double ll = sm.logLikelihoodKernel(theta.head(d), theta.tail(np - d), grad ? &g : nullptr, nullptr);
-    return std::make_tuple(ll, std::move(g));
-  }
-  const double ll = sm.logLikelihood(theta, grad ? &g : nullptr, nullptr);
-  return std::make_tuple(ll, std::move(g));
+  arma::vec* gp = grad ? &g : nullptr;
+  const double ll = sm.kernel_form() ? sm.logLikelihoodKernel(par.head(d), par.tail(np - d), gp, nullptr)
+                                     : sm.logLikelihood(par, gp, nullptr);
+  if (grad)
+    sm.grad_to_raw(g);
+  return std::make_tuple(ll + sm.ll_offset(), std::move(g));
 }
 
 const Kriging& MultiOutputKriging::component(arma::uword k) const {
@@ -1073,6 +1242,7 @@ void MultiOutputKriging::fit(const arma::mat& Y,
           "MultiOutputKriging::fit: output coordinates must vary along each of their columns (q >= 2)");
   }
 
+  libKriging::detail::BudgetScope budget_scope(n);  // BLAS at the thread budget for the call
   m_X = X;
   m_Y = Y;
   m_regmodel = regmodel;
@@ -1172,6 +1342,7 @@ std::tuple<arma::mat, arma::mat, arma::mat, arma::cube> MultiOutputKriging::pred
                                                                                     bool return_cov,
                                                                                     bool return_deriv) {
   check_fitted("predict");
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   if (X_n.n_cols != m_X.n_cols)
     throw std::invalid_argument("MultiOutputKriging::predict: X_n has " + std::to_string(X_n.n_cols)
                                 + " columns, expected " + std::to_string(m_X.n_cols));
@@ -1257,6 +1428,7 @@ static arma::cube draw_residual(const arma::mat& residual, arma::uword m, int ns
 
 arma::cube MultiOutputKriging::simulate(int nsim, int seed, const arma::mat& X_n, bool will_update) {
   check_fitted("simulate");
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   if (X_n.n_cols != m_X.n_cols)
     throw std::invalid_argument("MultiOutputKriging::simulate: X_n has " + std::to_string(X_n.n_cols)
                                 + " columns, expected " + std::to_string(m_X.n_cols));
@@ -1292,6 +1464,7 @@ arma::cube MultiOutputKriging::simulate(int nsim, int seed, const arma::mat& X_n
 
 arma::cube MultiOutputKriging::update_simulate(const arma::mat& Y_u, const arma::mat& X_u) {
   check_fitted("update_simulate");
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   if (Y_u.n_cols != m_Y.n_cols || Y_u.n_rows != X_u.n_rows || X_u.n_cols != m_X.n_cols)
     throw std::invalid_argument("MultiOutputKriging::update_simulate: Y_u must be n_u × q and X_u n_u × d");
   if (m_shared)
@@ -1324,6 +1497,7 @@ arma::cube MultiOutputKriging::update_simulate(const arma::mat& Y_u, const arma:
 
 void MultiOutputKriging::update(const arma::mat& Y_u, const arma::mat& X_u, bool refit) {
   check_fitted("update");
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows + X_u.n_rows);  // BLAS at the thread budget for the call
   if (Y_u.n_cols != m_Y.n_cols || Y_u.n_rows != X_u.n_rows || X_u.n_cols != m_X.n_cols)
     throw std::invalid_argument("MultiOutputKriging::update: Y_u must be n_u × q and X_u n_u × d");
 
@@ -1356,6 +1530,7 @@ void MultiOutputKriging::update(const arma::mat& Y_u, const arma::mat& X_u, bool
 
 std::tuple<arma::mat, arma::mat> MultiOutputKriging::leaveOneOutMat() {
   check_fitted("leaveOneOutMat");
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   if (m_shared)
     return m_shared->leaveOneOut();
   const arma::uword n = m_Y.n_rows;
@@ -1365,9 +1540,8 @@ std::tuple<arma::mat, arma::mat> MultiOutputKriging::leaveOneOutMat() {
   for (arma::uword k = 0; k < K; ++k) {
     Kriging& km = *m_components[k];
     auto [yhat, sd] = km.leaveOneOutVec(km.theta());
-    // leaveOneOutVec works on the (possibly normalized) internal scale
-    A.col(k) = yhat * km.scaleY() + km.centerY();
-    S2.col(k) = arma::square(sd * km.scaleY());
+    A.col(k) = yhat;
+    S2.col(k) = arma::square(sd);
   }
 
   arma::mat mean = reconstruct(A);
@@ -1492,6 +1666,7 @@ MultiOutputKriging MultiOutputKriging::load(const std::string& filename) {
   mo.m_t = mat_from_json(j["output_coordinates"]);
   mo.m_centerY = rowvec_from_json(j["centerY"]);
   mo.m_scaleY = rowvec_from_json(j["scaleY"]);
+  libKriging::detail::BudgetScope budget_scope(mo.m_X.n_rows);  // the "shared" factorization is rebuilt
 
   if (j.contains("shared")) {
     using Form = SharedModel::SigmaForm;
@@ -1505,12 +1680,8 @@ MultiOutputKriging MultiOutputKriging::load(const std::string& filename) {
     mo.m_pca_basis = mat_from_json(j["pca_basis"]);
     mo.m_pca_explained = colvec_from_json(j["pca_explained"]);
     mo.m_pca_residual = mat_from_json(j["pca_residual"]);
-    for (const auto& jk : j["pca_components"]) {
-      const Kriging::NoiseModel nm = Kriging::noise_model_from_json(jk, filename);
-      auto km = std::make_unique<Kriging>(jk["covType"].template get<std::string>(), nm);
-      km->load_from_json(jk);
-      mo.m_components.push_back(std::move(km));
-    }
+    for (const auto& jk : j["pca_components"])
+      mo.m_components.push_back(std::make_unique<Kriging>(Kriging::load_from_json(jk, filename)));
   }
   return mo;
 }

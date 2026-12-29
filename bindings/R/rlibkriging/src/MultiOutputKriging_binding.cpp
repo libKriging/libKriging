@@ -7,6 +7,7 @@
 #include "libKriging/Trend.hpp"
 #include "libKriging/utils/ExplicitCopySpecifier.hpp"
 
+#include "handle.hpp"
 #include "retrofit_utils.hpp"
 
 // MultiOutputKriging::Parameters from an R named list: theta (one row per
@@ -38,14 +39,14 @@ static MultiOutputKriging::Parameters mo_parameters_from_list(Rcpp::Nullable<Rcp
 static Rcpp::XPtr<MultiOutputKriging> mo_ptr(Rcpp::List k) {
   if (!k.inherits("MultiOutputKriging"))
     Rcpp::stop("Input must be a MultiOutputKriging object");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   return Rcpp::XPtr<MultiOutputKriging>(impl);
 }
 
 static Rcpp::List mo_wrap(MultiOutputKriging* mo) {
   Rcpp::XPtr<MultiOutputKriging> impl_ptr(mo);
   Rcpp::List obj;
-  obj.attr("object") = impl_ptr;
+  obj.attr("object") = lk_wrap(impl_ptr, "MultiOutputKriging");
   obj.attr("class") = "MultiOutputKriging";
   return obj;
 }
@@ -69,7 +70,7 @@ Rcpp::List new_MultiOutputKrigingFit(arma::mat Y,
                                      std::string output_model = "pca",
                                      std::string regmodel = "constant",
                                      bool normalize = false,
-                                     std::string optim = "BFGS",
+                                     std::string optim = "BFGS4",
                                      std::string objective = "LL",
                                      Rcpp::Nullable<Rcpp::List> parameters = R_NilValue,
                                      Rcpp::Nullable<Rcpp::NumericMatrix> output_coordinates = R_NilValue) {
@@ -91,7 +92,7 @@ void multioutputkriging_fit(Rcpp::List k,
                             arma::mat X,
                             std::string regmodel = "constant",
                             bool normalize = false,
-                            std::string optim = "BFGS",
+                            std::string optim = "BFGS4",
                             std::string objective = "LL",
                             Rcpp::Nullable<Rcpp::List> parameters = R_NilValue) {
   mo_ptr(k)->fit(Y, X, Trend::fromString(regmodel), normalize, optim, objective, mo_parameters_from_list(parameters));
@@ -306,7 +307,7 @@ Rcpp::List multioutputkriging_component(Rcpp::List k, unsigned long index) {
     Rcpp::stop("MultiOutputKriging: component index is 1-based");
   Rcpp::XPtr<Kriging> impl_copy(new Kriging(mo->component(index - 1), ExplicitCopySpecifier{}));
   Rcpp::List obj;
-  obj.attr("object") = impl_copy;
+  obj.attr("object") = lk_wrap(impl_copy, "Kriging");
   obj.attr("class") = "Kriging";
   return obj;
 }

@@ -15,8 +15,9 @@ using libKriging::WarpKriging;
 
 // Split a MATLAB `parameters` struct into WarpKriging's typed seeds
 // (numeric `theta` / `warp_params` / `noise` fields) and the string optimiser
-// knobs (`adam_lr`, `max_iter_adam`, `max_iter_bfgs`). Numeric knob values
-// are stringified so both struct('max_iter_adam', 300) and '...', "300" work.
+// knobs (`adam_lr`, `max_iter_adam`, `max_iter_bfgs`, `calibration_folds`).
+// Numeric knob values are stringified so both struct('max_iter_adam', 300) and
+// '...', "300" work.
 static std::pair<WarpKriging::Parameters, std::map<std::string, std::string>> structToWarpParameters(const mxArray* s) {
   WarpKriging::Parameters wp;
   std::map<std::string, std::string> tuning;
@@ -37,8 +38,9 @@ static std::pair<WarpKriging::Parameters, std::map<std::string, std::string>> st
       wp.warp_params = converter<arma::vec>(val, "warp_params");
     } else if (fname == "noise") {
       wp.noise = converter<arma::vec>(val, "noise");
-    } else if (fname == "adam_lr" || fname == "max_iter_adam" || fname == "max_iter_bfgs") {
-      char* str = mxArrayToString(val);
+    } else if (fname == "adam_lr" || fname == "max_iter_adam" || fname == "max_iter_bfgs"
+               || fname == "calibration_folds") {
+      char* str = mxStringOrCharToString(val);
       if (str != nullptr) {
         tuning[fname] = std::string(str);
         mxFree(str);
@@ -67,17 +69,7 @@ static std::vector<std::string> cellToStringVec(const mxArray* cell, const char*
     if (elem == nullptr) {
       throw MxException(LOCATION(), "mLibKriging:badType", param_name, " contains an empty cell element");
     }
-    char* str = nullptr;
-    if (mxIsClass(elem, "string")) {
-      // In Matlab R2016b+, double-quoted literals create string objects, not char arrays.
-      // Convert to char array first so mxArrayToString can handle it.
-      mxArray* char_array[1] = {};
-      mexCallMATLAB(1, char_array, 1, &elem, "char");
-      str = mxArrayToString(char_array[0]);
-      mxDestroyArray(char_array[0]);
-    } else {
-      str = mxArrayToString(elem);
-    }
+    char* str = mxStringOrCharToString(elem);
     if (str == nullptr) {
       throw MxException(LOCATION(), "mLibKriging:badType", param_name, " cell element is not a string");
     }
@@ -99,11 +91,12 @@ static mxArray* stringVecToCell(const std::vector<std::string>& vec) {
 namespace WarpKrigingBinding {
 
 void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
-  // args: y, X, warping_cell, kernel, [regmodel], [normalize], [optim], [objective], [parameters_struct], [noise_vec]
+  // args: y, X, warping_cell, kernel, [regmodel], [normalize], [optim], [objective], [parameters_struct], [noise_vec],
+  // [method] (only "exact" is implemented for WarpKriging)
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{3, 10}};
+                 RequiresArg::Range{3, 11}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto y_vec = input.get<arma::vec>(0, "y vector");
   auto X_mat = input.get<arma::mat>(1, "X matrix");
@@ -111,18 +104,19 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   auto kernel = input.getOptional<std::string>(3, "kernel").value_or("gauss");
   auto regmodel = input.getOptional<std::string>(4, "regression model").value_or("constant");
   auto normalize = input.getOptional<bool>(5, "normalize").value_or(false);
-  auto optim = input.getOptional<std::string>(6, "optim").value_or("BFGS+Adam");
+  auto optim = input.getOptional<std::string>(6, "optim").value_or("BFGS");
   auto objective = input.getOptional<std::string>(7, "objective").value_or("LL");
   auto noise_opt = input.getOptional<arma::vec>(9, "noise");
+  auto method = input.getOptional<std::string>(10, "method").value_or("exact");
 
   auto [wparams, tuning] = (nrhs > 8) ? structToWarpParameters(prhs[8])
                                       : std::pair<WarpKriging::Parameters, std::map<std::string, std::string>>{};
-  if (noise_opt.has_value())  // explicit `noise` argument takes precedence
+  if (noise_opt.has_value())  // explicit `noise` argument takes precedence ([]: no noise, see WarpKriging::fit)
     wparams.noise = noise_opt.value();
 
   auto wk = buildObject<WarpKriging>(warping, kernel);
   auto* wk_ptr = reinterpret_cast<WarpKriging*>(wk);
-  wk_ptr->fit(y_vec, X_mat, Trend::fromString(regmodel), normalize, optim, objective, wparams, tuning);
+  wk_ptr->fit(y_vec, X_mat, Trend::fromString(regmodel), normalize, optim, objective, wparams, tuning, method);
   output.set(0, wk, "new object reference");
 }
 
@@ -133,7 +127,7 @@ void copy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   const auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
-  auto wk_copy = buildObject<WarpKriging>(wk->clone_for_thread());
+  auto wk_copy = buildObject<WarpKriging>(*wk, ExplicitCopySpecifier{});  // deep copy, no refit
   output.set(0, wk_copy, "copied object reference");
 }
 
@@ -151,18 +145,19 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{3, 9}};
+                 RequiresArg::Range{3, 10}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
   auto regmodel = input.getOptional<std::string>(3, "regression model").value_or("constant");
   auto normalize = input.getOptional<bool>(4, "normalize").value_or(false);
-  auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS+Adam");
+  auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS");
   auto objective = input.getOptional<std::string>(6, "objective").value_or("LL");
   auto noise_opt = input.getOptional<arma::vec>(8, "noise");
+  auto method = input.getOptional<std::string>(9, "method").value_or("exact");
   auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
 
   auto [wparams, tuning] = (nrhs > 7) ? structToWarpParameters(prhs[7])
                                       : std::pair<WarpKriging::Parameters, std::map<std::string, std::string>>{};
-  if (noise_opt.has_value())  // explicit `noise` argument takes precedence
+  if (noise_opt.has_value())  // explicit `noise` argument takes precedence ([]: no noise, see WarpKriging::fit)
     wparams.noise = noise_opt.value();
 
   wk->fit(input.get<arma::vec>(1, "y vector"),
@@ -172,7 +167,8 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
           optim,
           objective,
           wparams,
-          tuning);
+          tuning,
+          method);
 }
 
 void predict(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -200,13 +196,18 @@ void simulate(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{4, 5}};
+                 RequiresArg::Range{4, 6}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
   auto nsim = input.get<int32_t>(1, "nsim");
   auto seed = input.get<int32_t>(2, "seed");
   bool will_update = input.getOptional<bool>(4, "will_update").value_or(false);
-  auto result = wk->simulate(nsim, seed, input.get<arma::mat>(3, "X_n matrix"), will_update);
+  // simulate(ref, nsim, seed, X_n [, will_update [, with_noise]]): with_noise
+  // holds observation-noise VARIANCES (raw y scale, like the fit's noise), a
+  // scalar or one per row of X_n; empty / omitted: no noise. Negative / NaN
+  // values raise (std::invalid_argument)
+  auto with_noise = input.getOptional<arma::vec>(5, "with_noise").value_or(arma::vec{});
+  auto result = wk->simulate(nsim, seed, input.get<arma::mat>(3, "X_n matrix"), will_update, with_noise);
   output.set(0, result, "simulated values");
 }
 
@@ -253,17 +254,15 @@ void logLikelihoodFun(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) 
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{2, 4}};
-  MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 3}};
+                 RequiresArg::Range{2, 3}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 2}};
   auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
 
   const bool return_grad = flag_output_compliance(input, 2, "return_grad", output, 1);
-  const bool return_hess = flag_output_compliance(input, 3, "return_hess", output, 2);
 
-  auto [ll, grad, hess] = wk->logLikelihoodFun(input.get<arma::vec>(1, "theta vector"), return_grad, return_hess);
+  auto [ll, grad] = wk->logLikelihoodFun(input.get<arma::vec>(1, "theta vector"), return_grad);
   output.set(0, ll, "log-likelihood value");
   output.setOptional(1, grad, "log-likelihood gradient");
-  output.setOptional(2, hess, "log-likelihood hessian");
 }
 
 void logLikelihood(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -450,6 +449,35 @@ void objective(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
   output.set(0, wk->objective(), "objective name");
+}
+
+void chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
+  output.set(0, wk->chol_jitter(), "chol_jitter");
+}
+
+void model_chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
+  output.set(0, wk->model_chol_jitter(), "model_chol_jitter");
+}
+void method(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* wk = input.getObjectFromRef<WarpKriging>(0, "WarpKriging reference");
+  output.set(0, wk->method(), "method name");
 }
 void covMat(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",

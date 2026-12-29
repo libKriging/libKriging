@@ -2,14 +2,27 @@ name: Code Analysis
 
 # https://docs.github.com/en/free-pro-team@latest/actions/reference/workflow-syntax-for-github-actions#on
 on:
+  # branches are tested through their pull request (one run per commit, not
+  # one for the push and one for the pull request); master on push
   push:
     branches:
-      - '*'
+      - master
     tags-ignore:
       - 'v*' # done in release
   pull_request:
     branches:
-      - '*'
+      - '**'
+    # a pull request that changes only documentation or the benchmark
+    # scripts and results (not built nor tested here) does not run this workflow
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'bench/comparison/**'
+      - 'bench/duqling/**'
+      - 'bench/fit-protocol/**'
+      - 'bench/rationalization/**'
+      - 'bench/thread-budget/**'
+  workflow_dispatch: # test a branch without a pull request
   schedule:
     - cron: '0 2 * * SAT'
 
@@ -31,6 +44,13 @@ on:
 # always set shell (could be powershell in windows environment)
 #   shell: bash
 
+
+# One run per pull request (or branch) and workflow: a new push to a pull
+# request cancels its run in progress; master pushes and scheduled runs are
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DEBUG_CI: true
@@ -70,15 +90,26 @@ jobs:
             enable_octave: on
             enable_coverage: on
             force_update: on
+            # Debug + coverage build and tests take 25-30 min on ubuntu-22.04
+            # (master, 2026-10-29: 29 min; one run cancelled at the former
+            # 30 min default)
+            timeout_minutes: 60
             # /!\ need after_success
           - name: "Memcheck mode"
             os: ubuntu-22.04
             mode: Debug
             enable_python: on
-            enable_matlab: off  # disabled: requires MATHWORKS_API_TOKEN secret
+            enable_matlab: off  # Matlab is checked by main.yml (matlab-actions); not under valgrind
             enable_memcheck: on
             force_update: on
-            timeout_minutes: 120
+            # valgrind run: 1h28 (pull_request) to > 2h (push, cancelled at
+            # the former 120 min) on #445, 2026-11-05; 300 tests since 2.0:
+            # 2h22 to 2h52 on master, cut at 180 min at test 231/300 twice on
+            # #505 (2026-12-01, 2026-12-02); 2h05 to > 4h (cancelled) on
+            # #536 to #539, the tests on one core of 4. Since then the tests run
+            # in parallel and the slowest ones are not run under valgrind
+            # (tools/linux-macos/test.sh, tests/memcheck-exclude.txt)
+            timeout_minutes: 240
           - name: "Address Sanitizer"
             os: ubuntu-22.04
             mode: Debug
@@ -103,6 +134,26 @@ jobs:
             enable_memcheck: off
             force_update: on
             sanitizer: thread
+            # ctest alone takes most of the 30 min default: 29m12s passed and
+            # one run cancelled at 30 min after all tests passed (#445)
+            timeout_minutes: 60
+          # OpenMP loops checked by TSan: Clang + LLVM libomp + Archer (libarcher,
+          # in libomp-dev); the GCC job above compiles them out (#420). Ubuntu
+          # 24.04 for LLVM 18: up to LLVM 16 (22.04 ships 14 / 15) Archer does
+          # not detect TSan and stops, and every parallel region's fork / join is
+          # reported as a race. LIBKRIGING_REQUIRE_ARCHER fails the configure
+          # step instead of running without it.
+          - name: "Thread Sanitizer (Clang + Archer)"
+            os: ubuntu-24.04
+            extra_cmake_options: "-DLIBKRIGING_REQUIRE_ARCHER=ON"
+            mode: Debug
+            enable_python: off
+            enable_octave: off
+            enable_memcheck: off
+            force_update: on
+            sanitizer: thread
+            compiler: clang
+            timeout_minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -124,6 +175,10 @@ jobs:
           echo "ENABLE_COVERAGE=${{matrix.enable_coverage}}"     >> $GITHUB_ENV
           echo "ENABLE_MEMCHECK=${{matrix.enable_memcheck}}"     >> $GITHUB_ENV
           echo "SANITIZE=${{matrix.sanitizer}}"                  >> $GITHUB_ENV
+          echo "COMPILER=${{matrix.compiler}}"                   >> $GITHUB_ENV
+          if [ -n "${{matrix.extra_cmake_options}}" ]; then
+            echo "EXTRA_CMAKE_OPTIONS=${{matrix.extra_cmake_options}}" >> $GITHUB_ENV
+          fi
 
       - name: Define local variables Unix Like
         shell: bash
@@ -151,23 +206,29 @@ jobs:
         shell: bash
         run: |
           if [ "${{matrix.force_update}}" == "on" ]; then
-            sudo apt update
+            tools/linux-macos/apt-install.sh --update
           fi
-          sudo apt install liblapack-dev python3-pip
+          tools/linux-macos/apt-install.sh liblapack-dev python3-pip
+          # OpenBLAS 0.3.20 Cooperlake kernels are wrong on Xeon 6973P-C (main.yml, #429)
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
           if [ "${ENABLE_OCTAVE_BINDING}" == "on" ]; then
-            sudo apt install -qy octave liboctave-dev
+            tools/linux-macos/apt-install.sh --no-install-recommends octave liboctave-dev libopenblas0
           fi
           if [ "${ENABLE_MATLAB_BINDING}" == "on" ]; then
-            sudo apt install -qy intel-mkl
+            tools/linux-macos/apt-install.sh intel-mkl
           fi
           if [ "${ENABLE_R_BINDING}" == "on" ]; then
-            sudo apt install -qy liblapack-dev gfortran # r-base
+            tools/linux-macos/apt-install.sh liblapack-dev gfortran # r-base
           fi
           if [ "${ENABLE_COVERAGE}" == "on" ]; then
-            sudo apt install -qy lcov
+            tools/linux-macos/apt-install.sh lcov
           fi
           if [ "${ENABLE_MEMCHECK}" == "on" ]; then
-            sudo apt install -qy valgrind python3-setuptools
+            tools/linux-macos/apt-install.sh valgrind python3-setuptools
+          fi
+          if [ "${COMPILER}" == "clang" ]; then
+            # libclang-rt-*-dev: the TSan runtime (not a dependency of clang on 24.04)
+            tools/linux-macos/apt-install.sh clang libomp-dev libclang-rt-18-dev
           fi
         if: runner.os == 'Linux' # or use $RUNNER_OS
 

@@ -4,9 +4,15 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include <carma>
+#include <cstdlib>
 #include <iostream>
 #include <libKriging/KrigingLoader.hpp>
+#include <libKriging/LinearAlgebra.hpp>
 #include <libKriging/Optim.hpp>
+#include <libKriging/Parallel.hpp>
+#include <mutex>
+#include <unordered_set>
+#include <vector>
 
 // Should be included Only in Debug build
 #include "ArrayBindingTest.hpp"
@@ -48,15 +54,85 @@ constexpr bool strings_equal(char const* a, char const* b) {
 
 namespace py = pybind11;
 
+// Allocator handed to libKriging (lkalloc), hence used by every Armadillo
+// allocation of the library and of this module.
+//
+// numpy's PyDataMem_NEW/FREE (cnalloc::npy_malloc/npy_free) report to
+// tracemalloc, which takes the GIL. libKriging also allocates from worker
+// threads (OpenMP regions, multistart std::threads) while the calling Python
+// thread still holds the GIL and waits for them: routing those allocations to
+// numpy deadlocks (e.g. NestedKriging NK predict, WarpKriging "BFGS<k>").
+//
+// So numpy is only used from a thread holding the GIL; other threads use
+// std::malloc/std::free. A pointer is always released by the C runtime that
+// allocated it (they can differ on Windows, e.g. a debug module next to a
+// release numpy): blocks from std::malloc are registered, and a numpy block
+// released without the GIL is queued, then freed at the next call made with
+// the GIL.
+namespace {
+std::mutex g_alloc_mutex;
+std::unordered_set<void*> g_raw_blocks;  // from std::malloc, without the GIL
+std::vector<void*> g_deferred_npy_free;  // numpy blocks released without the GIL
+
+void flush_deferred_npy_free() {  // GIL held
+  std::vector<void*> todo;
+  {
+    std::lock_guard<std::mutex> lock(g_alloc_mutex);
+    if (g_deferred_npy_free.empty())
+      return;
+    todo.swap(g_deferred_npy_free);
+  }
+  for (void* ptr : todo)
+    cnalloc::npy_free(ptr);
+}
+
+void* gil_aware_malloc(size_t n_bytes) {
+  if (PyGILState_Check()) {
+    flush_deferred_npy_free();
+    return cnalloc::npy_malloc(n_bytes);
+  }
+  void* ptr = std::malloc(n_bytes);
+  if (ptr != nullptr) {
+    std::lock_guard<std::mutex> lock(g_alloc_mutex);
+    g_raw_blocks.insert(ptr);
+  }
+  return ptr;
+}
+
+void gil_aware_free(void* ptr) {
+  if (ptr == nullptr)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(g_alloc_mutex);
+    auto it = g_raw_blocks.find(ptr);
+    if (it != g_raw_blocks.end()) {
+      g_raw_blocks.erase(it);
+      std::free(ptr);
+      return;
+    }
+    if (!PyGILState_Check()) {
+      g_deferred_npy_free.push_back(ptr);
+      return;
+    }
+  }
+  cnalloc::npy_free(ptr);
+  flush_deferred_npy_free();
+}
+}  // namespace
+
 static py::object load_any(const std::string& filename) {
   auto ktype = KrigingLoader::describe(filename);
   switch (ktype) {
     case KrigingLoader::KrigingType::Kriging:
+    case KrigingLoader::KrigingType::NuggetKriging:  // Kriging(noise="nugget")
+    case KrigingLoader::KrigingType::NoiseKriging:   // Kriging(noise=noise_vector)
       return py::cast(PyKriging::load(filename));
     case KrigingLoader::KrigingType::WarpKriging:
       return py::cast(PyWarpKriging::load(filename));
     case KrigingLoader::KrigingType::MLPKriging:
       return py::cast(PyMLPKriging::load(filename));
+    case KrigingLoader::KrigingType::NestedKriging:
+      return py::cast(PyNestedKriging::load(filename));
     case KrigingLoader::KrigingType::MultiOutputKriging:
       return py::cast(PyMultiOutputKriging::load(filename));
     default:
@@ -66,7 +142,7 @@ static py::object load_any(const std::string& filename) {
 
 PYBIND11_MODULE(_pylibkriging, m) {
   // to avoid mixing allocators from default libKriging and Python
-  lkalloc::set_allocation_functions(cnalloc::npy_malloc, cnalloc::npy_free);
+  lkalloc::set_allocation_functions(gil_aware_malloc, gil_aware_free);
 
   m.doc() = R"pbdoc(
         pylibkriging example plugin
@@ -121,7 +197,8 @@ PYBIND11_MODULE(_pylibkriging, m) {
   const std::string default_regmodel = "constant";
 
   const bool default_normalize = false;
-  const std::string default_optim = "BFGS";
+  const std::string default_optim = "BFGS";  // NestedKriging
+  const std::string default_kriging_optim = "BFGS4";
   const std::string default_objective = "LL";
 
   py::class_<Kriging::Parameters>(m, "KrigingParameters")
@@ -155,16 +232,18 @@ PYBIND11_MODULE(_pylibkriging, m) {
                     const std::string&,
                     const std::string&,
                     const py::dict&,
-                    const py::object&>(),
+                    const py::object&,
+                    const std::string&>(),
            py::arg("y"),
            py::arg("X"),
            py::arg("kernel"),
            py::arg("regmodel") = default_regmodel,
            py::arg("normalize") = default_normalize,
-           py::arg("optim") = default_optim,
+           py::arg("optim") = default_kriging_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
-           py::arg("noise") = py::none())
+           py::arg("noise") = py::none(),
+           py::arg("method") = "exact")
       .def(py::init<const PyKriging&>())
       .def("copy", &PyKriging::copy)
       .def("fit",
@@ -173,16 +252,29 @@ PYBIND11_MODULE(_pylibkriging, m) {
            py::arg("X"),
            py::arg("regmodel") = default_regmodel,
            py::arg("normalize") = default_normalize,
-           py::arg("optim") = default_optim,
+           py::arg("optim") = default_kriging_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
-           py::arg("noise") = py::none())
+           py::arg("noise") = py::none(),
+           py::arg("method") = "exact",
+           R"pbdoc(Fit on (X, y). fit method: "exact" (default), "vecchia" / "vecchia(m)" (Vecchia approximation, m
+neighbors, default 30) or "nystrom" / "nystrom(k)" (rank-k Nystrom, default 50). An approximate
+fit keeps no exact factorization: predict / simulate / logLikelihood / leaveOneOut / logMargPost then take
+the same method. Objectives "LL", "LOO" and "LMP" all have approximate versions; with objective "LL" both
+methods also support noise ("nugget" or a heterogeneous noise vector), "LOO" / "LMP" with an approximate
+method are noise-free only. objective="LLVecchia(m)" / "LLNystrom(k)" (aliases removed in 2.0) raise
+ValueError: use objective="LL" with method="vecchia(m)" / "nystrom(k)".)pbdoc")
       .def("predict",
            &PyKriging::predict,
            py::arg("X"),
            py::arg("return_stdev") = true,
            py::arg("return_cov") = false,
-           py::arg("return_deriv") = false)
+           py::arg("return_deriv") = false,
+           py::arg("method") = "exact",
+           R"pbdoc(Prediction at X. method: "exact" (default, needs a method="exact" fit),
+"vecchia" / "vecchia(m)" (local Vecchia predictor, usable after any fit) or "nystrom" (needs a
+method="nystrom" fit); the approximate methods return mean / stdev only. Nothing is chosen
+implicitly: on a Vecchia or Nystrom fit, "exact" raises.)pbdoc")
       .def_static("subsetOfData",
                   &PyKriging::subsetOfData,
                   py::arg("X"),
@@ -193,7 +285,7 @@ PYBIND11_MODULE(_pylibkriging, m) {
 centroids snapped to the nearest real point, or a uniform random subsample),
 returned as 0-based row-indices into X. Meant as a cheap pre-fit reduction
 for large designs: fit on X[idx], y[idx] instead of the full data. Unlike
-LLVecchia/LLNystrom (which still use every point), this
+the vecchia / nystrom methods (which still use every point), this
 discards n - n_max points outright.)pbdoc")
       .def("simulate",
            &PyKriging::simulate,
@@ -201,39 +293,82 @@ discards n - n_max points outright.)pbdoc")
            py::arg("seed") = 123,
            py::arg("X"),
            py::arg("will_update") = false,
-           py::arg("with_noise") = py::none())
+           py::arg("with_noise") = py::none(),
+           py::arg("method") = "exact",
+           R"pbdoc(Conditional simulations at X. method: "exact" (default), "vecchia" /
+"vecchia(m)" or "nystrom" (see predict); will_update needs "exact", with_noise
+(True / False: with / without the nugget, default True for a nugget model as in
+R / Julia / C++, with every method; array or scalar: observation-noise
+VARIANCES, like fit's noise).)pbdoc")
       .def("update",
            &PyKriging::update,
            py::arg("y_u"),
            py::arg("X_u"),
            py::arg("refit") = true,
-           py::arg("noise_u") = py::none())
+           py::arg("noise_u") = py::none(),
+           "Add (y_u, X_u) to the data (refit: re-estimate the parameters). A heterogeneous noise model needs "
+           "noise_u (noise variances of the new points): without it, raises ValueError.")
       .def("update_simulate",
            &PyKriging::update_simulate,
            py::arg("y_u"),
            py::arg("X_u"),
-           py::arg("noise_u") = py::none())
+           py::arg("noise_u") = py::none(),
+           "Condition the paths of the last simulate(..., will_update=True) on (y_u, X_u). A heterogeneous noise "
+           "model needs noise_u (noise variances of the new points): without it, raises ValueError. fit / update "
+           "drop the last simulate: call simulate(..., will_update=True) again (otherwise raises RuntimeError).")
       .def("summary", &PyKriging::summary)
       .def("save", &PyKriging::save)
       .def_static("load", &PyKriging::load)
-      .def("leaveOneOutFun", &PyKriging::leaveOneOutFun)
-      .def("leaveOneOutVec", &PyKriging::leaveOneOutVec)
+      .def("leaveOneOutFun",
+           &PyKriging::leaveOneOutFun,
+           py::arg("theta"),
+           py::arg("return_grad") = false,
+           py::arg("bench") = false)
+      .def("leaveOneOutVec",
+           &PyKriging::leaveOneOutVec,
+           py::arg("theta"),
+           py::arg("method") = "exact",
+           "Leave-one-out (mean, stdev) at theta; method: \"exact\" (default), \"vecchia\" or \"nystrom\" "
+           "(LOO under the approximate joint law, requires a fit with that method).")
       .def("logLikelihoodFun",
            &PyKriging::logLikelihoodFun,
            py::arg("theta"),
            py::arg("return_grad") = false,
-           py::arg("want_hess") = false)
-      .def("logMargPostFun", &PyKriging::logMargPostFun)
-      .def("logLikelihood", &PyKriging::logLikelihood)
-      .def("logMargPost", &PyKriging::logMargPost)
-      .def("leaveOneOut", &PyKriging::leaveOneOut)
+           py::arg("bench") = false,
+           "Log-likelihood at theta: (value, gradient if return_grad); bench prints the timings of the steps.")
+      .def("logMargPostFun",
+           &PyKriging::logMargPostFun,
+           py::arg("theta"),
+           py::arg("return_grad") = false,
+           py::arg("bench") = false)
+      .def("logLikelihood",
+           &PyKriging::logLikelihood,
+           py::arg("method") = "exact",
+           "Log-likelihood at the fitted parameters; method: \"exact\" (default), \"vecchia\" "
+           "(requires a method=\"vecchia\" fit) or \"nystrom\" (requires a method=\"nystrom\" fit).")
+      .def("logMargPost",
+           &PyKriging::logMargPost,
+           py::arg("method") = "exact",
+           "Log-marginal posterior at the fitted parameters; method: \"exact\" (default), \"vecchia\" "
+           "(requires a method=\"vecchia\" fit) or \"nystrom\" (requires a method=\"nystrom\" fit).")
+      .def("leaveOneOut",
+           &PyKriging::leaveOneOut,
+           py::arg("method") = "exact",
+           "Leave-one-out criterion at the fitted parameters; method: \"exact\" (default), \"vecchia\" "
+           "(requires a method=\"vecchia\" fit) or \"nystrom\" (requires a method=\"nystrom\" fit).")
       .def("covMat", &PyKriging::covMat)
       .def("model", &PyKriging::model)
 
       .def("kernel", &PyKriging::kernel)
       .def("optim", &PyKriging::optim)
       .def("objective", &PyKriging::objective)
+      .def("chol_jitter", &PyKriging::chol_jitter, "Diagonal jitter of the fit (logLikelihood).")
+      .def("model_chol_jitter",
+           &PyKriging::model_chol_jitter,
+           "Diagonal jitter of the committed model (predict / simulate / update).")
+      .def("method", &PyKriging::method, "Fit method: \"exact\", \"vecchia(m)\" or \"nystrom(k)\".")
       .def("nystrom_rank", &PyKriging::nystrom_rank)
+      .def("vecchia_neighbors", &PyKriging::vecchia_neighbors)
       .def("X", &PyKriging::X)
       .def("centerX", &PyKriging::centerX)
       .def("scaleX", &PyKriging::scaleX)
@@ -257,7 +392,8 @@ discards n - n_max points outright.)pbdoc")
       .def("is_nugget_estim", &PyKriging::is_nugget_estim)
       .def("noise", &PyKriging::noise);
 
-  const std::string default_warp_optim = "BFGS+Adam";
+  const std::string default_warp_optim = "BFGS";
+  const std::string default_mlp_optim = "BFGS4";  // #467
 
   /* --- NestedKriging --- */
   py::class_<PyNestedKriging>(m,
@@ -268,8 +404,8 @@ discards n - n_max points outright.)pbdoc")
         The design is partitioned into nb_groups groups (k-means or random), one Kriging
         submodel is fitted per group on a common prior, and predictions are aggregated:
         aggregation="NK" (optimal nested-kriging aggregation, interpolating, default) or
-        "PoE"/"gPoE"/"BCM"/"rBCM". objective="LLVecchia(m)" estimates the common prior with one
-        global Vecchia fit; warping=[...] switches to WarpKriging submodels.
+        "PoE"/"gPoE"/"BCM"/"rBCM". method="vecchia(m)" / "nystrom(k)" estimates the common prior
+        with one global Vecchia / Nystrom fit; warping=[...] switches to WarpKriging submodels.
     )pbdoc")
       .def(py::init<const std::string&>(), py::arg("kernel"))
       .def(py::init<const py::array_t<double>&,
@@ -283,7 +419,8 @@ discards n - n_max points outright.)pbdoc")
                     const std::string&,
                     const std::string&,
                     const py::dict&,
-                    const std::vector<std::string>&>(),
+                    const std::vector<std::string>&,
+                    const std::string&>(),
            py::arg("y"),
            py::arg("X"),
            py::arg("kernel"),
@@ -295,7 +432,8 @@ discards n - n_max points outright.)pbdoc")
            py::arg("optim") = default_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
-           py::arg("warping") = std::vector<std::string>{})
+           py::arg("warping") = std::vector<std::string>{},
+           py::arg("method") = "exact")
       .def("fit",
            &PyNestedKriging::fit,
            py::arg("y"),
@@ -305,11 +443,14 @@ discards n - n_max points outright.)pbdoc")
            py::arg("optim") = default_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
-           py::arg("warping") = std::vector<std::string>{})
+           py::arg("warping") = std::vector<std::string>{},
+           py::arg("method") = "exact")
       .def("predict", &PyNestedKriging::predict, py::arg("X"), py::arg("return_stdev") = true)
       .def("summary", &PyNestedKriging::summary)
       .def("kernel", &PyNestedKriging::kernel)
       .def("warping", &PyNestedKriging::warping)
+      .def("objective", &PyNestedKriging::objective)
+      .def("method", &PyNestedKriging::method)
       .def("aggregation", &PyNestedKriging::aggregation)
       .def("nb_groups", &PyNestedKriging::nb_groups)
       .def("groups", &PyNestedKriging::groups)
@@ -320,6 +461,8 @@ discards n - n_max points outright.)pbdoc")
       .def("y", &PyNestedKriging::y)
       .def("set_predict_chunk", &PyNestedKriging::set_predict_chunk, py::arg("chunk"))
       .def("set_warp_subsample", &PyNestedKriging::set_warp_subsample, py::arg("m"))
+      .def("save", &PyNestedKriging::save, py::arg("filename"))
+      .def_static("load", &PyNestedKriging::load, py::arg("filename"))
       .def("__repr__", [](const PyNestedKriging& k) { return k.summary(); });
 
   /* --- MultiOutputKriging --- */
@@ -352,7 +495,7 @@ discards n - n_max points outright.)pbdoc")
            py::arg("output_model") = "pca",
            py::arg("regmodel") = default_regmodel,
            py::arg("normalize") = default_normalize,
-           py::arg("optim") = default_optim,
+           py::arg("optim") = default_kriging_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
            py::arg("output_coordinates") = py::none())
@@ -362,7 +505,7 @@ discards n - n_max points outright.)pbdoc")
            py::arg("X"),
            py::arg("regmodel") = default_regmodel,
            py::arg("normalize") = default_normalize,
-           py::arg("optim") = default_optim,
+           py::arg("optim") = default_kriging_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{})
       .def("set_output_coordinates", &PyMultiOutputKriging::set_output_coordinates, py::arg("t"))
@@ -374,8 +517,8 @@ discards n - n_max points outright.)pbdoc")
            py::arg("return_deriv") = false)
       .def("simulate",
            &PyMultiOutputKriging::simulate,
-           py::arg("nsim"),
-           py::arg("seed"),
+           py::arg("nsim") = 1,
+           py::arg("seed") = 123,
            py::arg("X"),
            py::arg("will_update") = false)
       .def("update_simulate", &PyMultiOutputKriging::update_simulate, py::arg("Y_u"), py::arg("X_u"))
@@ -427,7 +570,8 @@ discards n - n_max points outright.)pbdoc")
                     const std::string&,
                     const std::string&,
                     const py::dict&,
-                    py::object>(),
+                    py::object,
+                    const std::string&>(),
            py::arg("y"),
            py::arg("X"),
            py::arg("warping"),
@@ -437,7 +581,8 @@ discards n - n_max points outright.)pbdoc")
            py::arg("optim") = default_warp_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
-           py::arg("noise") = py::none())
+           py::arg("noise") = py::none(),
+           py::arg("method") = "exact")
       .def("copy", &PyWarpKriging::copy)
       .def("save", &PyWarpKriging::save)
       .def_static("load", &PyWarpKriging::load)
@@ -450,7 +595,8 @@ discards n - n_max points outright.)pbdoc")
            py::arg("optim") = default_warp_optim,
            py::arg("objective") = default_objective,
            py::arg("parameters") = py::dict{},
-           py::arg("noise") = py::none())
+           py::arg("noise") = py::none(),
+           py::arg("method") = "exact")
       .def("predict",
            &PyWarpKriging::predict,
            py::arg("X"),
@@ -462,7 +608,12 @@ discards n - n_max points outright.)pbdoc")
            py::arg("nsim") = 1,
            py::arg("seed") = 123,
            py::arg("X"),
-           py::arg("will_update") = false)
+           py::arg("will_update") = false,
+           py::arg("with_noise") = py::none(),
+           R"pbdoc(Conditional simulations at X. with_noise (default None: no noise): observation-noise
+VARIANCES (raw y scale, like fit's noise), a scalar or one per row of X; N(0, with_noise) draws are added to
+the simulated latent process (and again by update_simulate when will_update=True). Negative or NaN values
+raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pbdoc")
       .def("update_simulate",
            &PyWarpKriging::update_simulate,
            py::arg("y_u"),
@@ -477,14 +628,15 @@ discards n - n_max points outright.)pbdoc")
       .def("covMat", &PyWarpKriging::covMat, py::arg("X1"), py::arg("X2"))
       .def("summary", &PyWarpKriging::summary)
       .def("logLikelihood", &PyWarpKriging::logLikelihood)
-      .def("logLikelihoodFun",
-           &PyWarpKriging::logLikelihoodFun,
-           py::arg("theta"),
-           py::arg("return_grad") = false,
-           py::arg("return_hess") = false)
+      .def("logLikelihoodFun", &PyWarpKriging::logLikelihoodFun, py::arg("theta"), py::arg("return_grad") = false)
       .def("kernel", &PyWarpKriging::kernel)
       .def("optim", &PyWarpKriging::optim)
       .def("objective", &PyWarpKriging::objective)
+      .def("chol_jitter", &PyWarpKriging::chol_jitter, "Diagonal jitter of the fit (logLikelihood).")
+      .def("model_chol_jitter",
+           &PyWarpKriging::model_chol_jitter,
+           "Diagonal jitter of the committed model (predict / simulate / update).")
+      .def("method", &PyWarpKriging::method)
       .def("noise", &PyWarpKriging::noise)
       .def("warp_params", &PyWarpKriging::warp_params)
       .def("X", &PyWarpKriging::X)
@@ -522,7 +674,8 @@ discards n - n_max points outright.)pbdoc")
                     bool,
                     const std::string&,
                     const std::string&,
-                    const py::dict&>(),
+                    const py::dict&,
+                    const std::string&>(),
            py::arg("y"),
            py::arg("X"),
            py::arg("hidden_dims"),
@@ -531,18 +684,20 @@ discards n - n_max points outright.)pbdoc")
            py::arg("kernel") = "gauss",
            py::arg("regmodel") = default_regmodel,
            py::arg("normalize") = default_normalize,
-           py::arg("optim") = default_warp_optim,
+           py::arg("optim") = default_mlp_optim,
            py::arg("objective") = default_objective,
-           py::arg("parameters") = py::dict{})
+           py::arg("parameters") = py::dict{},
+           py::arg("method") = "exact")
       .def("fit",
            &PyMLPKriging::fit,
            py::arg("y"),
            py::arg("X"),
            py::arg("regmodel") = default_regmodel,
            py::arg("normalize") = default_normalize,
-           py::arg("optim") = default_warp_optim,
+           py::arg("optim") = default_mlp_optim,
            py::arg("objective") = default_objective,
-           py::arg("parameters") = py::dict{})
+           py::arg("parameters") = py::dict{},
+           py::arg("method") = "exact")
       .def("predict",
            &PyMLPKriging::predict,
            py::arg("X"),
@@ -554,17 +709,24 @@ discards n - n_max points outright.)pbdoc")
            py::arg("nsim") = 1,
            py::arg("seed") = 123,
            py::arg("X"),
-           py::arg("will_update") = false)
+           py::arg("will_update") = false,
+           py::arg("with_noise") = py::none(),
+           R"pbdoc(Conditional simulations at X. with_noise (default None: no noise): observation-noise
+VARIANCES (raw y scale, like fit's noise), a scalar or one per row of X; N(0, with_noise) draws are added to
+the simulated latent process (and again by update_simulate when will_update=True). Negative or NaN values
+raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pbdoc")
       .def("update_simulate", &PyMLPKriging::update_simulate, py::arg("y_u"), py::arg("X_u"))
       .def("update", &PyMLPKriging::update, py::arg("y_u"), py::arg("X_u"), py::arg("refit") = true)
       .def("summary", &PyMLPKriging::summary)
       .def("logLikelihood", &PyMLPKriging::logLikelihood)
-      .def("logLikelihoodFun",
-           &PyMLPKriging::logLikelihoodFun,
-           py::arg("theta"),
-           py::arg("return_grad") = false,
-           py::arg("return_hess") = false)
+      .def("logLikelihoodFun", &PyMLPKriging::logLikelihoodFun, py::arg("theta"), py::arg("return_grad") = false)
       .def("kernel", &PyMLPKriging::kernel)
+      .def("objective", &PyMLPKriging::objective)
+      .def("chol_jitter", &PyMLPKriging::chol_jitter, "Diagonal jitter of the fit (logLikelihood).")
+      .def("model_chol_jitter",
+           &PyMLPKriging::model_chol_jitter,
+           "Diagonal jitter of the committed model (predict / simulate / update).")
+      .def("method", &PyMLPKriging::method)
       .def("X", &PyMLPKriging::X)
       .def("centerX", &PyMLPKriging::centerX)
       .def("scaleX", &PyMLPKriging::scaleX)
@@ -579,6 +741,7 @@ discards n - n_max points outright.)pbdoc")
       .def("z", &PyMLPKriging::z)
       .def("beta", &PyMLPKriging::beta)
       .def("theta", &PyMLPKriging::theta)
+      .def("mlp_params", &PyMLPKriging::mlp_params)
       .def("sigma2", &PyMLPKriging::sigma2)
       .def("is_fitted", &PyMLPKriging::is_fitted)
       .def("feature_dim", &PyMLPKriging::feature_dim)
@@ -597,18 +760,72 @@ discards n - n_max points outright.)pbdoc")
       .def_static("set_theta_lower_factor", &Optim::set_theta_lower_factor)
       .def_static("get_theta_upper_factor", &Optim::get_theta_upper_factor)
       .def_static("set_theta_upper_factor", &Optim::set_theta_upper_factor)
+      .def_static("get_flat_start_correlation", &Optim::get_flat_start_correlation)
+      .def_static("set_flat_start_correlation", &Optim::set_flat_start_correlation)
       .def_static("variogram_bounds_heuristic_used", &Optim::variogram_bounds_heuristic_used)
       .def_static("use_variogram_bounds_heuristic", &Optim::use_variogram_bounds_heuristic)
+      .def_static("get_theta_upper_limit_factor", &Optim::get_theta_upper_limit_factor)
+      .def_static("set_theta_upper_limit_factor", &Optim::set_theta_upper_limit_factor)
       .def_static("get_log_level", &Optim::get_log_level)
       .def_static("set_log_level", &Optim::set_log_level)
       .def_static("get_max_iteration", &Optim::get_max_iteration)
       .def_static("set_max_iteration", &Optim::set_max_iteration)
+      .def_static("get_max_restart", &Optim::get_max_restart)
+      .def_static("set_max_restart", &Optim::set_max_restart, py::arg("max_restart"))
       .def_static("get_gradient_tolerance", &Optim::get_gradient_tolerance)
       .def_static("set_gradient_tolerance", &Optim::set_gradient_tolerance)
       .def_static("get_objective_rel_tolerance", &Optim::get_objective_rel_tolerance)
-      .def_static("set_objective_rel_tolerance", &Optim::set_objective_rel_tolerance)
-      .def_static("get_thread_start_delay_ms", &Optim::get_thread_start_delay_ms)
-      .def_static("set_thread_start_delay_ms", &Optim::set_thread_start_delay_ms)
-      .def_static("get_thread_pool_size", &Optim::get_thread_pool_size)
-      .def_static("set_thread_pool_size", &Optim::set_thread_pool_size);
+      .def_static("set_objective_rel_tolerance", &Optim::set_objective_rel_tolerance);
+
+  // Parallel class - thread budget of the library and how it is distributed
+  // between its levels (multistart workers, OpenMP loops, BLAS threads):
+  // docs/dev/parallel.md (only there since 2.0, #468).
+  py::class_<Parallel>(m, "Parallel")
+      .def_static("get_num_threads_percent", &Parallel::get_num_threads_percent)
+      .def_static("set_num_threads_percent", &Parallel::set_num_threads_percent, py::arg("percent"))
+      .def_static("get_num_threads", &Parallel::get_num_threads)
+      .def_static("get_thread_pool_size", &Parallel::get_thread_pool_size)
+      .def_static("set_thread_pool_size", &Parallel::set_thread_pool_size, py::arg("pool_size"))
+      .def_static("get_thread_start_delay_ms", &Parallel::get_thread_start_delay_ms)
+      .def_static("set_thread_start_delay_ms", &Parallel::set_thread_start_delay_ms, py::arg("delay_ms"))
+      .def_static("get_blas_threads_min_n", &Parallel::get_blas_threads_min_n)
+      .def_static("set_blas_threads_min_n", &Parallel::set_blas_threads_min_n, py::arg("min_n"))
+      .def_static("get_omp_min_rows", &Parallel::get_omp_min_rows)
+      .def_static("set_omp_min_rows", &Parallel::set_omp_min_rows, py::arg("n"))
+      .def_static("blas_backend", &Parallel::blas_backend)
+      .def_static("blas_num_threads", &Parallel::blas_num_threads)
+      .def_static("omp_enabled", &Parallel::omp_enabled);
+
+  // LinearAlgebra class - static settings of the Cholesky factorizations
+  // (fixed jitter of noise-free fits: < 0 automatic per kernel, 0 disabled,
+  // > 0 this value; numerical nugget of the fallback and committed models)
+  py::class_<LinearAlgebra>(m, "LinearAlgebra")
+      .def_static("get_chol_jitter", &LinearAlgebra::get_chol_jitter)
+      .def_static("set_chol_jitter", &LinearAlgebra::set_chol_jitter, py::arg("jitter"))
+      .def_static("get_num_nugget", &LinearAlgebra::get_num_nugget)
+      .def_static("set_num_nugget", &LinearAlgebra::set_num_nugget, py::arg("nugget"))
+      // warning when the fallback adds a numerical nugget; check of the
+      // reciprocal condition number of the factorizations
+      .def_static("set_chol_warning", &LinearAlgebra::set_chol_warning, py::arg("warn"))
+      .def_static("check_chol_rcond", &LinearAlgebra::check_chol_rcond, py::arg("check"))
+      .def_static("chol_rcond_checked", &LinearAlgebra::chol_rcond_checked);
+
+  // Self-test of the detected BLAS / LAPACK backend through LinearAlgebra calls
+  // and an oracle: single thread, then n_threads concurrent threads (0: hardware
+  // concurrency); dict ok / backend / report (#429)
+  m.def(
+      "linearalgebra_check",
+      [](int n_threads) {
+        LinearAlgebra::CheckResult c;
+        {
+          py::gil_scoped_release release;
+          c = LinearAlgebra::check(n_threads);
+        }
+        py::dict d;
+        d["ok"] = c.ok;
+        d["backend"] = c.backend;
+        d["report"] = c.report;
+        return d;
+      },
+      py::arg("n_threads") = 0);
 }

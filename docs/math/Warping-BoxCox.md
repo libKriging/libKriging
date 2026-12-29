@@ -23,8 +23,16 @@ wk <- WarpKriging(y, X, warping = c("boxcox"), kernel = "matern5_2")
 active regime is selected by whether |λ| exceeds a numerical
 tolerance, ~1e−6, below which the log limit is used to avoid the
 0/0 singularity). Requires x > 0 (inputs are clamped to a small
-positive floor, 1e−10, to avoid the transform blowing up right at the
-boundary).
+positive floor, f = 1e−10, to avoid the transform blowing up right at the
+boundary). Below the training range (x < 0 after the affine map of the
+training range onto [0, 1]) the warp extends linearly from its value at the
+floor with its mean slope on [f, 1]:
+
+  w(x) = w(f) · (1 − x / (1 − f))      (w(1) = 0 for every λ)
+
+so that inputs below the training range stay distinct (they used to land on
+w(f), which made the covariance singular when updating or predicting at two
+such points). Above the range the transform is defined and used as is.
 
 - **Input derivative**: `dw/dx = x^(λ−1)` (for λ ≠ 0), `dw/dx = 1/x`
   in the log limit.

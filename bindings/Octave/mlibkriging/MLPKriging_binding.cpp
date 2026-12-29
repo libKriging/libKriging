@@ -4,6 +4,7 @@
 #include "libKriging/Trend.hpp"
 
 #include <map>
+#include <memory>
 #include <string>
 #include "common_binding.hpp"
 #include "tools/MxMapper.hpp"
@@ -25,7 +26,7 @@ static std::map<std::string, std::string> structToStringMap(const mxArray* s) {
     mxArray* val = mxGetFieldByNumber(s, 0, i);
     if (val == nullptr)
       continue;
-    char* str = mxArrayToString(val);
+    char* str = mxStringOrCharToString(val);
     if (str == nullptr) {
       if (mxIsNumeric(val) && mxGetNumberOfElements(val) == 1) {
         double dval = mxGetScalar(val);
@@ -40,6 +41,50 @@ static std::map<std::string, std::string> structToStringMap(const mxArray* s) {
     }
   }
   return result;
+}
+
+// Split a MATLAB parameters struct into typed MLPKriging parameters (theta, mlp_params as numeric
+// vectors) and string tuning options (max_iter_adam, lr, ...).
+static void splitParameters(const mxArray* s,
+                            MLPKriging::Parameters& mparams,
+                            std::map<std::string, std::string>& tuning) {
+  if (s == nullptr || mxIsEmpty(s))
+    return;
+  if (!mxIsStruct(s)) {
+    throw MxException(LOCATION(), "mLibKriging:badType", "parameters must be a struct");
+  }
+  int nfields = mxGetNumberOfFields(s);
+  for (int i = 0; i < nfields; ++i) {
+    const char* fname = mxGetFieldNameByNumber(s, i);
+    mxArray* val = mxGetFieldByNumber(s, 0, i);
+    if (val == nullptr)
+      continue;
+    const std::string key{fname};
+    if (key == "theta" || key == "mlp_params") {
+      if (!mxIsDouble(val) || mxIsComplex(val))
+        throw MxException(LOCATION(), "mLibKriging:badType", "parameter '", fname, "' must be a real double vector");
+      if (mxIsEmpty(val))
+        continue;
+      const double* p = mxGetPr(val);
+      arma::vec v(p, mxGetNumberOfElements(val));
+      if (key == "theta")
+        mparams.theta = v;
+      else
+        mparams.mlp_params = v;
+      continue;
+    }
+    if (key == "warp_params") {  // the WarpKriging name, refused by MLPKriging::fit with a pointer to mlp_params
+      tuning[key] = "";
+      continue;
+    }
+    std::map<std::string, std::string> one;
+    mxArray* sub = mxCreateStructMatrix(1, 1, 0, nullptr);
+    mxAddField(sub, fname);
+    mxSetField(sub, 0, fname, mxDuplicateArray(val));
+    one = structToStringMap(sub);
+    mxDestroyArray(sub);
+    tuning.insert(one.begin(), one.end());
+  }
 }
 
 // Convert an arma::rowvec of doubles (as given by the user) to std::vector<arma::uword>
@@ -64,11 +109,11 @@ namespace MLPKrigingBinding {
 
 void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   // args: y, X, hidden_dims, d_out, activation, kernel, [regmodel], [normalize], [optim], [objective],
-  // [parameters_struct]
+  // [parameters_struct], [method] (only "exact" is implemented for MLPKriging)
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{3, 11}};
+                 RequiresArg::Range{3, 12}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto y_vec = input.get<arma::vec>(0, "y vector");
   auto X_mat = input.get<arma::mat>(1, "X matrix");
@@ -78,23 +123,16 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   auto kernel = input.getOptional<std::string>(5, "kernel").value_or("gauss");
   auto regmodel = input.getOptional<std::string>(6, "regression model").value_or("constant");
   auto normalize = input.getOptional<bool>(7, "normalize").value_or(false);
-  auto optim = input.getOptional<std::string>(8, "optim").value_or("BFGS+Adam");
+  auto optim = input.getOptional<std::string>(8, "optim").value_or("BFGS4");
   auto objective = input.getOptional<std::string>(9, "objective").value_or("LL");
-  std::map<std::string, std::string> params;
+  MLPKriging::Parameters mparams;
+  std::map<std::string, std::string> tuning;
   if (nrhs > 10)
-    params = structToStringMap(prhs[10]);
-  auto mk = buildObject<MLPKriging>(y_vec,
-                                    X_mat,
-                                    hidden_dims,
-                                    d_out,
-                                    activation,
-                                    kernel,
-                                    Trend::fromString(regmodel),
-                                    normalize,
-                                    optim,
-                                    objective,
-                                    params);
-  output.set(0, mk, "new object reference");
+    splitParameters(prhs[10], mparams, tuning);
+  auto method = input.getOptional<std::string>(11, "method").value_or("exact");
+  auto mk = std::make_unique<MLPKriging>(hidden_dims, d_out, activation, kernel);
+  mk->fit(y_vec, X_mat, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
+  output.set(0, ObjectCollector::registerObject(mk.release()), "new object reference");
 }
 
 void destroy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -111,15 +149,17 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{3, 8}};
+                 RequiresArg::Range{3, 9}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
   auto regmodel = input.getOptional<std::string>(3, "regression model").value_or("constant");
   auto normalize = input.getOptional<bool>(4, "normalize").value_or(false);
-  auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS+Adam");
+  auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS4");
   auto objective = input.getOptional<std::string>(6, "objective").value_or("LL");
-  std::map<std::string, std::string> params;
+  MLPKriging::Parameters mparams;
+  std::map<std::string, std::string> tuning;
   if (nrhs > 7)
-    params = structToStringMap(prhs[7]);
+    splitParameters(prhs[7], mparams, tuning);
+  auto method = input.getOptional<std::string>(8, "method").value_or("exact");
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
   mk->fit(input.get<arma::vec>(1, "y vector"),
           input.get<arma::mat>(2, "X matrix"),
@@ -127,7 +167,9 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
           normalize,
           optim,
           objective,
-          params);
+          mparams,
+          tuning,
+          method);
 }
 
 void predict(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -155,13 +197,18 @@ void simulate(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{4, 5}};
+                 RequiresArg::Range{4, 6}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
   auto nsim = input.get<int32_t>(1, "nsim");
   auto seed = input.get<int32_t>(2, "seed");
   bool will_update = input.getOptional<bool>(4, "will_update").value_or(false);
-  auto result = mk->simulate(nsim, seed, input.get<arma::mat>(3, "X_n matrix"), will_update);
+  // simulate(ref, nsim, seed, X_n [, will_update [, with_noise]]): with_noise
+  // holds observation-noise VARIANCES (raw y scale, like the fit's noise), a
+  // scalar or one per row of X_n; empty / omitted: no noise. Negative / NaN
+  // values raise (std::invalid_argument)
+  auto with_noise = input.getOptional<arma::vec>(5, "with_noise").value_or(arma::vec{});
+  auto result = mk->simulate(nsim, seed, input.get<arma::mat>(3, "X_n matrix"), will_update, with_noise);
   output.set(0, result, "simulated values");
 }
 
@@ -206,17 +253,15 @@ void logLikelihoodFun(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) 
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{2, 4}};
-  MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 3}};
+                 RequiresArg::Range{2, 3}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 2}};
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
 
   const bool return_grad = flag_output_compliance(input, 2, "return_grad", output, 1);
-  const bool return_hess = flag_output_compliance(input, 3, "return_hess", output, 2);
 
-  auto [ll, grad, hess] = mk->logLikelihoodFun(input.get<arma::vec>(1, "theta vector"), return_grad, return_hess);
+  auto [ll, grad] = mk->logLikelihoodFun(input.get<arma::vec>(1, "theta vector"), return_grad);
   output.set(0, ll, "log-likelihood value");
   output.setOptional(1, grad, "log-likelihood gradient");
-  output.setOptional(2, hess, "log-likelihood hessian");
 }
 
 void logLikelihood(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -237,6 +282,16 @@ void kernel(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
   output.set(0, mk->kernel(), "kernel name");
+}
+
+void method(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
+  output.set(0, mk->method(), "method name");
 }
 
 void X(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -369,6 +424,16 @@ void beta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   output.set(0, mk->beta(), "beta");
 }
 
+void mlp_params(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
+  output.set(0, mk->mlp_params(), "mlp_params vector");
+}
+
 void theta(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
@@ -431,6 +496,36 @@ void activation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   output.set(0, mk->activation(), "activation name");
 }
 
+void objective(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
+  output.set(0, mk->objective(), "objective");
+}
+
+void chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
+  output.set(0, mk->chol_jitter(), "chol_jitter");
+}
+
+void model_chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
+  output.set(0, mk->model_chol_jitter(), "model_chol_jitter");
+}
+
 void copy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
@@ -438,12 +533,7 @@ void copy(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   const auto* mk = input.getObjectFromRef<MLPKriging>(0, "MLPKriging reference");
-  // Re-construct since MLPKriging is not copyable (contains unique_ptr)
-  auto mk_copy = buildObject<MLPKriging>(mk->hidden_dims(), mk->d_out(), mk->activation(), mk->kernel());
-  if (mk->is_fitted()) {
-    auto* mk_ptr = reinterpret_cast<MLPKriging*>(mk_copy);
-    mk_ptr->fit(mk->y(), mk->X());
-  }
+  auto mk_copy = buildObject<MLPKriging>(*mk, ExplicitCopySpecifier{});  // deep copy, no refit
   output.set(0, mk_copy, "copied object reference");
 }
 

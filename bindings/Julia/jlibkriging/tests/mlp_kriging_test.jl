@@ -35,6 +35,7 @@ end
 
         @test kernel(k) == "gauss"
         @test activation(k) == "selu"
+        @test objective(k) == "LL"
         @test hidden_dims(k) == [16, 8]
         @test feature_dim(k) == 2
         @test sigma2(k) > 0
@@ -180,5 +181,62 @@ end
         result = predict(k, X)
         @test length(result.mean) == 10
         @test all(isfinite.(result.mean))
+    end
+
+    @testset "Simulate with_noise holds variances" begin
+        X = reshape(collect(range(0.01, 0.99; length=10)), :, 1)
+        y = [f_test(x) for x in X[:, 1]]
+        k = MLPKriging(y, X, [8], 2; activation="tanh", kernel="gauss",
+                       parameters=Dict("max_iter_adam" => "100"))
+        Xn = reshape([0.15, 0.45, 0.85], :, 1)
+        var_n = [0.02, 0.1, 0.3]
+        # default call unchanged (no noise); same seed: identical latent draws
+        s0 = simulate(k, 5000, 7, Xn)
+        @test size(s0) == (3, 5000)
+        @test simulate(k, 5000, 7, Xn; with_noise=nothing) == s0
+        d = simulate(k, 5000, 7, Xn; with_noise=var_n) .- s0
+        m = sum(d; dims=2) ./ size(d, 2)
+        emp_var = vec(sum((d .- m) .^ 2; dims=2) ./ (size(d, 2) - 1))
+        @test all(abs.(emp_var ./ var_n .- 1) .< 0.15)
+        d1 = simulate(k, 5000, 8, Xn; with_noise=0.2) .- simulate(k, 5000, 8, Xn)
+        m1 = sum(d1; dims=2) ./ size(d1, 2)
+        emp_var1 = vec(sum((d1 .- m1) .^ 2; dims=2) ./ (size(d1, 2) - 1))
+        @test all(abs.(emp_var1 ./ 0.2 .- 1) .< 0.15)
+        # invalid variances raise
+        @test_throws ErrorException simulate(k, 10, 7, Xn; with_noise=-var_n)
+        @test_throws ErrorException simulate(k, 10, 7, Xn; with_noise=[0.1, NaN, 0.1])
+        @test_throws ErrorException simulate(k, 10, 7, Xn; with_noise=true)
+    end
+    @testset "explicit theta and mlp_params" begin
+        X = hcat(collect(range(0.01, 0.99; length=8)), collect(range(0.9, 0.1; length=8)))
+        y = sin.(3 .* X[:, 1]) .+ X[:, 2] .^ 2
+        k0 = MLPKriging(y, X, [3], 2; activation="tanh", optim="none")
+        w = [((k * 7) % 11 - 5) / 10 for k in 1:length(mlp_params(k0))]
+        k = MLPKriging(y, X, [3], 2; activation="tanh", optim="none", theta=[0.3, 0.4], mlp_params=w)
+        @test vec(theta(k)) == [0.3, 0.4]
+        @test vec(mlp_params(k)) == w
+        fit!(k, y, X; optim="none", theta=[0.5, 0.6], mlp_params=-w)
+        @test vec(theta(k)) == [0.5, 0.6]
+        @test vec(mlp_params(k)) == -w
+    end
+    @testset "copy is the same model, not a refit" begin
+        X = hcat(collect(range(0.01, 0.99; length=10)), collect(range(0.9, 0.1; length=10)))
+        X[4, 2] = 0.2
+        y = sin.(3 .* X[:, 1]) .+ X[:, 2] .^ 2
+        Xn = [0.05 0.95; 0.5 0.5; 0.77 0.21]
+        k = MLPKriging([3], 2; activation="tanh")
+        fit!(k, y, X; regmodel="linear", normalize=true, optim="Adam",
+             parameters=Dict("max_iter_adam" => "20"))
+        c = copy(k)
+        @test theta(c) == theta(k)
+        @test mlp_params(c) == mlp_params(k)
+        @test sigma2(c) == sigma2(k)
+        @test predict(c, Xn).mean == predict(k, Xn).mean
+        @test predict(c, Xn).stdev == predict(k, Xn).stdev
+        @test simulate(c, 3, 7, Xn) == simulate(k, 3, 7, Xn)
+        update!(c, [0.4], [0.3 0.3]; refit=false)
+        @test length(jlibkriging.y(c)) == 11
+        @test length(jlibkriging.y(k)) == 10
+        @test !is_fitted(copy(MLPKriging([3], 2)))
     end
 end

@@ -441,7 +441,7 @@ test_that("noise(), warp_params(), optim(), objective() accessors work", {
   k <- WarpKriging(y, X, warping = "kumaraswamy", kernel = "gauss",
                    parameters = list(max_iter_adam = "80"))
 
-  expect_identical(k$optim(), "BFGS+Adam")
+  expect_identical(k$optim(), "BFGS")
   expect_identical(k$objective(), "LL")
   expect_length(noise(k), 0L)             # fitted noise-free
   wp <- warp_params(k)
@@ -497,24 +497,115 @@ test_that("per-observation noise vector is accepted and stored", {
   expect_equal(as.numeric(noise(k)), nv, tolerance = 1e-10)
 })
 
-test_that("update(refit=FALSE) keeps hyper-parameters fixed; noise_u round-trips", {
+test_that("update(refit=FALSE) keeps theta and the warps fixed; noise_u round-trips", {
   X <- as.matrix(seq(0.01, 0.79, length.out = 8))
   y <- f1d(X)
   k <- WarpKriging(y, X, warping = "kumaraswamy", kernel = "gauss",
                    parameters = list(max_iter_adam = "120"))
-  th0 <- theta(k); s0 <- sigma2(k); b0 <- beta(k)
+  th0 <- theta(k); w0 <- warp_params(k); s0 <- sigma2(k)
 
+  # beyond the training range: the kumaraswamy warp extends linearly there
+  # (they used to land on its bound, a singular covariance, sigma2 ~ 1e12)
   Xu <- as.matrix(c(0.85, 0.92)); yu <- f1d(Xu)
   k2 <- copy(k)
   update(k2, yu, Xu, refit = FALSE)
-  expect_equal(theta(k2),  th0, tolerance = 1e-10)
-  expect_equal(sigma2(k2), s0,  tolerance = 1e-10)
-  expect_equal(beta(k2),   b0,  tolerance = 1e-10)
+  expect_equal(theta(k2), th0, tolerance = 1e-10)
+  expect_equal(warp_params(k2), w0, tolerance = 1e-10)
   expect_equal(nrow(k2$X()), nrow(k$X()) + 2L)
+  expect_equal(nrow(k$X()), 8L)  # the copy is independent
+  # beta and sigma2, estimated at the fit, are re-estimated on the extended
+  # data (as Kriging does): the same as updating the original
+  update(k, yu, Xu, refit = FALSE)
+  expect_equal(sigma2(k2), sigma2(k), tolerance = 1e-12)
+  expect_equal(beta(k2), beta(k), tolerance = 1e-12)
+  expect_true(is.finite(sigma2(k2)) && sigma2(k2) < 100 * s0)
 
   # a noise-fitted model requires noise_u on update
   kn <- WarpKriging(y, X, warping = "affine", kernel = "gauss",
                     noise = rep(1e-4, 8), parameters = list(max_iter_adam = "60"))
   expect_error(update(copy(kn), yu, Xu, refit = FALSE), regexp = "noise")
   expect_no_error(update(copy(kn), yu, Xu, refit = FALSE, noise_u = rep(1e-4, 2)))
+})
+
+test_that("logLikelihood() is the objective at the committed parameters after update (#465)", {
+  # It was the committed exact model's log-likelihood after update(refit=FALSE).
+  set.seed(3)
+  X <- matrix(runif(60), ncol = 2)
+  fx <- function(X) sin(6 * X[, 1]) + cos(4 * X[, 2])
+  y <- fx(X)
+  Xu <- matrix(runif(8), ncol = 2); yu <- fx(Xu)
+  for (cfg in list(c("none", "gauss"), c("kumaraswamy", "matern3_2"))) {
+    k <- WarpKriging(y, X, warping = cfg[1], kernel = cfg[2])
+    for (refit in c(FALSE, TRUE)) {
+      m <- copy(k)
+      update(m, yu, Xu, refit = refit)
+      ll_fun <- logLikelihoodFun(m, theta(m), return_grad = FALSE)$logLikelihood
+      expect_equal(logLikelihood(m), ll_fun, tolerance = 1e-6)
+    }
+  }
+})
+
+# -- #503: a single joint spec (mlp_joint) is passed unchanged, any d --------
+
+joint_spec <- "mlp_joint(8:4,2,selu)"
+joint_params <- list(max_iter_bfgs = "40", calibration_folds = "0")
+joint_data <- function(d, n = 12) {
+  set.seed(7)
+  X <- matrix(runif(n * d), ncol = d)
+  list(X = X, y = sin(3 * X[, 1]) + rowSums(X^2))
+}
+
+test_that("a single mlp_joint spec is not recycled, for d = 1, 2, 5 (#503)", {
+  for (d in c(1L, 2L, 5L)) {
+    dat <- joint_data(d)
+    k <- WarpKriging(dat$y, dat$X, warping = joint_spec, kernel = "gauss",
+                     optim = "BFGS4", parameters = joint_params)
+    expect_identical(warping(k), joint_spec)
+    expect_equal(feature_dim(k), 2)
+    expect_length(theta(k), 2L)
+    p <- predict(k, dat$X[1:4, , drop = FALSE], return_stdev = TRUE)
+    expect_length(p$mean, 4L)
+    expect_true(all(is.finite(p$mean)) && all(is.finite(p$stdev)))
+    expect_true(is.finite(logLikelihood(k)))
+  }
+})
+
+test_that("WarpKriging(mlp_joint) is the same fit as the raw binding call and MLPKriging (#503)", {
+  for (d in c(1L, 2L, 5L)) {
+    dat <- joint_data(d)
+    k <- WarpKriging(dat$y, dat$X, warping = joint_spec, kernel = "gauss",
+                     optim = "BFGS4", parameters = joint_params)
+    raw <- rlibkriging:::warpKriging_new(dat$y, dat$X, joint_spec, "gauss",
+                                         "constant", FALSE, "BFGS4", "LL",
+                                         joint_params, NULL, "exact")
+    expect_equal(logLikelihood(k), rlibkriging:::warpKriging_logLikelihood(raw),
+                 tolerance = 1e-10)
+    expect_equal(as.numeric(theta(k)), as.numeric(rlibkriging:::warpKriging_theta(raw)),
+                 tolerance = 1e-10)
+    # and as MLPKriging, the same model through another class (same C++ path)
+    m <- MLPKriging(dat$y, dat$X, hidden_dims = c(8, 4), d_out = 2,
+                    activation = "selu", kernel = "gauss", optim = "BFGS4",
+                    parameters = joint_params)
+    expect_equal(logLikelihood(k), logLikelihood(m), tolerance = 1e-10)
+    expect_equal(as.numeric(theta(k)), as.numeric(theta(m)), tolerance = 1e-10)
+  }
+})
+
+test_that("a single per-variable spec is still recycled (#503)", {
+  set.seed(2)
+  X <- matrix(runif(20), ncol = 2)
+  y <- rowSums(X^2)
+  k <- WarpKriging(y, X, warping = "mlp(4,1,tanh)", kernel = "gauss",
+                   parameters = list(max_iter_bfgs = "20"))
+  expect_identical(warping(k), rep("mlp(4,1,tanh)", 2))
+  expect_true(rlibkriging:::.is_joint_warping(" MLP_Joint (16:8,2,selu) "))
+  expect_true(rlibkriging:::.is_joint_warping("mlp_joint"))
+  expect_false(rlibkriging:::.is_joint_warping("mlp_jointx(4)"))
+  expect_false(rlibkriging:::.is_joint_warping(c(joint_spec, "none")))
+})
+
+test_that("mlp_joint with a string column gives a clear error (#503)", {
+  X <- data.frame(a = c(0.1, 0.5, 0.9, 0.3), b = c("u", "v", "u", "v"))
+  expect_error(WarpKriging(c(1, 2, 3, 4), X, warping = joint_spec),
+               regexp = "mlp_joint")
 })

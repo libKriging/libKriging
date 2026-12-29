@@ -5,6 +5,11 @@
 
 #include "libKriging/libKriging_exports.h"
 
+// Process-wide settings, configuration-before-use: set them before starting
+// fits from several threads, not while calls run. Reads from concurrent calls
+// are safe; a set concurrent with a running call is a data race, and a fit
+// reads several of them at different times, so it could mix two
+// configurations (docs/dev/rationalization/T6-thread-safety.md).
 class Optim {
  public:
   static bool reparametrize;
@@ -16,7 +21,6 @@ class Optim {
   static std::function<arma::vec(const arma::vec&)> reparam_from;
   static std::function<double(const double&, const double&)> reparam_from_deriv_;
   static std::function<arma::vec(const arma::vec&, const arma::vec&)> reparam_from_deriv;
-  static std::function<arma::mat(const arma::vec&, const arma::vec&, const arma::mat&)> reparam_from_deriv2;
 
   // Parse an optimizer method string of the form "<prefix><N>[<suffix>]".
   // Returns {base_method_without_N, multistart_count}.
@@ -43,9 +47,31 @@ class Optim {
   LIBKRIGING_EXPORT static void set_theta_upper_factor(double _theta_upper_factor);
   LIBKRIGING_EXPORT static double get_theta_upper_factor();
 
+  // Flat starting points of the multistart (#517): a random start whose mean
+  // nearest-neighbour correlation is below this value (R ~ I: the objective
+  // is flat there, its gradient ~ 0, and the optimizer does not move) is moved
+  // along log(theta) towards the upper bound until it reaches it. 0: off
+  // (the starts of 2.0.0-rc2 and before). Default 1e-3.
+  // Exact (non Vecchia / Nystrom) Kriging fits.
+  static double flat_start_correlation;
+  LIBKRIGING_EXPORT static void set_flat_start_correlation(double _flat_start_correlation);
+  LIBKRIGING_EXPORT static double get_flat_start_correlation();
+
   static bool variogram_bounds_heuristic;
   LIBKRIGING_EXPORT static void use_variogram_bounds_heuristic(bool _variogram_bounds_heuristic);
   LIBKRIGING_EXPORT static bool variogram_bounds_heuristic_used();
+
+  // Extension of the theta upper bound (#519): when a BFGS run of an exact
+  // Kriging fit ends with ranges at their upper bound (inactive or linear
+  // inputs: the objective keeps improving with the range), their bound is
+  // multiplied by 10 and BFGS continues from that point, until no range is at
+  // its bound or the bound reaches this factor times the one of
+  // theta_upper_factor's. A fit with no range at the bound is unchanged.
+  // A value <= theta_upper_factor: off (the fits of 2.0.0-rc2 and before).
+  // Default 1000.
+  static double theta_upper_limit_factor;
+  LIBKRIGING_EXPORT static void set_theta_upper_limit_factor(double _theta_upper_limit_factor);
+  LIBKRIGING_EXPORT static double get_theta_upper_limit_factor();
 
   // Log levels
   static constexpr int log_none = 0;
@@ -59,7 +85,14 @@ class Optim {
   LIBKRIGING_EXPORT static void set_log_level(int t);
   LIBKRIGING_EXPORT static int get_log_level();
 
-  static int max_restart;  // eg. for wrong convergence to bounds
+  // Restarts of one optimizer start (Kriging, WarpKriging) when it converges to
+  // a bound or to a worse objective than the previous run, at most this many
+  // times (default 10); 0 = no restart. Also the maximum number of resumes of
+  // a Kriging start that stopped on the relative reduction of the objective
+  // with a projected gradient still large (#534).
+  static int max_restart;
+  LIBKRIGING_EXPORT static void set_max_restart(int max_restart_val);
+  LIBKRIGING_EXPORT static int get_max_restart();
 
   static int max_iteration;
   LIBKRIGING_EXPORT static void set_max_iteration(int max_iteration_val);
@@ -73,48 +106,8 @@ class Optim {
   LIBKRIGING_EXPORT static void set_objective_rel_tolerance(double objective_rel_tolerance_val);
   LIBKRIGING_EXPORT static double get_objective_rel_tolerance();
 
-  // Thread startup delay for BFGS multistart optimization (in milliseconds)
-  // Purpose: Stagger worker thread initialization to avoid race conditions
-  // 
-  // Background:
-  //   When multiple threads start simultaneously in BFGS multistart, they can
-  //   encounter race conditions during initialization, particularly with:
-  //   - Armadillo matrix memory allocation
-  //   - Thread-local RNG initialization
-  //   - Internal library state setup
-  //
-  // Investigation results (with exact equivalence test):
-  //   - 1ms delay:  FAILED - threads too close, race conditions observed
-  //                 Small differences in results (sigma2 diff ~1.3)
-  //   - 10ms delay: SUCCESS - exact equivalence achieved (diff == 0.0)
-  //   - 100ms delay: SUCCESS - exact equivalence, but unnecessary overhead
-  //
-  // Recommendation: 10ms provides the minimum safe delay to ensure:
-  //   - Deterministic behavior (BFGS20 == best of 20×BFGS1)
-  //   - Minimal overhead (max 190ms for 20 threads)
-  //   - Perfect reproducibility across runs
-  //
-  // Usage: Each worker thread i waits (i × thread_start_delay_ms) milliseconds
-  //        before beginning optimization work.
-  static int thread_start_delay_ms;
-  LIBKRIGING_EXPORT static void set_thread_start_delay_ms(int delay_ms);
-  LIBKRIGING_EXPORT static int get_thread_start_delay_ms();
-
-  // Thread pool size for BFGS multistart optimization
-  // Purpose: Limit concurrent threads to avoid oversubscription
-  //
-  // Default: ncpu/8 (conservative to allow nested BLAS parallelism)
-  // - Each worker thread can use multiple CPU cores for BLAS operations
-  // - Prevents thread thrashing and memory bandwidth saturation
-  // - Can be set to 0 to use unlimited threads (one per multistart)
-  //
-  // Example: On a 20-core system:
-  //   - pool_size = 20/8 = 2 workers at a time
-  //   - Each worker uses ~10 BLAS threads (20/2)
-  //   - BFGS20 runs as 10 batches of 2 workers each
-  static int thread_pool_size;
-  LIBKRIGING_EXPORT static void set_thread_pool_size(int pool_size);
-  LIBKRIGING_EXPORT static int get_thread_pool_size();
+  // The thread settings (budget, multistart pool, start delay, small-problem
+  // BLAS rule) are in Parallel (Parallel.hpp) since 2.0 (#468).
 };
 
 #endif  // LIBKRIGING_SRC_LIB_INCLUDE_LIBKRIGING_LINLIBKRIGING_SRC_LIB_INCLUDE_LIBKRIGING_OPTIM_HPPEARALGEBRA_HPP

@@ -1,3 +1,5 @@
+// assert() is the check of this test: keep it in Release builds
+#undef NDEBUG
 #define _USE_MATH_DEFINES  // required for Visual Studio
 /**
  * @file test_WarpKriging.cpp
@@ -743,7 +745,7 @@ static void test_loglikelihood_fun() {
   // check is well-conditioned (avoids truncation-noise at large-theta plateaus
   // where a stochastic optimizer may stop).
   arma::vec theta = {0.3};
-  auto [ll, grad, hess] = model.logLikelihoodFun(theta, true, false);
+  auto [ll, grad] = model.logLikelihoodFun(theta, true);
 
   std::cout << "  LL at theta=0.3:        " << ll << std::endl;
   std::cout << "  Gradient norm:          " << arma::norm(grad) << std::endl;
@@ -756,8 +758,8 @@ static void test_loglikelihood_fun() {
     arma::vec tp = theta, tm = theta;
     tp(k) += h;
     tm(k) -= h;
-    auto [llp, _a, _b] = model.logLikelihoodFun(tp, false, false);
-    auto [llm, _c, _d] = model.logLikelihoodFun(tm, false, false);
+    auto [llp, _a] = model.logLikelihoodFun(tp, false);
+    auto [llm, _c] = model.logLikelihoodFun(tm, false);
     grad_num(k) = (llp - llm) / (2.0 * h);
   }
   double rel = arma::norm(grad - grad_num) / (arma::norm(grad_num) + 1e-12);
@@ -1183,6 +1185,21 @@ void test_parallel_multistart() {
     assert(std::isfinite(ll));
   }
 
+  // Starting points come from Random (as Kriging), reset to its seed at each
+  // fit: same result whatever the Armadillo RNG state.
+  {
+    arma::arma_rng::set_seed(1);
+    WarpKriging a({"kumaraswamy"}, "gauss");
+    a.fit(y, X, Trend::RegressionModel::Constant, true, "BFGS3", "LL");
+    arma::arma_rng::set_seed(2);
+    arma::vec u = arma::randu<arma::vec>(10);  // move the Armadillo RNG further
+    WarpKriging b({"kumaraswamy"}, "gauss");
+    b.fit(y, X, Trend::RegressionModel::Constant, true, "BFGS3", "LL");
+    std::cout << "  BFGS3 same Random seed: " << a.logLikelihood() << " / " << b.logLikelihood() << std::endl;
+    assert(arma::approx_equal(a.theta(), b.theta(), "absdiff", 1e-12));
+    assert(a.logLikelihood() == b.logLikelihood());
+  }
+
   std::cout << "  PASSED\n" << std::endl;
 }
 
@@ -1388,7 +1405,7 @@ static void test_none_warp_vs_kriging_ll() {
 
     for (double tv : theta_vals) {
       arma::vec th = arma::ones<arma::vec>(tc.d) * tv;
-      auto [wk_ll, wk_grad, wk_hess] = wk.logLikelihoodFun(th, true, false);
+      auto [wk_ll, wk_grad] = wk.logLikelihoodFun(th, true);
       auto [kr_ll, kr_grad] = kr.logLikelihoodFun(th, true, false);
 
       double ll_diff = std::abs(wk_ll - kr_ll);
@@ -1478,7 +1495,7 @@ static void test_none_warp_with_noise_vs_noise_kriging_ll() {
     nk_ts.head(nk_th.n_elem) = nk_th;
     nk_ts(nk_th.n_elem) = nk_s2;
     auto [nk_ll_at_nk, nk_g_at_nk] = nk.logLikelihoodFun(nk_ts, false, false);
-    auto [wk_ll_at_nk, wk_g_at_nk, wk_h_at_nk] = wk.logLikelihoodFun(nk_th, false, false);
+    auto [wk_ll_at_nk, wk_g_at_nk] = wk.logLikelihoodFun(nk_th, false);
     // Note: WK's logLikelihoodFun re-does inner Brent, so it returns the
     // concentrated-σ² LL — which should be ≥ NK's LL at the given (θ, σ²=s2_fix).
     // Stricter check: WK at (θ, σ²_MLE(θ)) ≥ NK at (θ, any σ²).
@@ -1521,14 +1538,14 @@ static void test_simulate_and_update_simulate_with_noise() {
   assert(sim0.n_cols == (arma::uword)nsim);
   assert(sim0.is_finite());
 
-  // Case B: scalar sampling std-dev at X_n, with_noise = 0.1.
-  arma::mat sim1 = wk.simulate(nsim, 1234, X_n, /*will_update=*/true, arma::vec{0.1});
+  // Case B: scalar sampling noise variance at X_n, with_noise = 0.01.
+  arma::mat sim1 = wk.simulate(nsim, 1234, X_n, /*will_update=*/true, arma::vec{0.01});
   assert(sim1.n_rows == m);
   assert(sim1.is_finite());
 
-  // Case C: per-point std-dev vector.
-  arma::vec per_point_sd = 0.05 + 0.05 * arma::randu<arma::vec>(m);
-  arma::mat sim2 = wk.simulate(nsim, 1234, X_n, /*will_update=*/true, per_point_sd);
+  // Case C: per-point noise variance vector.
+  arma::vec per_point_var = arma::square(0.05 + 0.05 * arma::randu<arma::vec>(m));
+  arma::mat sim2 = wk.simulate(nsim, 1234, X_n, /*will_update=*/true, per_point_var);
   assert(sim2.n_rows == m);
   assert(sim2.is_finite());
 
@@ -1556,11 +1573,12 @@ static void test_simulate_and_update_simulate_with_noise() {
   }
   assert(reuse_diff < 1e-8);
 
-  // Missing noise_u when model has noise should throw.
+  // Missing noise_u when model has noise should throw (std::invalid_argument,
+  // as Kriging::update_simulate(y_u, X_u) on a heterogeneous model).
   bool threw_empty = false;
   try {
     wk.update_simulate(y_u, X_u, arma::vec{});
-  } catch (const std::runtime_error&) {
+  } catch (const std::invalid_argument&) {
     threw_empty = true;
   }
   assert(threw_empty);
@@ -1634,6 +1652,44 @@ static void test_clone_preserves_parameters() {
   assert(!arma::approx_equal(original.theta(), copy.theta(), "absdiff", 1e-12)
          || !arma::approx_equal(original.beta(), copy.beta(), "absdiff", 1e-12)
                 && "clone: original should be unaffected by re-fitting the copy");
+
+  std::cout << "  PASSED\n" << std::endl;
+}
+
+static void test_explicit_copy() {
+  std::cout << "=== Test: WarpKriging(other, ExplicitCopySpecifier) is the same model ===" << std::endl;
+
+  arma::vec X_train = arma::linspace(0.01, 0.99, 8);
+  arma::mat X_mat(X_train.n_elem, 1);
+  X_mat.col(0) = X_train;
+  arma::vec y(X_train.n_elem);
+  for (arma::uword i = 0; i < X_train.n_elem; ++i)
+    y(i) = f1d(X_train(i));
+
+  WarpKriging original({"kumaraswamy"}, "matern5_2");
+  original.fit(y, X_mat, Trend::RegressionModel::Linear, true, "Adam", "LL", {{"max_iter_adam", "50"}});
+  WarpKriging copy(original, ExplicitCopySpecifier{});
+  // clone_for_thread() keeps what a fit needs; the explicit copy keeps the settings too
+  if (copy.optim() != original.optim() || copy.objective() != original.objective() || copy.method() != original.method()
+      || copy.normalize() != original.normalize() || copy.regmodel() != original.regmodel()
+      || copy.kernel() != original.kernel() || arma::any(copy.theta() != original.theta())
+      || arma::any(copy.warp_params() != original.warp_params()) || copy.sigma2() != original.sigma2()
+      || copy.logLikelihood() != original.logLikelihood())
+    throw std::runtime_error("explicit copy: different settings or parameters");
+  arma::mat xp(5, 1);
+  xp.col(0) = arma::linspace(0.05, 0.95, 5);
+  auto [m0, s0, _c0, _d0, _e0] = original.predict(xp, true, false);
+  auto [m1, s1, _c1, _d1, _e1] = copy.predict(xp, true, false);
+  if (arma::any(m0 != m1) || arma::any(s0 != s1))
+    throw std::runtime_error("explicit copy: different predictions");
+  copy.update(arma::vec{0.3}, arma::mat(1, 1, arma::fill::value(0.5)), false);
+  if (copy.y().n_elem != 9 || original.y().n_elem != 8)
+    throw std::runtime_error("explicit copy: not independent of the original");
+
+  WarpKriging unfitted({"kumaraswamy"}, "gauss");
+  WarpKriging ucopy(unfitted, ExplicitCopySpecifier{});
+  if (ucopy.is_fitted())
+    throw std::runtime_error("explicit copy of an unfitted model is fitted");
 
   std::cout << "  PASSED\n" << std::endl;
 }
@@ -2003,6 +2059,7 @@ int main() {
     test_none_warp_with_noise_vs_noise_kriging_ll();
     test_simulate_and_update_simulate_with_noise();
     test_clone_preserves_parameters();
+    test_explicit_copy();
     test_warp_input_scale_invariance();
     test_warp_input_scale_hardening();
 

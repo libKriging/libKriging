@@ -19,11 +19,23 @@ wk <- WarpKriging(y, X, warping = c("kumaraswamy"), kernel = "gauss")
 
   w(x) = 1 − (1 − x^a)^b,    x ∈ [0, 1], a, b > 0
 
-2 learnable parameters, stored as `log_a`, `log_b` (unconstrained
-reals) so that `a = exp(log_a)`, `b = exp(log_b)` stay positive by
-construction; initialised at a = b = 1 (identity map). Inputs are
-clamped to `[1e−10, 1 − 1e−10]` to keep the transform well-defined at
-the boundaries.
+2 learnable parameters, stored as `log_a`, `log_b` so that
+`a = exp(log_a)`, `b = exp(log_b)` stay positive by construction;
+initialised at a = b = 1 (identity map). The fit bounds them to
+a, b ∈ [1/3, 3]: beyond, the CDF can squeeze most of the training range
+onto a single point, a degenerate maximum of the likelihood
+([#406](https://github.com/libKriging/libKriging/issues/406)); the fit
+also applies the collapse guard described in [README.md](README.md). Inside the
+training range, inputs are clamped to `[1e−10, 1 − 1e−10]` to keep the
+transform well-defined at the boundaries. Beyond it (x < 0 or x > 1 after the
+affine map of the training range onto [0, 1]) the warp extends linearly with
+slope 1, its mean slope on [0, 1]:
+
+  w(x) = w(0) + x  for x < 0,      w(x) = w(1) + (x − 1)  for x > 1
+
+so that inputs outside the training range stay distinct (they used to land on
+the bound, which made the covariance singular when updating or predicting at
+two such points). The extension does not depend on a, b.
 
 - **Input derivative**:
 

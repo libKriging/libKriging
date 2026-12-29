@@ -1,18 +1,24 @@
 #include "libkriging_c.h"
 
 #include <libKriging/Kriging.hpp>
+#include <libKriging/LinearAlgebra.hpp>
 #include <libKriging/MLPKriging.hpp>
 #include <libKriging/MultiOutputKriging.hpp>
 #include <libKriging/NestedKriging.hpp>
+#include <libKriging/Optim.hpp>
+#include <libKriging/Parallel.hpp>
 
 #include <libKriging/Trend.hpp>
 #include <libKriging/WarpKriging.hpp>
 #include <libKriging/utils/ExplicitCopySpecifier.hpp>
 
+#include <memory>
+
 #include <cctype>
 #include <cstring>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,6 +84,33 @@ void* lk_kriging_new(const char* kernel, const char* noise_model) {
   CATCH_RETURN_NULL
 }
 
+// Kriging::Parameters from the optional C arguments (NULL / 0 length: absent)
+static Kriging::Parameters kriging_params(const double* sigma2,
+                                          int is_sigma2_estim,
+                                          const double* theta,
+                                          int theta_n,
+                                          int is_theta_estim,
+                                          const double* beta,
+                                          int beta_n,
+                                          int is_beta_estim,
+                                          const double* nugget,
+                                          int is_nugget_estim) {
+  Kriging::Parameters params;
+  if (sigma2)
+    params.sigma2 = *sigma2;
+  params.is_sigma2_estim = is_sigma2_estim != 0;
+  if (theta && theta_n > 0)
+    params.theta = arma::mat(const_cast<double*>(theta), 1, theta_n, false, true);
+  params.is_theta_estim = is_theta_estim != 0;
+  if (beta && beta_n > 0)
+    params.beta = arma::vec(const_cast<double*>(beta), beta_n, false, true);
+  params.is_beta_estim = is_beta_estim != 0;
+  if (nugget)
+    params.nugget = *nugget;
+  params.is_nugget_estim = is_nugget_estim != 0;
+  return params;
+}
+
 void* lk_kriging_new_fit(const double* y,
                          int n,
                          const double* noise,
@@ -100,25 +133,15 @@ void* lk_kriging_new_fit(const double* y,
                          int beta_n,
                          int is_beta_estim,
                          const double* nugget,
-                         int is_nugget_estim) {
+                         int is_nugget_estim,
+                         const char* method) {
   try {
     auto nm = parse_noise_model(noise_model_str);
     arma::vec y_v(const_cast<double*>(y), n, false, true);
     arma::mat X_m(const_cast<double*>(X), nX, d, false, true);
 
-    Kriging::Parameters params;
-    if (sigma2)
-      params.sigma2 = *sigma2;
-    params.is_sigma2_estim = is_sigma2_estim != 0;
-    if (theta && theta_n > 0)
-      params.theta = arma::mat(const_cast<double*>(theta), 1, theta_n, false, true);
-    params.is_theta_estim = is_theta_estim != 0;
-    if (beta && beta_n > 0)
-      params.beta = arma::vec(const_cast<double*>(beta), beta_n, false, true);
-    params.is_beta_estim = is_beta_estim != 0;
-    if (nugget)
-      params.nugget = *nugget;
-    params.is_nugget_estim = is_nugget_estim != 0;
+    Kriging::Parameters params = kriging_params(
+        sigma2, is_sigma2_estim, theta, theta_n, is_theta_estim, beta, beta_n, is_beta_estim, nugget, is_nugget_estim);
 
     auto* kr = new Kriging(kernel ? kernel : "matern3_2", nm);
     if (nm == Kriging::NoiseModel::Heterogeneous && noise && noise_n > 0) {
@@ -130,7 +153,8 @@ void* lk_kriging_new_fit(const double* y,
               normalize != 0,
               optim ? optim : "BFGS",
               objective ? objective : "LL",
-              params);
+              params,
+              method ? method : "exact");
     } else {
       kr->fit(y_v,
               X_m,
@@ -138,7 +162,8 @@ void* lk_kriging_new_fit(const double* y,
               normalize != 0,
               optim ? optim : "BFGS",
               objective ? objective : "LL",
-              params);
+              params,
+              method ? method : "exact");
     }
     return kr;
   }
@@ -168,11 +193,24 @@ int lk_kriging_fit(void* ptr,
                    const char* regmodel,
                    int normalize,
                    const char* optim,
-                   const char* objective) {
+                   const char* objective,
+                   const double* sigma2,
+                   int is_sigma2_estim,
+                   const double* theta,
+                   int theta_n,
+                   int is_theta_estim,
+                   const double* beta,
+                   int beta_n,
+                   int is_beta_estim,
+                   const double* nugget,
+                   int is_nugget_estim,
+                   const char* method) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::vec y_v(const_cast<double*>(y), n, false, true);
     arma::mat X_m(const_cast<double*>(X), nX, d, false, true);
+    Kriging::Parameters params = kriging_params(
+        sigma2, is_sigma2_estim, theta, theta_n, is_theta_estim, beta, beta_n, is_beta_estim, nugget, is_nugget_estim);
     if (noise && noise_n > 0) {
       arma::vec noise_v(const_cast<double*>(noise), noise_n, false, true);
       k->fit(y_v,
@@ -181,14 +219,18 @@ int lk_kriging_fit(void* ptr,
              Trend::fromString(regmodel ? regmodel : "constant"),
              normalize != 0,
              optim ? optim : "BFGS",
-             objective ? objective : "LL");
+             objective ? objective : "LL",
+             params,
+             method ? method : "exact");
     } else {
       k->fit(y_v,
              X_m,
              Trend::fromString(regmodel ? regmodel : "constant"),
              normalize != 0,
              optim ? optim : "BFGS",
-             objective ? objective : "LL");
+             objective ? objective : "LL",
+             params,
+             method ? method : "exact");
     }
     return 0;
   }
@@ -206,12 +248,13 @@ int lk_kriging_predict(void* ptr,
                        double* stdev_out,
                        double* cov_out,
                        double* mean_deriv_out,
-                       double* stdev_deriv_out) {
+                       double* stdev_deriv_out,
+                       const char* method) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::mat X_m(const_cast<double*>(X_n), m, d, false, true);
     auto [mean_v, stdev_v, cov_m, mean_deriv_m, stdev_deriv_m]
-        = k->predict(X_m, return_stdev != 0, return_cov != 0, return_deriv != 0);
+        = k->predict(X_m, return_stdev != 0, return_cov != 0, return_deriv != 0, method ? method : "exact");
     if (mean_out)
       std::memcpy(mean_out, mean_v.memptr(), mean_v.n_elem * sizeof(double));
     if (stdev_out && return_stdev)
@@ -251,18 +294,22 @@ int lk_kriging_simulate(void* ptr,
                         const double* with_noise,
                         int noise_n,
                         int will_update,
-                        double* sim_out) {
+                        double* sim_out,
+                        const char* method) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::mat X_m(const_cast<double*>(X_n), m, d, false, true);
     arma::mat sim;
+    const std::string meth = method ? method : "exact";
+    // method: "exact", "vecchia", "vecchia(m)" or "nystrom"; with_noise and
+    // with_nugget are passed through (will_update needs "exact")
     if (with_noise && noise_n > 0) {
       arma::vec noise_v(const_cast<double*>(with_noise), noise_n, false, true);
-      sim = k->simulate(nsim, seed, X_m, noise_v, will_update != 0);
+      sim = k->simulate(nsim, seed, X_m, noise_v, will_update != 0, meth);
     } else if (k->noise_model() == Kriging::NoiseModel::Nugget) {
-      sim = k->simulate(nsim, seed, X_m, with_nugget != 0, will_update != 0);
+      sim = k->simulate(nsim, seed, X_m, with_nugget != 0, will_update != 0, meth);
     } else {
-      sim = k->simulate(nsim, seed, X_m, will_update != 0);
+      sim = k->simulate(nsim, seed, X_m, meth, will_update != 0);
     }
     if (sim_out)
       std::memcpy(sim_out, sim.memptr(), sim.n_elem * sizeof(double));
@@ -358,14 +405,13 @@ int lk_kriging_log_likelihood_fun(void* ptr,
                                   const double* theta,
                                   int theta_n,
                                   int return_grad,
-                                  int return_hess,
+                                  int bench,
                                   double* ll_out,
-                                  double* grad_out,
-                                  double* hess_out) {
+                                  double* grad_out) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::vec theta_v(const_cast<double*>(theta), theta_n, false, true);
-    auto [ll, grad] = k->logLikelihoodFun(theta_v, return_grad != 0, false);
+    auto [ll, grad] = k->logLikelihoodFun(theta_v, return_grad != 0, bench != 0);
     if (ll_out)
       *ll_out = ll;
     if (grad_out && return_grad)
@@ -379,12 +425,13 @@ int lk_kriging_leave_one_out_fun(void* ptr,
                                  const double* theta,
                                  int theta_n,
                                  int return_grad,
+                                 int bench,
                                  double* loo_out,
                                  double* grad_out) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::vec theta_v(const_cast<double*>(theta), theta_n, false, true);
-    auto [loo, grad] = k->leaveOneOutFun(theta_v, return_grad != 0, false);
+    auto [loo, grad] = k->leaveOneOutFun(theta_v, return_grad != 0, bench != 0);
     if (loo_out)
       *loo_out = loo;
     if (grad_out && return_grad)
@@ -398,12 +445,13 @@ int lk_kriging_log_marg_post_fun(void* ptr,
                                  const double* theta,
                                  int theta_n,
                                  int return_grad,
+                                 int bench,
                                  double* lmp_out,
                                  double* grad_out) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::vec theta_v(const_cast<double*>(theta), theta_n, false, true);
-    auto [lmp, grad] = k->logMargPostFun(theta_v, return_grad != 0, false);
+    auto [lmp, grad] = k->logMargPostFun(theta_v, return_grad != 0, bench != 0);
     if (lmp_out)
       *lmp_out = lmp;
     if (grad_out && return_grad)
@@ -420,6 +468,14 @@ double lk_kriging_log_likelihood(void* ptr) {
   CATCH_RETURN_NAN
 }
 
+int lk_kriging_log_likelihood_method(void* ptr, const char* method, double* ll_out) {
+  try {
+    *ll_out = static_cast<Kriging*>(ptr)->logLikelihood(std::string(method ? method : "exact"));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
 double lk_kriging_leave_one_out(void* ptr) {
   try {
     return static_cast<Kriging*>(ptr)->leaveOneOut();
@@ -434,11 +490,36 @@ double lk_kriging_log_marg_post(void* ptr) {
   CATCH_RETURN_NAN
 }
 
+int lk_kriging_leave_one_out_method(void* ptr, const char* method, double* loo_out) {
+  try {
+    *loo_out = static_cast<Kriging*>(ptr)->leaveOneOut(std::string(method ? method : "exact"));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_kriging_log_marg_post_method(void* ptr, const char* method, double* lmp_out) {
+  try {
+    *lmp_out = static_cast<Kriging*>(ptr)->logMargPost(std::string(method ? method : "exact"));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
 int lk_kriging_leave_one_out_vec(void* ptr, const double* theta, int theta_n, double* yhat_out, double* stderr_out) {
+  return lk_kriging_leave_one_out_vec_method(ptr, theta, theta_n, "exact", yhat_out, stderr_out);
+}
+
+int lk_kriging_leave_one_out_vec_method(void* ptr,
+                                        const double* theta,
+                                        int theta_n,
+                                        const char* method,
+                                        double* yhat_out,
+                                        double* stderr_out) {
   try {
     auto* k = static_cast<Kriging*>(ptr);
     arma::vec theta_v(const_cast<double*>(theta), theta_n, false, true);
-    auto [yhat, stderr_v] = k->leaveOneOutVec(theta_v);
+    auto [yhat, stderr_v] = k->leaveOneOutVec(theta_v, std::string(method ? method : "exact"));
     if (yhat_out)
       std::memcpy(yhat_out, yhat.memptr(), yhat.n_elem * sizeof(double));
     if (stderr_out)
@@ -484,11 +565,39 @@ const char* lk_kriging_objective(void* ptr) {
   CATCH_RETURN_NULL
 }
 
+double lk_kriging_chol_jitter(void* ptr) {
+  try {
+    return static_cast<Kriging*>(ptr)->chol_jitter();
+  }
+  CATCH_RETURN_NAN
+}
+
+double lk_kriging_model_chol_jitter(void* ptr) {
+  try {
+    return static_cast<Kriging*>(ptr)->model_chol_jitter();
+  }
+  CATCH_RETURN_NAN
+}
+
 int lk_kriging_nystrom_rank(void* ptr) {
   try {
     return static_cast<int>(static_cast<Kriging*>(ptr)->nystrom_rank());
   }
   CATCH_RETURN
+}
+
+int lk_kriging_vecchia_neighbors(void* ptr) {
+  try {
+    return static_cast<int>(static_cast<Kriging*>(ptr)->vecchia_neighbors());
+  }
+  CATCH_RETURN
+}
+
+const char* lk_kriging_method(void* ptr) {
+  try {
+    return static_cast<Kriging*>(ptr)->method().c_str();
+  }
+  CATCH_RETURN_NULL
 }
 
 int lk_kriging_is_normalize(void* ptr) {
@@ -878,20 +987,20 @@ void* lk_warp_kriging_new_fit_noise(const double* y,
 }
 
 int lk_warp_kriging_fit_noise(void* ptr,
-                               const double* y,
-                               int n,
-                               const double* noise,
-                               int n_noise,
-                               const double* X,
-                               int nX,
-                               int d,
-                               const char* regmodel,
-                               int normalize,
-                               const char* optim,
-                               const char* objective,
-                               const char** param_keys,
-                               const char** param_vals,
-                               int n_params) {
+                              const double* y,
+                              int n,
+                              const double* noise,
+                              int n_noise,
+                              const double* X,
+                              int nX,
+                              int d,
+                              const char* regmodel,
+                              int normalize,
+                              const char* optim,
+                              const char* objective,
+                              const char** param_keys,
+                              const char** param_vals,
+                              int n_params) {
   try {
     arma::vec y_vec(const_cast<double*>(y), n, false, true);
     arma::mat X_mat(const_cast<double*>(X), nX, d, false, true);
@@ -916,11 +1025,8 @@ void lk_warp_kriging_delete(void* ptr) {
 
 void* lk_warp_kriging_copy(void* ptr) {
   try {
-    auto* wk = static_cast<WarpKriging*>(ptr);
-    // Deep copy (theta / warp params / noise / GP cache), NOT a re-fit.
-    if (wk->is_fitted())
-      return new WarpKriging(wk->clone_for_thread());
-    return new WarpKriging(wk->warping_strings(), wk->kernel());
+    // Deep copy (theta / warp params / noise / GP cache / settings), NOT a re-fit.
+    return new WarpKriging(*static_cast<WarpKriging*>(ptr), ExplicitCopySpecifier{});
   }
   CATCH_RETURN_NULL
 }
@@ -986,10 +1092,22 @@ int lk_warp_kriging_predict(void* ptr,
   CATCH_RETURN
 }
 
-int lk_warp_kriging_simulate(void* ptr, int nsim, int seed, const double* X_n, int m, int d, int will_update, double* sim_out) {
+int lk_warp_kriging_simulate(void* ptr,
+                             int nsim,
+                             int seed,
+                             const double* X_n,
+                             int m,
+                             int d,
+                             const double* with_noise,
+                             int noise_n,
+                             int will_update,
+                             double* sim_out) {
   try {
     arma::mat X_mat(const_cast<double*>(X_n), m, d, false, true);
-    auto result = static_cast<WarpKriging*>(ptr)->simulate(nsim, seed, X_mat, will_update != 0);
+    arma::vec noise_vec;  // empty: no observation noise
+    if (with_noise && noise_n > 0)
+      noise_vec = arma::vec(const_cast<double*>(with_noise), noise_n, false, true);
+    auto result = static_cast<WarpKriging*>(ptr)->simulate(nsim, seed, X_mat, will_update != 0, noise_vec);
     if (sim_out)
       std::memcpy(sim_out, result.memptr(), result.n_elem * sizeof(double));
     return 0;
@@ -1068,20 +1186,15 @@ int lk_warp_kriging_log_likelihood_fun(void* ptr,
                                        const double* theta,
                                        int theta_n,
                                        int return_grad,
-                                       int return_hess,
                                        double* ll_out,
-                                       double* grad_out,
-                                       double* hess_out) {
+                                       double* grad_out) {
   try {
     arma::vec theta_vec(const_cast<double*>(theta), theta_n, false, true);
-    auto [ll, grad, hess]
-        = static_cast<WarpKriging*>(ptr)->logLikelihoodFun(theta_vec, return_grad != 0, return_hess != 0);
+    auto [ll, grad] = static_cast<WarpKriging*>(ptr)->logLikelihoodFun(theta_vec, return_grad != 0);
     if (ll_out)
       *ll_out = ll;
     if (return_grad && grad_out)
       std::memcpy(grad_out, grad.memptr(), grad.n_elem * sizeof(double));
-    if (return_hess && hess_out)
-      std::memcpy(hess_out, hess.memptr(), hess.n_elem * sizeof(double));
     return 0;
   }
   CATCH_RETURN
@@ -1308,6 +1421,20 @@ const char* lk_warp_kriging_get_objective(void* ptr) {
   }
   CATCH_RETURN_NULL
 }
+
+double lk_warp_kriging_chol_jitter(void* ptr) {
+  try {
+    return static_cast<WarpKriging*>(ptr)->chol_jitter();
+  }
+  CATCH_RETURN_NAN
+}
+
+double lk_warp_kriging_model_chol_jitter(void* ptr) {
+  try {
+    return static_cast<WarpKriging*>(ptr)->model_chol_jitter();
+  }
+  CATCH_RETURN_NAN
+}
 int lk_warp_kriging_cov_mat(void* ptr,
                             const double* X1,
                             int n1,
@@ -1375,6 +1502,28 @@ void* lk_mlp_kriging_new(const int* hidden_dims, int n_hidden, int d_out, const 
   CATCH_RETURN_NULL
 }
 
+// Split the Julia key/value string pairs into MLPKriging's typed seeds
+// (numeric `theta` / `mlp_params`, passed as number-list strings) and the
+// string optimiser knobs.
+static std::pair<MLPKriging::Parameters, std::map<std::string, std::string>> to_mlp_params(const char** keys,
+                                                                                           const char** vals,
+                                                                                           int n) {
+  MLPKriging::Parameters mp;
+  std::map<std::string, std::string> tuning;
+  if (keys && vals) {
+    for (int i = 0; i < n; ++i) {
+      const std::string key = keys[i];
+      if (key == "theta")
+        mp.theta = parse_double_list(vals[i]);
+      else if (key == "mlp_params")
+        mp.mlp_params = parse_double_list(vals[i]);
+      else
+        tuning[key] = vals[i];
+    }
+  }
+  return {mp, tuning};
+}
+
 void* lk_mlp_kriging_new_fit(const double* y,
                              int n,
                              const double* X,
@@ -1395,17 +1544,18 @@ void* lk_mlp_kriging_new_fit(const double* y,
   try {
     arma::vec y_vec(const_cast<double*>(y), n, false, true);
     arma::mat X_mat(const_cast<double*>(X), nX, d, false, true);
-    return new MLPKriging(y_vec,
-                          X_mat,
-                          to_uword_vec(hidden_dims, n_hidden),
-                          static_cast<arma::uword>(d_out),
-                          activation,
-                          kernel,
-                          Trend::fromString(regmodel ? regmodel : "constant"),
-                          normalize != 0,
-                          optim,
-                          objective,
-                          to_param_map(param_keys, param_vals, n_params));
+    auto [mparams, tuning] = to_mlp_params(param_keys, param_vals, n_params);
+    auto mk = std::make_unique<MLPKriging>(
+        to_uword_vec(hidden_dims, n_hidden), static_cast<arma::uword>(d_out), activation, kernel);
+    mk->fit(y_vec,
+            X_mat,
+            Trend::fromString(regmodel ? regmodel : "constant"),
+            normalize != 0,
+            optim,
+            objective,
+            mparams,
+            tuning);
+    return mk.release();
   }
   CATCH_RETURN_NULL
 }
@@ -1416,12 +1566,8 @@ void lk_mlp_kriging_delete(void* ptr) {
 
 void* lk_mlp_kriging_copy(void* ptr) {
   try {
-    auto* mk = static_cast<MLPKriging*>(ptr);
-    auto* clone = new MLPKriging(mk->hidden_dims(), mk->d_out(), mk->activation(), mk->kernel());
-    if (mk->is_fitted()) {
-      clone->fit(mk->y(), mk->X());
-    }
-    return clone;
+    // Deep copy of the model as it is, NOT a re-fit.
+    return new MLPKriging(*static_cast<MLPKriging*>(ptr), ExplicitCopySpecifier{});
   }
   CATCH_RETURN_NULL
 }
@@ -1442,13 +1588,15 @@ int lk_mlp_kriging_fit(void* ptr,
   try {
     arma::vec y_vec(const_cast<double*>(y), n, false, true);
     arma::mat X_mat(const_cast<double*>(X), nX, d, false, true);
+    auto [mparams, tuning] = to_mlp_params(param_keys, param_vals, n_params);
     static_cast<MLPKriging*>(ptr)->fit(y_vec,
                                        X_mat,
                                        Trend::fromString(regmodel ? regmodel : "constant"),
                                        normalize != 0,
                                        optim,
                                        objective,
-                                       to_param_map(param_keys, param_vals, n_params));
+                                       mparams,
+                                       tuning);
     return 0;
   }
   CATCH_RETURN
@@ -1485,10 +1633,22 @@ int lk_mlp_kriging_predict(void* ptr,
   CATCH_RETURN
 }
 
-int lk_mlp_kriging_simulate(void* ptr, int nsim, int seed, const double* X_n, int m, int d, int will_update, double* sim_out) {
+int lk_mlp_kriging_simulate(void* ptr,
+                            int nsim,
+                            int seed,
+                            const double* X_n,
+                            int m,
+                            int d,
+                            const double* with_noise,
+                            int noise_n,
+                            int will_update,
+                            double* sim_out) {
   try {
     arma::mat X_mat(const_cast<double*>(X_n), m, d, false, true);
-    auto result = static_cast<MLPKriging*>(ptr)->simulate(nsim, seed, X_mat, will_update != 0);
+    arma::vec noise_vec;  // empty: no observation noise
+    if (with_noise && noise_n > 0)
+      noise_vec = arma::vec(const_cast<double*>(with_noise), noise_n, false, true);
+    auto result = static_cast<MLPKriging*>(ptr)->simulate(nsim, seed, X_mat, will_update != 0, noise_vec);
     if (sim_out)
       std::memcpy(sim_out, result.memptr(), result.n_elem * sizeof(double));
     return 0;
@@ -1551,20 +1711,15 @@ int lk_mlp_kriging_log_likelihood_fun(void* ptr,
                                       const double* theta,
                                       int theta_n,
                                       int return_grad,
-                                      int return_hess,
                                       double* ll_out,
-                                      double* grad_out,
-                                      double* hess_out) {
+                                      double* grad_out) {
   try {
     arma::vec theta_vec(const_cast<double*>(theta), theta_n, false, true);
-    auto [ll, grad, hess]
-        = static_cast<MLPKriging*>(ptr)->logLikelihoodFun(theta_vec, return_grad != 0, return_hess != 0);
+    auto [ll, grad] = static_cast<MLPKriging*>(ptr)->logLikelihoodFun(theta_vec, return_grad != 0);
     if (ll_out)
       *ll_out = ll;
     if (return_grad && grad_out)
       std::memcpy(grad_out, grad.memptr(), grad.n_elem * sizeof(double));
-    if (return_hess && hess_out)
-      std::memcpy(hess_out, hess.memptr(), hess.n_elem * sizeof(double));
     return 0;
   }
   CATCH_RETURN
@@ -1586,6 +1741,28 @@ const char* lk_mlp_kriging_activation(void* ptr) {
   } catch (...) {
     return "";
   }
+}
+const char* lk_mlp_kriging_get_objective(void* ptr) {
+  try {
+    static thread_local std::string buf;
+    buf = static_cast<MLPKriging*>(ptr)->objective();
+    return buf.c_str();
+  }
+  CATCH_RETURN_NULL
+}
+
+double lk_mlp_kriging_chol_jitter(void* ptr) {
+  try {
+    return static_cast<MLPKriging*>(ptr)->chol_jitter();
+  }
+  CATCH_RETURN_NAN
+}
+
+double lk_mlp_kriging_model_chol_jitter(void* ptr) {
+  try {
+    return static_cast<MLPKriging*>(ptr)->model_chol_jitter();
+  }
+  CATCH_RETURN_NAN
 }
 
 int lk_mlp_kriging_get_normalize(void* ptr) {
@@ -1751,6 +1928,18 @@ int lk_mlp_kriging_get_beta(void* ptr, double* out, int* n) {
   CATCH_RETURN
 }
 
+int lk_mlp_kriging_get_mlp_params(void* ptr, double* out, int* n) {
+  try {
+    arma::vec v = static_cast<MLPKriging*>(ptr)->mlp_params();
+    if (n)
+      *n = static_cast<int>(v.n_elem);
+    if (out)
+      std::memcpy(out, v.memptr(), v.n_elem * sizeof(double));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
 int lk_mlp_kriging_get_theta(void* ptr, double* out, int* n) {
   try {
     arma::vec v = static_cast<MLPKriging*>(ptr)->theta();
@@ -1877,7 +2066,8 @@ void* lk_nested_kriging_new_fit(const double* y,
                                 int is_theta_estim,
                                 const double* beta,
                                 int beta_n,
-                                int is_beta_estim) {
+                                int is_beta_estim,
+                                const char* method) {
   try {
     arma::vec y_v(const_cast<double*>(y), n, false, true);
     arma::mat X_m(const_cast<double*>(X), nX, d, false, true);
@@ -1893,13 +2083,28 @@ void* lk_nested_kriging_new_fit(const double* y,
         optim ? optim : "BFGS",
         objective ? objective : "LL",
         lk_nested_make_params(sigma2, is_sigma2_estim, theta, theta_n, is_theta_estim, beta, beta_n, is_beta_estim),
-        lk_nested_make_warping(warping, n_warping));
+        lk_nested_make_warping(warping, n_warping),
+        method ? method : "exact");
   }
   CATCH_RETURN_NULL
 }
 
 void lk_nested_kriging_delete(void* ptr) {
   delete static_cast<NestedKriging*>(ptr);
+}
+
+const char* lk_nested_kriging_objective(void* ptr) {
+  try {
+    return static_cast<NestedKriging*>(ptr)->objective().c_str();
+  }
+  CATCH_RETURN_NULL
+}
+
+const char* lk_nested_kriging_method(void* ptr) {
+  try {
+    return static_cast<NestedKriging*>(ptr)->method().c_str();
+  }
+  CATCH_RETURN_NULL
 }
 
 int lk_nested_kriging_fit(void* ptr,
@@ -1921,7 +2126,8 @@ int lk_nested_kriging_fit(void* ptr,
                           int is_theta_estim,
                           const double* beta,
                           int beta_n,
-                          int is_beta_estim) {
+                          int is_beta_estim,
+                          const char* method) {
   try {
     auto* k = static_cast<NestedKriging*>(ptr);
     arma::vec y_v(const_cast<double*>(y), n, false, true);
@@ -1933,7 +2139,8 @@ int lk_nested_kriging_fit(void* ptr,
            optim ? optim : "BFGS",
            objective ? objective : "LL",
            lk_nested_make_params(sigma2, is_sigma2_estim, theta, theta_n, is_theta_estim, beta, beta_n, is_beta_estim),
-           lk_nested_make_warping(warping, n_warping));
+           lk_nested_make_warping(warping, n_warping),
+           method ? method : "exact");
     return 0;
   }
   CATCH_RETURN
@@ -2015,6 +2222,374 @@ double lk_nested_kriging_get_sigma2(void* ptr) {
 
 double lk_nested_kriging_get_beta0(void* ptr) {
   return static_cast<NestedKriging*>(ptr)->beta0();
+}
+
+int lk_nested_kriging_get_X(void* ptr, double* out, int* n, int* d) {
+  try {
+    const arma::mat& v = static_cast<NestedKriging*>(ptr)->X();
+    if (n)
+      *n = static_cast<int>(v.n_rows);
+    if (d)
+      *d = static_cast<int>(v.n_cols);
+    if (out)
+      std::memcpy(out, v.memptr(), v.n_elem * sizeof(double));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_nested_kriging_get_y(void* ptr, double* out, int* n) {
+  try {
+    const arma::vec& v = static_cast<NestedKriging*>(ptr)->y();
+    if (n)
+      *n = static_cast<int>(v.n_elem);
+    if (out)
+      std::memcpy(out, v.memptr(), v.n_elem * sizeof(double));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+/* 0-based row indices of group g (0 <= g < nb_groups) */
+int lk_nested_kriging_get_group(void* ptr, int g, int* out, int* n) {
+  try {
+    const auto& groups = static_cast<NestedKriging*>(ptr)->groups();
+    if (g < 0 || static_cast<size_t>(g) >= groups.size())
+      throw std::out_of_range("group index out of range");
+    const arma::uvec& idx = groups[static_cast<size_t>(g)];
+    if (n)
+      *n = static_cast<int>(idx.n_elem);
+    if (out)
+      for (arma::uword i = 0; i < idx.n_elem; ++i)
+        out[i] = static_cast<int>(idx(i));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_nested_kriging_get_warping(void* ptr, char** out, int* n_warping) {
+  try {
+    static thread_local std::vector<std::string> warping;
+    warping = static_cast<NestedKriging*>(ptr)->warping();
+    if (n_warping)
+      *n_warping = static_cast<int>(warping.size());
+    if (out)
+      for (size_t i = 0; i < warping.size(); ++i)
+        out[i] = const_cast<char*>(warping[i].c_str());
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_nested_kriging_set_predict_chunk(void* ptr, int chunk) {
+  try {
+    if (chunk < 1)
+      throw std::invalid_argument("chunk must be >= 1");
+    static_cast<NestedKriging*>(ptr)->set_predict_chunk(static_cast<arma::uword>(chunk));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_nested_kriging_set_warp_subsample(void* ptr, int m) {
+  try {
+    if (m < 1)
+      throw std::invalid_argument("m must be >= 1");
+    static_cast<NestedKriging*>(ptr)->set_warp_subsample(static_cast<arma::uword>(m));
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_nested_kriging_save(void* ptr, const char* filename) {
+  try {
+    static_cast<NestedKriging*>(ptr)->save(filename);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+void* lk_nested_kriging_load(const char* filename) {
+  try {
+    return new NestedKriging(NestedKriging::load(filename));
+  }
+  CATCH_RETURN_NULL
+}
+
+/* ========================================================================== */
+/*  LinearAlgebra settings                                                    */
+/* ========================================================================== */
+
+double lk_linalg_get_chol_jitter(void) {
+  return LinearAlgebra::get_chol_jitter();
+}
+
+int lk_linalg_set_chol_jitter(double jitter) {
+  try {
+    LinearAlgebra::set_chol_jitter(jitter);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_linalg_get_num_nugget(void) {
+  return LinearAlgebra::get_num_nugget();
+}
+
+int lk_linalg_set_num_nugget(double nugget) {
+  try {
+    LinearAlgebra::set_num_nugget(nugget);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_linearalgebra_check(int n_threads, const char** backend, const char** report) {
+  try {
+    static thread_local std::string be, rep;
+    const LinearAlgebra::CheckResult c = LinearAlgebra::check(n_threads);
+    be = c.backend;
+    rep = c.report;
+    *backend = be.c_str();
+    *report = rep.c_str();
+    return c.ok ? 1 : 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_linalg_set_chol_warning(int warn) {
+  try {
+    LinearAlgebra::set_chol_warning(warn != 0);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_linalg_check_chol_rcond(int check) {
+  try {
+    LinearAlgebra::check_chol_rcond(check != 0);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_linalg_chol_rcond_checked(void) {
+  return LinearAlgebra::chol_rcond_checked() ? 1 : 0;
+}
+
+/* ========================================================================== */
+/*  Optim settings                                                            */
+/* ========================================================================== */
+
+int lk_optim_use_reparametrize(int reparametrize) {
+  try {
+    Optim::use_reparametrize(reparametrize != 0);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_optim_is_reparametrized(void) {
+  return Optim::is_reparametrized() ? 1 : 0;
+}
+
+int lk_optim_set_theta_lower_factor(double factor) {
+  try {
+    Optim::set_theta_lower_factor(factor);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_theta_lower_factor(void) {
+  return Optim::get_theta_lower_factor();
+}
+
+int lk_optim_set_theta_upper_factor(double factor) {
+  try {
+    Optim::set_theta_upper_factor(factor);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_theta_upper_factor(void) {
+  return Optim::get_theta_upper_factor();
+}
+
+int lk_optim_set_flat_start_correlation(double value) {
+  try {
+    Optim::set_flat_start_correlation(value);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_flat_start_correlation(void) {
+  return Optim::get_flat_start_correlation();
+}
+
+int lk_optim_use_variogram_bounds_heuristic(int use) {
+  try {
+    Optim::use_variogram_bounds_heuristic(use != 0);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_optim_variogram_bounds_heuristic_used(void) {
+  return Optim::variogram_bounds_heuristic_used() ? 1 : 0;
+}
+
+int lk_optim_set_theta_upper_limit_factor(double factor) {
+  try {
+    Optim::set_theta_upper_limit_factor(factor);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_theta_upper_limit_factor(void) {
+  return Optim::get_theta_upper_limit_factor();
+}
+
+int lk_optim_set_log_level(int level) {
+  try {
+    Optim::set_log_level(level);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_optim_get_log_level(void) {
+  return Optim::get_log_level();
+}
+
+int lk_optim_set_max_iteration(int max_iteration) {
+  try {
+    Optim::set_max_iteration(max_iteration);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_optim_get_max_iteration(void) {
+  return Optim::get_max_iteration();
+}
+
+int lk_optim_set_max_restart(int max_restart) {
+  try {
+    Optim::set_max_restart(max_restart);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_optim_get_max_restart(void) {
+  return Optim::get_max_restart();
+}
+
+int lk_optim_set_gradient_tolerance(double tolerance) {
+  try {
+    Optim::set_gradient_tolerance(tolerance);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_gradient_tolerance(void) {
+  return Optim::get_gradient_tolerance();
+}
+
+int lk_optim_set_objective_rel_tolerance(double tolerance) {
+  try {
+    Optim::set_objective_rel_tolerance(tolerance);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_optim_get_objective_rel_tolerance(void) {
+  return Optim::get_objective_rel_tolerance();
+}
+
+// Parallel (Parallel.hpp): thread budget and its distribution
+int lk_parallel_set_num_threads_percent(double percent) {
+  try {
+    Parallel::set_num_threads_percent(percent);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+double lk_parallel_get_num_threads_percent(void) {
+  return Parallel::get_num_threads_percent();
+}
+
+int lk_parallel_set_thread_pool_size(int pool_size) {
+  try {
+    Parallel::set_thread_pool_size(pool_size);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_parallel_get_thread_pool_size(void) {
+  return Parallel::get_thread_pool_size();
+}
+
+int lk_parallel_set_thread_start_delay_ms(int delay_ms) {
+  try {
+    Parallel::set_thread_start_delay_ms(delay_ms);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_parallel_get_thread_start_delay_ms(void) {
+  return Parallel::get_thread_start_delay_ms();
+}
+
+int lk_parallel_set_blas_threads_min_n(int min_n) {
+  try {
+    Parallel::set_blas_threads_min_n(min_n);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_parallel_get_blas_threads_min_n(void) {
+  return Parallel::get_blas_threads_min_n();
+}
+
+int lk_parallel_set_omp_min_rows(int n) {
+  try {
+    Parallel::set_omp_min_rows(n);
+    return 0;
+  }
+  CATCH_RETURN
+}
+
+int lk_parallel_get_omp_min_rows(void) {
+  return Parallel::get_omp_min_rows();
+}
+
+int lk_parallel_get_num_threads(void) {
+  return Parallel::get_num_threads();
+}
+
+const char* lk_parallel_blas_backend(void) {
+  static thread_local std::string backend;  // valid until the next call of the thread
+  backend = Parallel::blas_backend();
+  return backend.c_str();
+}
+
+int lk_parallel_blas_num_threads(void) {
+  return Parallel::blas_num_threads();
+}
+
+int lk_parallel_omp_enabled(void) {
+  return Parallel::omp_enabled() ? 1 : 0;
 }
 
 /* ========================================================================== */
@@ -2100,7 +2675,7 @@ int lk_mo_kriging_fit(void* ptr,
                     X_m,
                     Trend::fromString(regmodel ? regmodel : "constant"),
                     normalize != 0,
-                    optim ? optim : "BFGS",
+                    optim ? optim : "BFGS4",
                     objective ? objective : "LL",
                     params);
     return 0;

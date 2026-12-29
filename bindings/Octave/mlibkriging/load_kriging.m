@@ -8,6 +8,8 @@ function obj = load_kriging(filename)
             obj = WarpKriging.load(filename);
         case 'MLPKriging'
             obj = MLPKriging.load(filename);
+        case 'NestedKriging'
+            obj = NestedKriging.load(filename);
         case 'MultiOutputKriging'
             obj = MultiOutputKriging.load(filename);
         otherwise

@@ -1,7 +1,10 @@
 name: libKriging release workflow (Matlab binding)
 
 on:
-  workflow_dispatch:  # disabled: requires MATHWORKS_API_TOKEN secret
+  push:
+    tags:
+      - 'v*' # release tag trigger
+  workflow_dispatch:
     inputs:
       release-tag:
         description: 'Release tag'
@@ -94,6 +97,10 @@ jobs:
           echo "ENABLE_OCTAVE_BINDING=off" >> $GITHUB_ENV
           echo "ENABLE_MATLAB_BINDING=on"  >> $GITHUB_ENV
           echo "BUILD_NAME=linux-macos"    >> $GITHUB_ENV
+          echo "MATLAB_RELEASE=R2024b"     >> $GITHUB_ENV
+          # run by the "test Matlab" step: MATLAB is licensed for a public
+          # repository only inside the matlab-actions/run-* actions
+          echo "CTEST_EXCLUDE=^Matlab/"    >> $GITHUB_ENV
 
       - name: pre-install-linux
         shell: bash
@@ -101,11 +108,15 @@ jobs:
           sudo apt update
           sudo apt install liblapack-dev python3-pip
           sudo apt install -qy intel-mkl
+          # Ubuntu 22.04's OpenBLAS 0.3.20 gives wrong results with its Cooperlake
+          # kernels on Xeon 6973P-C runners (docs/dev/parallel.md 4, #429; 101 R tests
+          # failed on the v2.0.0-rc2 release): use its AVX2 kernels, as main.yml.
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
 
       - name: Setup Matlab
-        uses: matlab-actions/setup-matlab@v2
+        uses: matlab-actions/setup-matlab@v3
         with:
-          token: ${{ secrets.MATHWORKS_API_TOKEN }}
+          release: ${{ env.MATLAB_RELEASE }}
 
       - name: install
         shell: bash
@@ -124,27 +135,73 @@ jobs:
         shell: bash
         run: tools/${BUILD_NAME}/build.sh
 
+      - name: runner diagnostics
+        # CPU model / instruction sets and the OpenBLAS kernel picked at run
+        # time: some runners give numerically wrong results (e.g. 101 R tests
+        # failing on one R Linux runner of PR #404, passing on rerun with the
+        # same image; also the v2.0.0-rc2 R release job), which these logs make
+        # it possible to attribute.
+        shell: bash
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            LC_ALL=C lscpu | grep -E "^(Model name|Vendor ID|CPU\(s\)|Thread|Core|Socket|L3)" || true
+            echo "SIMD: $(grep -o -w -E 'avx512[a-z_0-9]*|avx2|fma' /proc/cpuinfo | sort -u | tr '\n' ' ')"
+          else
+            sysctl -n machdep.cpu.brand_string hw.ncpu 2>/dev/null || true
+          fi
+          python3 - <<'PYEOF'
+          import ctypes
+          for name in ("libopenblas.so.0", "libopenblas.dylib"):
+              try:
+                  lib = ctypes.CDLL(name)
+              except OSError:
+                  continue
+              lib.openblas_get_config.restype = ctypes.c_char_p
+              lib.openblas_get_corename.restype = ctypes.c_char_p
+              print(f"{name}: {lib.openblas_get_config().decode()} | core: {lib.openblas_get_corename().decode()}"
+                    f" | threads: {lib.openblas_get_num_threads()}")
+              break
+          else:
+              print("system OpenBLAS: not found")
+          PYEOF
+        if: runner.os != 'Windows'
+
       - name: test
         shell: bash
         run: tools/${BUILD_NAME}/test.sh
 
+      - name: test Matlab
+        uses: matlab-actions/run-command@v3
+        env:
+          # MATLAB bundles an older libstdc++ than the one the MEX file was built against
+          LD_PRELOAD: /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+        with:
+          command: addpath('tools/matlab'), run_mex_tests('build')
+
       - name: Create package
         shell: bash
         run: |
-          VERSION=${GIT_TAG#v}
-          PKG_NAME="libKriging-${VERSION}-matlab"
-          mkdir -p matlab-package
-          if [ -d build/installed ]; then
-            cd build/installed
-            tar czf "../../matlab-package/${PKG_NAME}.tar.gz" .
-          else
-            echo "Warning: build/installed directory not found"
+          set -eo pipefail
+          # same layout as the Octave package (tools/release/octave-release.sh):
+          # the MEX file and the .m classes, to put on the MATLAB path
+          SRC=build/installed/bindings/Matlab
+          if ! ls "${SRC}"/mLibKriging.mex* >/dev/null 2>&1; then
+            echo "::error::no MEX file in ${SRC}: nothing to package"
+            ls -lR build/installed || true
+            exit 1
           fi
+          ldd "${SRC}"/mLibKriging.mex* || true
+          mkdir -p matlab-package
+          PKG="matlab-package/mLibKriging_${GIT_TAG#v}_$(uname -s)-$(uname -m)_MATLAB-${MATLAB_RELEASE}.tgz"
+          tar czvf "${PKG}" -C "${SRC}" .
+          ls -l matlab-package
 
       - name: Archive build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: matlab-artifact
+          if-no-files-found: error
           path: |
             matlab-package
 
@@ -192,7 +249,12 @@ jobs:
             if hub release show "$GIT_TAG" >/dev/null 2>&1; then
               echo "Release $GIT_TAG already exists, skipping creation"
             else
-              hub release create -F RELEASE_NOTE.md "$GIT_TAG"
+              # a release candidate is a GitHub pre-release: never shown as the latest release
+              if [[ "$GIT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]; then
+                hub release create --prerelease -F RELEASE_NOTE.md "$GIT_TAG"
+              else
+                hub release create -F RELEASE_NOTE.md "$GIT_TAG"
+              fi
             fi
           fi
 
@@ -226,11 +288,11 @@ jobs:
       - name: Prepare assets for upload
         shell: bash
         run: |
-          mkdir -p dist
           if [ -d dist ] && [ "$(ls -A dist 2>/dev/null)" ]; then
             find dist -type f -exec ls -lh {} \;
           else
-            echo "No Matlab artifacts to upload"
+            echo "::error::No Matlab artifacts to upload"
+            exit 1
           fi
 
       - name: upload Matlab assets
@@ -241,17 +303,18 @@ jobs:
           set -eo pipefail
           set -x
 
-          mkdir -p dist
           assets=()
           for asset in ./dist/*; do
             if [ -f "$asset" ]; then
               assets+=("-a" "$asset")
             fi
           done
-          if [ ${#assets[@]} -gt 0 ]; then
-            if [ "${{ needs.check-release-consistency.outputs.draft-release }}" == "true" ]; then
-              hub release edit -m "Draft Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
-            else
-              hub release edit -m "Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
-            fi
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "::error::No Matlab asset to upload"
+            exit 1
+          fi
+          if [ "${{ needs.check-release-consistency.outputs.draft-release }}" == "true" ]; then
+            hub release edit -m "Draft Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
+          else
+            hub release edit -m "Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
           fi

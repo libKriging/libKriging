@@ -38,7 +38,11 @@ def main():
     version_major = re.search(r"^set\(KRIGING_VERSION_MAJOR (\d+)\)$", data, re.M)
     version_minor = re.search(r"^set\(KRIGING_VERSION_MINOR (\d+)\)$", data, re.M)
     version_patch = re.search(r"^set\(KRIGING_VERSION_PATCH (\d+)\)$", data, re.M)
+    # pre-release label ("rc1" for 2.0.0-rc1), empty for a release: PEP 440 writes it 2.0.0rc1
+    version_prerelease = re.search(r'^set\(KRIGING_VERSION_PRERELEASE "([a-z0-9]*)"\)$', data, re.M)
     kriging_version = f"{version_major.group(1)}.{version_minor.group(1)}.{version_patch.group(1)}"
+    if version_prerelease:
+        kriging_version += version_prerelease.group(1)
 
     # Packages should be installed in global environment (seen by CMake/C++)
     if not has_requirements("requirements.txt"):
@@ -74,7 +78,15 @@ def main():
         package_data={'pylibkriging': []},
         # https://docs.python.org/3/distutils/setupscript.html#installing-additional-files
         data_files=[('lib/site-packages/pylibkriging/shared_libs', extra_libs)],
-        python_requires='>=3.9',
+        python_requires='>=3.10',
+        classifiers=[
+            'Programming Language :: Python :: 3',
+            'Programming Language :: Python :: 3.10',
+            'Programming Language :: Python :: 3.11',
+            'Programming Language :: Python :: 3.12',
+            'Programming Language :: Python :: 3.13',
+            'Programming Language :: Python :: 3.14',
+        ],
         install_requires=get_requirements("requirements.txt"),  # they should be in C++ build environment
         extras_require={
             # pylibkriging.sklearn (scikit-learn compatible estimators): `pip install pylibkriging[sklearn]`
@@ -133,7 +145,10 @@ class CMakeBuild(build_ext):
                       '-DENABLE_PYTHON_BINDING=on',
                       '-DENABLE_OCTAVE_BINDING=off',
                       '-DENABLE_MATLAB_BINDING=off',
+                      '-DENABLE_JULIA_BINDING=off',
                       '-DBUILD_SHARED_LIBS=off',
+                      '-DSTATIC_LIB=on',  # static armadillo: a self-contained extension (an sdist build has no auditwheel)
+                      '-DLIBKRIGING_BUILD_TESTS=off',  # only the binding: no C++ tests / benchmarks
                       '-DPYTHON_EXECUTABLE=' + sys.executable,
                       f'-DKRIGING_VERSION={self.distribution.get_version()}'
                       ]
@@ -146,6 +161,10 @@ class CMakeBuild(build_ext):
             cmake_args += ['-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_{}={}'.format(cfg.upper(), extdir)]
             if sys.maxsize > 2 ** 32:
                 cmake_args += ['-A', 'x64']
+            # Where CMake looks for OpenBLAS / LAPACK (Miniconda3/Library/lib in the release,
+            # tools/release/python-release.sh); without LAPACK the build fails.
+            if os.environ.get('EXTRA_SYSTEM_LIBRARY_PATH'):
+                cmake_args += ['-DEXTRA_SYSTEM_LIBRARY_PATH=' + os.environ['EXTRA_SYSTEM_LIBRARY_PATH']]
             build_args += ['--', '/m']
         else:
             cmake_args += ['-DCMAKE_BUILD_TYPE=' + cfg]

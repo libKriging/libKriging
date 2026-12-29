@@ -2,31 +2,32 @@
 // MUST BE at the beginning before any other <cmath> include (e.g. in armadillo's headers)
 #define _USE_MATH_DEFINES // required for Visual Studio
 #include <cmath>
+#include <algorithm>
 // clang-format on
 
 #include "libKriging/LinearAlgebra.hpp"
+
+#include <atomic>
 
 #include <thread>
 #ifdef _OPENMP
 #include <omp.h>
 
-// Helper function to safely get optimal thread count
-// Windows MSVC OpenMP can sometimes return unexpected values
-inline int get_optimal_threads(int max_default = 2) {
-  int max_threads = omp_get_max_threads();
-  // Defensive: ensure we get a valid thread count
-  if (max_threads <= 0) {
-    return 1;  // Fallback to serial if OpenMP returns invalid value
-  }
-  return (max_threads > max_default) ? max_default : max_threads;
-}
 #endif
 
 #include "libKriging/Bench.hpp"
 #include "libKriging/Covariance.hpp"
 #include "libKriging/utils/lk_armadillo.hpp"
 
+#include "BlasThreads.hpp"
+#include "OmpLoops.hpp"
+#include "ParallelFor.hpp"
+#include "ThreadBudget.hpp"
+
+#include <cstdlib>
+#include <limits>
 #include <mutex>
+#include <string>
 
 arma::solve_opts::opts LinearAlgebra::default_solve_opts = arma::solve_opts::fast + arma::solve_opts::no_approx;
 
@@ -39,6 +40,46 @@ LIBKRIGING_EXPORT void LinearAlgebra::set_num_nugget(double nugget) {
 LIBKRIGING_EXPORT double LinearAlgebra::get_num_nugget() {
   return LinearAlgebra::num_nugget;
 };
+
+// < 0: per kernel (default)
+double LinearAlgebra::chol_jitter = -1.0;
+
+LIBKRIGING_EXPORT void LinearAlgebra::set_chol_jitter(double x) {
+  LinearAlgebra::chol_jitter = x;
+}
+
+LIBKRIGING_EXPORT double LinearAlgebra::get_chol_jitter() {
+  return LinearAlgebra::chol_jitter;
+}
+
+LIBKRIGING_EXPORT double LinearAlgebra::kernel_chol_jitter(const std::string& kernel) {
+  if (LinearAlgebra::chol_jitter >= 0.0)
+    return LinearAlgebra::chol_jitter;
+  // Smallest values that keep single-start fits in the same optimum across
+  // BLAS thread counts on noise-free data (theta equal to the optimizer
+  // tolerance, rounding still moves it by ~1e-8: tests/CholJitterTest.cpp,
+  // bench/thread-budget/fit_repro_study.cpp, jitter_scale_study.cpp);
+  // matern3_2 and exp never reach the near-singular region there. gauss: 1e-9
+  // is as reproducible as 1e-8 with the log-uniform starts and far less
+  // biased on very smooth functions (docs/dev/CholJitter.md, values per kernel).
+  if (kernel == "gauss")
+    return 1e-9;
+  if (kernel == "matern5_2")
+    return 1e-10;
+  return 0.0;
+}
+
+LIBKRIGING_EXPORT double LinearAlgebra::model_chol_jitter(const std::string& kernel) {
+  return LinearAlgebra::model_chol_jitter(LinearAlgebra::kernel_chol_jitter(kernel));
+}
+
+LIBKRIGING_EXPORT double LinearAlgebra::model_chol_jitter(double /*kernel_jitter*/) {
+  // Exact factorization: the committed model interpolates the observations
+  // (with num_nugget = 1e-10 on the diagonal it misses them by
+  // 1e-10 * |R^-1 (y - F beta)|, 1e-5 for gauss n = 10 at theta ~ 1..10).
+  // safe_chol_lower still adds num_nugget when the Cholesky fails.
+  return 0.0;
+}
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::safe_chol_lower(arma::mat X) {
   return LinearAlgebra::safe_chol_lower_retry(X, 0);
@@ -60,17 +101,141 @@ LIBKRIGING_EXPORT bool LinearAlgebra::chol_rcond_checked() {
   return LinearAlgebra::chol_rcond_check;
 };
 
+namespace {
+// Retries of safe_chol_lower_retry, by trigger (rcond_study, #465 / #496)
+std::atomic<unsigned long long> chol_retry_fail{0}, chol_retry_rcond{0};
+
+bool& committed_chol() {
+  thread_local bool committed = false;
+  return committed;
+}
+
+// The last full factorization of a noise-free committed model on this thread
+// (rcond test skipped, bound +inf): whether there was one since the last
+// reset, and the nugget the retry added to it on a failing Cholesky
+struct CommittedFactor {
+  bool full = false;
+  double nugget = 0.0;
+};
+CommittedFactor& committed_factor_state() {
+  thread_local CommittedFactor f;
+  return f;
+}
+
+// Lower bound of the 1-norm reciprocal condition number of factor * C + diag(d),
+// C a correlation matrix (unit diagonal, |C_ij| <= 1): lambda_min >= delta =
+// min(d) - factor, ||A||_1 <= max(d) + factor (n - 1), ||A^-1||_1 <= sqrt(n) /
+// delta. safe_chol_lower_retry skips its rcond test when this bound is already
+// >= min_rcond (the search jitter J, a nugget 1 - alpha, a noise variance).
+// +inf for the noise-free committed model (factor 1, constant diagonal,
+// inside a CommittedCholScope): no rcond test there, a retry on a failing
+// Cholesky only; KrigingImpl::populate_committed checks its interpolation
+// residual instead (#496).
+double diag_rcond_lower_bound(arma::uword n, double factor, const arma::vec& diag) {
+  if (n == 0)
+    return 0.0;
+  const double dmin = (diag.n_elem == 0) ? 1.0 : diag.min();
+  const double dmax = (diag.n_elem == 0) ? 1.0 : diag.max();
+  const bool noise_free = (factor == 1.0) && (dmin == dmax);
+  if (noise_free && committed_chol())
+    return arma::datum::inf;
+  const double delta = dmin - factor;
+  return delta > 0.0 ? delta / (std::sqrt(static_cast<double>(n)) * (dmax + factor * (n - 1))) : 0.0;
+}
+
+double committed_residual_last = 0.0;
+unsigned long long committed_residual_checks = 0, committed_residual_fallbacks = 0;
+}  // namespace
+
+// Guards the committed-residual counters. Also held by the fork handlers
+// (Kriging.cpp): every fit of a noise-free model records its residual here.
+std::mutex& libKriging::detail::residual_mutex() {
+  static std::mutex m;
+  return m;
+}
+
+LIBKRIGING_EXPORT LinearAlgebra::CommittedCholScope::CommittedCholScope() : m_previous(committed_chol()) {
+  committed_chol() = true;
+}
+
+LIBKRIGING_EXPORT LinearAlgebra::CommittedCholScope::~CommittedCholScope() {
+  committed_chol() = m_previous;
+}
+
+void LinearAlgebra::reset_committed_factor() {
+  committed_factor_state() = CommittedFactor{};
+}
+
+bool LinearAlgebra::committed_factor(double& nugget) {
+  nugget = committed_factor_state().nugget;
+  return committed_factor_state().full;
+}
+
+LIBKRIGING_EXPORT void LinearAlgebra::chol_retry_counts(unsigned long long& on_failure, unsigned long long& on_rcond) {
+  on_failure = chol_retry_fail.load();
+  on_rcond = chol_retry_rcond.load();
+}
+
+double LinearAlgebra::chol_residual_tol = 1e-5;
+
+LIBKRIGING_EXPORT void LinearAlgebra::set_chol_residual_tol(double tol) {
+  LinearAlgebra::chol_residual_tol = tol;
+}
+
+LIBKRIGING_EXPORT double LinearAlgebra::get_chol_residual_tol() {
+  return LinearAlgebra::chol_residual_tol;
+}
+
+void LinearAlgebra::record_committed_residual(double residual, bool fallback) {
+  std::lock_guard<std::mutex> lock(libKriging::detail::residual_mutex());
+  ++committed_residual_checks;
+  if (fallback)
+    ++committed_residual_fallbacks;
+  committed_residual_last = residual;
+}
+
+LIBKRIGING_EXPORT void LinearAlgebra::committed_residual_stats(double& last_residual,
+                                                               unsigned long long& checks,
+                                                               unsigned long long& fallbacks) {
+  std::lock_guard<std::mutex> lock(libKriging::detail::residual_mutex());
+  last_residual = committed_residual_last;
+  checks = committed_residual_checks;
+  fallbacks = committed_residual_fallbacks;
+}
+
+LIBKRIGING_EXPORT void LinearAlgebra::reset_chol_retry_counts() {
+  chol_retry_fail = 0;
+  chol_retry_rcond = 0;
+  std::lock_guard<std::mutex> lock(libKriging::detail::residual_mutex());
+  committed_residual_last = 0.0;
+  committed_residual_checks = 0;
+  committed_residual_fallbacks = 0;
+}
+
 int LinearAlgebra::max_inc_choldiag = 10;
 
 // Recursive turn-around for ill-condition of correlation matrix. Used in *Kriging::fit & *Kriging::simulate
 //' @ref: Andrianakis, I. and Challenor, P. G. (2012). The effect of the nugget on Gaussian pro-cess emulators of
 // computer models. Comput. Stat. Data Anal., 56(12):4215–4228.
-arma::mat LinearAlgebra::safe_chol_lower_retry(arma::mat X, int inc_cond) {
+arma::mat LinearAlgebra::safe_chol_lower_retry(arma::mat X, int inc_cond, double rcond_lower_bound) {
   arma::mat L = arma::mat(X.n_rows, X.n_cols, arma::fill::none);
   // auto t0 = Bench::tic();
   bool ok = arma::chol(L, X, "lower");
   // t0 = Bench::toc(nullptr, "        arma::chol" ,t0);
-  bool wrong_rcond = LinearAlgebra::chol_rcond_check;
+  // Noise-free committed model (no rcond test): a Cholesky that succeeds with
+  // its smallest pivot at the rounding level of the matrix, min L_ii^2 <
+  // 4 eps ||X||_1, is treated as failing. Such a matrix is numerically
+  // singular: whether the factorization succeeds depends on the rounding (BLAS,
+  // threads), and the model would jump between exact and retry-nugget (#496:
+  // gauss n 50, lambda_min / lambda_max 8e-19, success on 9 of 50 perturbations
+  // of 1e-16, those with min L_ii^2 / ||X||_1 <= 5.4e-17; the false alarms of the
+  // rcond test have >= 1.7e-14).
+  if (ok && rcond_lower_bound == arma::datum::inf && X.n_rows > 0
+      && arma::min(arma::square(L.diag())) < 4.0 * arma::datum::eps * arma::norm(X, 1))
+    ok = false;
+  // the test is redundant when the conditioning is already bounded from the
+  // diagonal (diag_rcond_lower_bound, given by cholCov / update_cholCov)
+  bool wrong_rcond = LinearAlgebra::chol_rcond_check && !(rcond_lower_bound >= LinearAlgebra::min_rcond);
   if (ok) {
     // wrong_rcond = wrong_rcond && (LinearAlgebra::rcond_approx_chol(L) < LinearAlgebra::min_rcond_approx);
     ////t0 = Bench::toc(nullptr, "        rcond_approx" ,t0);
@@ -78,6 +243,10 @@ arma::mat LinearAlgebra::safe_chol_lower_retry(arma::mat X, int inc_cond) {
     // t0 = Bench::toc(nullptr, "        rcond" ,t0);
   }
   if (!ok || wrong_rcond) {
+    if (!ok)
+      ++chol_retry_fail;
+    else
+      ++chol_retry_rcond;
     if (inc_cond > max_inc_choldiag) {
       throw std::runtime_error("[ERROR] Exceed max numerical nugget (" + std::to_string(inc_cond) + " x 1e"
                                + std::to_string(log10(LinearAlgebra::num_nugget)) + ") added to force chol matrix");
@@ -86,10 +255,16 @@ arma::mat LinearAlgebra::safe_chol_lower_retry(arma::mat X, int inc_cond) {
                                + std::to_string(LinearAlgebra::num_nugget));
     } else {
       X.diag() += LinearAlgebra::num_nugget * std::pow(10, inc_cond);
-      return LinearAlgebra::safe_chol_lower_retry(X, inc_cond + 1);
+      return LinearAlgebra::safe_chol_lower_retry(X, inc_cond + 1, rcond_lower_bound);
     }
     // t0 = Bench::toc(nullptr, "        inc_cond" ,t0);
   } else {
+    if (rcond_lower_bound == arma::datum::inf) {  // the noise-free committed model (CommittedCholScope)
+      double nugget = 0.0;
+      for (int k = 0; k < inc_cond; ++k)
+        nugget += LinearAlgebra::num_nugget * std::pow(10, k);
+      committed_factor_state() = CommittedFactor{true, nugget};
+    }
     if (warn_chol && (inc_cond > 0)) {
       arma::cout << "[WARNING] Added " << LinearAlgebra::num_nugget << " * 10^" << inc_cond << " numerical nugget to force Cholesky decomposition" << arma::endl;
     }
@@ -100,11 +275,15 @@ arma::mat LinearAlgebra::safe_chol_lower_retry(arma::mat X, int inc_cond) {
 double LinearAlgebra::min_rcond = 1e-18;
 
 // MKL's dgecon (called by arma::rcond) is not thread-safe when invoked from
-// multiple std::threads concurrently. Serialize all rcond calls with a mutex.
-static std::mutex s_rcond_mutex;
+// multiple std::threads concurrently. Serialize all rcond calls with a mutex
+// (also held by the fork handlers, Kriging.cpp).
+std::mutex& libKriging::detail::rcond_mutex() {
+  static std::mutex m;
+  return m;
+}
 
 LIBKRIGING_EXPORT double LinearAlgebra::rcond_chol(arma::mat chol) {
-  std::lock_guard<std::mutex> lock(s_rcond_mutex);
+  std::lock_guard<std::mutex> lock(libKriging::detail::rcond_mutex());
   double rcond = arma::rcond(chol);
   rcond *= rcond;
   if (warn_chol)
@@ -147,45 +326,25 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::cholCov(arma::mat* R,
                                                    const arma::vec diag) {
   arma::uword n = (*R).n_rows;
 
-  // auto t0 = Bench::tic();
-  for (arma::uword i = 0; i < n; i++) {
-    //(*R).at(i, i) = 1.0;
-    for (arma::uword j = 0; j < i; j++) {
-      (*R).at(i, j) = (*R).at(j, i) = _Cov(_dX.col(i * n + j), _theta);
-    }
-  }
+  // Rows are independent: each entry is written once, so the result does not
+  // depend on the number of threads. dynamic scheduling balances the
+  // triangular loop, from n = omp_min_rows() on (OmpLoops.hpp). The OpenMP thread
+  // count of the calling thread is the budget (a parallel multistart worker
+  // gets its share, see WarpKriging.cpp).
+  libKriging::detail::parallel_for(
+      0,
+      static_cast<long>(n),
+      8,
+      libKriging::detail::omp_threads(),
+      n >= libKriging::detail::omp_min_rows(),
+      [&](long lo, long hi) {
+        for (arma::uword i = static_cast<arma::uword>(lo); i < static_cast<arma::uword>(hi); i++) {
+          for (arma::uword j = 0; j < i; j++) {
+            (*R).at(i, j) = (*R).at(j, i) = _Cov(_dX.col(i * n + j), _theta);
+          }
+        }
+      });
   (*R) *= factor;  // !!! requires that diag is setup after
-  // t0 = Bench::toc(nullptr, "    _Cov: " + std::to_string(n) + "/" + std::to_string(n),t0);
-
-  // Slower:
-  // std::vector<std::thread> col_threads(n);
-  // std::vector<arma::colvec> col_vecs(n);
-  // for (arma::uword i = 0; i < n; i++) {
-  //   col_threads[i] = std::thread([i, &col_vecs, _dX, _theta, _Cov, factor, n](){
-  //     arma::colvec col_vecs_i = arma::colvec(n,arma::fill::none);
-  //     for (arma::uword j = 0; j < n; j++) {
-  //       col_vecs_i.at(j) = _Cov(_dX.col(i * n + j), _theta) * factor;
-  //     }
-  //     col_vecs[i] = col_vecs_i;
-  //   });
-  //   //(*R).at(i, j) = (*R).at(j, i) = _Cov(_dX.col(i * n + j), _theta) * factor;
-  //   ////t0 = Bench::toc(nullptr, "    _Cov: " + std::to_string(i) + "/" + std::to_string(n),t0);
-  // }
-  // for (arma::uword i = 0; i < n; i++) {
-  //   col_threads[i].join();
-  //   (*R).col(i) = col_vecs[i];
-  // }
-  // //t0 = Bench::toc(nullptr, "    _Cov (threads): " + std::to_string(n) + "/" + std::to_string(n),t0);
-
-  // Same speed:
-  // #pragma omp parallel for shared(*R)
-  //  for (arma::uword i = 0; i < n; i++) {
-  //    (*R).at(i, i) = 1.0;
-  //    for (arma::uword j = 0; j < i; j++) {
-  //      (*R).at(i, j) = (*R).at(j, i) = _Cov(_dX.col(i * n + j), _theta) * factor;
-  //    }
-  //  }
-  //  //t0 = Bench::toc(nullptr, "    _Cov (omp): " + std::to_string(n) + "/" + std::to_string(n),t0);
 
   if (diag.n_elem == 0) {
     (*R).diag().ones();  //(*R).diag() = arma::vec(n, arma::fill::ones);
@@ -196,8 +355,9 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::cholCov(arma::mat* R,
 
   // Cholesky decompostion of covariance matrix
 
-  arma::mat L
-      = LinearAlgebra::safe_chol_lower(*R);  // Do NOT trimatl T (slower because copy): trimatl(chol(R, "lower"));
+  const double rcond_lower_bound = diag_rcond_lower_bound(n, factor, diag);
+  arma::mat L = LinearAlgebra::safe_chol_lower_retry(
+      *R, 0, rcond_lower_bound);  // Do NOT trimatl T (slower because copy): trimatl(chol(R, "lower"));
   // t0 = Bench::toc(nullptr, "    Chol",t0);
 
   return L;
@@ -219,12 +379,23 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::update_cholCov(
   (*R).submat(0, 0, n_old - 1, n_old - 1)
       = R_old;  // T_old * T_old.t();// hope that does not cost too much... (we dont save previous R)
   // t0 = Bench::toc(nullptr, "    _Cov: restore old",t0);
-  for (arma::uword i = n_old; i < n; i++) {
-    for (arma::uword j = 0; j < i; j++) {
-      (*R).at(i, j) = (*R).at(j, i) = _Cov(_dX.col(i * n + j), _theta);
-    }
-    ////t0 = Bench::toc(nullptr, "    _Cov: " + std::to_string(i) + "/" + std::to_string(n),t0);
-  }
+  // New rows only, independent as in cholCov
+  // parallel from the same amount of work as the full matrix at n = omp_min_rows()
+  const unsigned long long min_rows = libKriging::detail::omp_min_rows();
+  const bool parallel_rows = static_cast<unsigned long long>(n - n_old) * n >= min_rows * min_rows / 2;
+  libKriging::detail::parallel_for(
+      static_cast<long>(n_old),
+      static_cast<long>(n),
+      8,
+      libKriging::detail::omp_threads(),
+      parallel_rows,
+      [&](long lo, long hi) {
+        for (arma::uword i = static_cast<arma::uword>(lo); i < static_cast<arma::uword>(hi); i++) {
+          for (arma::uword j = 0; j < i; j++) {
+            (*R).at(i, j) = (*R).at(j, i) = _Cov(_dX.col(i * n + j), _theta);
+          }
+        }
+      });
   //(*R).submat(n_old, n_old, n-1, n-1) *= factor; // !!! requires that diag is setup after
   (*R).submat(n_old, 0, n - 1, n_old - 1) *= factor;
   (*R).submat(0, n_old, n - 1, n - 1) *= factor;
@@ -237,7 +408,7 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::update_cholCov(
   }
   // t0 = Bench::toc(nullptr, "    _Cov: diag",t0);
 
-  arma::mat L = LinearAlgebra::chol_block(*R, T_old);
+  arma::mat L = LinearAlgebra::chol_block(*R, T_old, diag_rcond_lower_bound(n, factor, diag));
   // t0 = Bench::toc(nullptr, "    Chol Block",t0);
 
   return L;
@@ -251,7 +422,9 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::update_cholCov(
 //   Lo,o is the cholesky root of Co,o (known)
 //   Lu,o = Cu,o Lo,o^-T
 //   Lu,u is the cholesky root of Cu,u - Lu,o Lu,o^T
-LIBKRIGING_EXPORT arma::mat LinearAlgebra::chol_block(const arma::mat C, const arma::mat Loo) {
+LIBKRIGING_EXPORT arma::mat LinearAlgebra::chol_block(const arma::mat C,
+                                                      const arma::mat Loo,
+                                                      double rcond_lower_bound) {
   arma::uword n = C.n_rows;
   arma::uword no = Loo.n_rows;  // old size. n-1 if we just add one observation.
 
@@ -283,13 +456,15 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::chol_block(const arma::mat C, const a
   // after safe_chol_lower's own nugget-retry budget is exhausted, fall
   // back to a full from-scratch factorization of C instead of throwing.
   try {
+    // the Schur complement keeps the rcond test (also for the committed
+    // model: the interpolation residual is checked on full factorizations only)
     L.submat(no, no, n - 1, n - 1) = LinearAlgebra::safe_chol_lower(Cuu - LinearAlgebra::crossprod(Lou));
     // t0 = Bench::toc(nullptr, "        <Luu = chol( Cuu - Luo * Luo.t() )",t0);
   } catch (const std::exception&) {
     if (warn_chol)
       arma::cout << "[WARNING] Cholesky block update failed (near-singular conditional block); "
                  << "falling back to a full Cholesky factorization" << arma::endl;
-    return arma::trimatl(LinearAlgebra::safe_chol_lower(C));
+    return arma::trimatl(LinearAlgebra::safe_chol_lower_retry(C, 0, rcond_lower_bound));
   }
 
   arma::mat lowL = arma::trimatl(L);
@@ -445,41 +620,22 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::compute_dX(const arma::mat& X) {
   const double* X_mem = X.memptr();
   double* dX_mem = dX.memptr();
 
-  #ifdef _OPENMP
-  if (n >= 200) {  // Only use OpenMP for large enough matrices
-    int optimal_threads = get_optimal_threads(2);
-    #pragma omp parallel for schedule(dynamic, 8) num_threads(optimal_threads) if(n >= 200)
-    for (arma::sword i = 0; i < static_cast<arma::sword>(n); i++) {
-      for (arma::sword j = i + 1; j < static_cast<arma::sword>(n); j++) {
-        arma::uword ij = i * n + j;
-        arma::uword ji = j * n + i;
-        for (arma::uword k = 0; k < d; k++) {
-          // X is column-major: X(row, col) = X_mem[row + col * n_rows]
-          double diff = X_mem[i + k * n] - X_mem[j + k * n];
-          // dX is column-major: dX(row, col) = dX_mem[row + col * n_rows]
-          dX_mem[k + ij * d] = diff;
-          dX_mem[k + ji * d] = diff;
+  libKriging::detail::parallel_for(
+      0, static_cast<long>(n), 8, libKriging::detail::omp_threads(), n >= 200, [&](long lo, long hi) {
+        for (arma::uword i = static_cast<arma::uword>(lo); i < static_cast<arma::uword>(hi); i++) {
+          for (arma::uword j = i + 1; j < n; j++) {
+            arma::uword ij = i * n + j;
+            arma::uword ji = j * n + i;
+            for (arma::uword k = 0; k < d; k++) {
+              // X is column-major: X(row, col) = X_mem[row + col * n_rows]
+              double diff = X_mem[i + k * n] - X_mem[j + k * n];
+              // dX is column-major: dX(row, col) = dX_mem[row + col * n_rows]
+              dX_mem[k + ij * d] = diff;
+              dX_mem[k + ji * d] = diff;
+            }
+          }
         }
-      }
-    }
-  } else {
-  #endif
-    for (arma::uword i = 0; i < n; i++) {
-      for (arma::uword j = i + 1; j < n; j++) {
-        arma::uword ij = i * n + j;
-        arma::uword ji = j * n + i;
-        for (arma::uword k = 0; k < d; k++) {
-          // X is column-major: X(row, col) = X_mem[row + col * n_rows]
-          double diff = X_mem[i + k * n] - X_mem[j + k * n];
-          // dX is column-major: dX(row, col) = dX_mem[row + col * n_rows]
-          dX_mem[k + ij * d] = diff;
-          dX_mem[k + ji * d] = diff;
-        }
-      }
-    }
-  #ifdef _OPENMP
-  }
-  #endif
+      });
 
   return dX;
 }
@@ -494,29 +650,15 @@ LIBKRIGING_EXPORT void LinearAlgebra::covMat_sym_dX(arma::mat* R,
 
   // First compute off-diagonal elements with OpenMP parallelization
   // Use dynamic scheduling for load balancing (lower triangle has uneven work)
-  #ifdef _OPENMP
-  if (n >= 200) {  // Only use OpenMP for large enough matrices (avoid overhead for small n)
-    // Limit threads to avoid overhead - optimal is 4-8 threads based on benchmarks
-    int optimal_threads = get_optimal_threads(2);
-    #pragma omp parallel for schedule(dynamic, 8) num_threads(optimal_threads) if(n >= 200)
-    for (arma::sword i = 0; i < static_cast<arma::sword>(n); i++) {
-      for (arma::sword j = 0; j < i; j++) {
-        double cov_val = Cov(dX.col(i * n + j), theta) * factor;
-        (*R).at(i, j) = (*R).at(j, i) = cov_val;
-      }
-    }
-  } else {
-  #endif
-    // Serial version for small matrices or when OpenMP is disabled
-    for (arma::uword i = 0; i < n; i++) {
-      for (arma::uword j = 0; j < i; j++) {
-        double cov_val = Cov(dX.col(i * n + j), theta) * factor;
-        (*R).at(i, j) = (*R).at(j, i) = cov_val;
-      }
-    }
-  #ifdef _OPENMP
-  }
-  #endif
+  libKriging::detail::parallel_for(
+      0, static_cast<long>(n), 8, libKriging::detail::omp_threads(), n >= 200, [&](long lo, long hi) {
+        for (arma::uword i = static_cast<arma::uword>(lo); i < static_cast<arma::uword>(hi); i++) {
+          for (arma::uword j = 0; j < i; j++) {
+            double cov_val = Cov(dX.col(i * n + j), theta) * factor;
+            (*R).at(i, j) = (*R).at(j, i) = cov_val;
+          }
+        }
+      });
 
   // Then set diagonal
   if (diag.n_elem == 0) {
@@ -545,47 +687,26 @@ LIBKRIGING_EXPORT void LinearAlgebra::covMat_sym_X(arma::mat* R,
 
   // First compute off-diagonal elements with block-based OpenMP parallelization
   // Use dynamic scheduling because lower triangle has uneven work distribution
-  #ifdef _OPENMP
-  if (n >= 200) {  // Only use OpenMP for large enough matrices (avoid overhead for small n)
-    // Limit threads to avoid overhead - optimal is 4-8 threads based on benchmarks
-    int optimal_threads = get_optimal_threads(2);
-    #pragma omp parallel for schedule(dynamic, 4) num_threads(optimal_threads) if(n >= 200)
-    for (arma::sword bi = 0; bi < static_cast<arma::sword>(n); bi += BLOCK_SIZE) {
-      arma::uword block_end_i = (bi + BLOCK_SIZE < n) ? bi + BLOCK_SIZE : n;
-
-      // Pre-allocate diff vector once per thread (thread-local)
-      arma::vec diff(d);
-      double* diff_mem = diff.memptr();
-
-      for (arma::uword i = bi; i < block_end_i; i++) {
-        for (arma::uword j = 0; j < i; j++) {
-          for (arma::uword k = 0; k < d; k++) {
-            diff_mem[k] = X_mem[k + i * d] - X_mem[k + j * d];
+  libKriging::detail::parallel_for(
+      0,
+      static_cast<long>(n),
+      static_cast<long>(BLOCK_SIZE),
+      libKriging::detail::omp_threads(),
+      n >= 200,
+      [&](long lo, long hi) {
+        // diff: one vector per range (thread-local)
+        arma::vec diff(d);
+        double* diff_mem = diff.memptr();
+        for (arma::uword i = static_cast<arma::uword>(lo); i < static_cast<arma::uword>(hi); i++) {
+          for (arma::uword j = 0; j < i; j++) {
+            for (arma::uword k = 0; k < d; k++) {
+              diff_mem[k] = X_mem[k + i * d] - X_mem[k + j * d];
+            }
+            double cov_val = Cov(diff, theta) * factor;
+            (*R).at(i, j) = (*R).at(j, i) = cov_val;
           }
-          double cov_val = Cov(diff, theta) * factor;
-          (*R).at(i, j) = (*R).at(j, i) = cov_val;
         }
-      }
-    }
-  } else {
-  #endif
-    // Serial version for small matrices or when OpenMP is disabled
-    // Pre-allocate diff vector to avoid repeated allocations
-    arma::vec diff(d);
-    double* diff_mem = diff.memptr();
-
-    for (arma::uword i = 0; i < n; i++) {
-      for (arma::uword j = 0; j < i; j++) {
-        for (arma::uword k = 0; k < d; k++) {
-          diff_mem[k] = X_mem[k + i * d] - X_mem[k + j * d];
-        }
-        double cov_val = Cov(diff, theta) * factor;
-        (*R).at(i, j) = (*R).at(j, i) = cov_val;
-      }
-    }
-  #ifdef _OPENMP
-  }
-  #endif
+      });
 
   // Then set diagonal
   if (diag.n_elem == 0) {
@@ -616,24 +737,19 @@ LIBKRIGING_EXPORT void LinearAlgebra::covMat_rect(arma::mat* R,
 
   // Block-based parallelization for better cache locality
   // Rectangular matrices have uniform work distribution, use static scheduling
-  #ifdef _OPENMP
-  arma::uword total_work = n1 * n2;
-  if (total_work >= 40000) {  // Only use OpenMP for sufficient work (avoid overhead for small matrices)
-    // Limit threads to avoid overhead - optimal is 4-8 threads based on benchmarks
-    int optimal_threads = get_optimal_threads(2);
-    #pragma omp parallel num_threads(optimal_threads) if(total_work >= 40000)
-    {
-      // Pre-allocate diff vector once per thread (thread-local)
-      arma::vec diff(d);
-      double* diff_mem = diff.memptr();
-
-      #pragma omp for schedule(static) collapse(2)
-      for (arma::sword bi = 0; bi < static_cast<arma::sword>(n1); bi += BLOCK_SIZE) {
-        for (arma::sword bj = 0; bj < static_cast<arma::sword>(n2); bj += BLOCK_SIZE) {
-          arma::uword block_end_i = (bi + BLOCK_SIZE < static_cast<arma::sword>(n1)) ? bi + BLOCK_SIZE : n1;
-          arma::uword block_end_j = (bj + BLOCK_SIZE < static_cast<arma::sword>(n2)) ? bj + BLOCK_SIZE : n2;
-
-          // Process block with good cache locality
+  // the grid of BLOCK_SIZE x BLOCK_SIZE blocks, flattened (was collapse(2)); each
+  // range allocates its own diff vector
+  const arma::uword total_work = n1 * n2;
+  const arma::uword nbj = (n2 + BLOCK_SIZE - 1) / BLOCK_SIZE;
+  const arma::uword nblocks = ((n1 + BLOCK_SIZE - 1) / BLOCK_SIZE) * nbj;
+  libKriging::detail::parallel_for(
+      0, static_cast<long>(nblocks), 1, libKriging::detail::omp_threads(), total_work >= 40000, [&](long lo, long hi) {
+        arma::vec diff(d);
+        double* diff_mem = diff.memptr();
+        for (arma::uword b = static_cast<arma::uword>(lo); b < static_cast<arma::uword>(hi); b++) {
+          const arma::uword bi = (b / nbj) * BLOCK_SIZE, bj = (b % nbj) * BLOCK_SIZE;
+          const arma::uword block_end_i = std::min(bi + BLOCK_SIZE, n1);
+          const arma::uword block_end_j = std::min(bj + BLOCK_SIZE, n2);
           for (arma::uword i = bi; i < block_end_i; i++) {
             for (arma::uword j = bj; j < block_end_j; j++) {
               for (arma::uword k = 0; k < d; k++) {
@@ -643,26 +759,7 @@ LIBKRIGING_EXPORT void LinearAlgebra::covMat_rect(arma::mat* R,
             }
           }
         }
-      }
-    }
-  } else {
-  #endif
-    // Serial version for small matrices or when OpenMP is disabled
-    // Pre-allocate diff vector to avoid repeated allocations
-    arma::vec diff(d);
-    double* diff_mem = diff.memptr();
-
-    for (arma::uword i = 0; i < n1; i++) {
-      for (arma::uword j = 0; j < n2; j++) {
-        for (arma::uword k = 0; k < d; k++) {
-          diff_mem[k] = X1_mem[k + i * d] - X2_mem[k + j * d];
-        }
-        (*R).at(i, j) = Cov(diff, theta) * factor;
-      }
-    }
-  #ifdef _OPENMP
-  }
-  #endif
+      });
 }
 
 // Efficient computation of trace(A * B) = sum_i sum_j A(i,j) * B(j,i)
@@ -692,21 +789,136 @@ LIBKRIGING_EXPORT double LinearAlgebra::trace_prod(const arma::mat& A, const arm
 
   return sum;
 }
+#if defined(__APPLE__)
+// BLAS dtrsv, declared here: Armadillo wraps no Level-2 triangular solve. The
+// Fortran entry point Armadillo's own LAPACK calls use (Accelerate's legacy one;
+// OpenBLAS's in an ALLOW_OPENBLAS_MACOS build), with Armadillo's integer type and,
+// as Armadillo, the hidden lengths of the character arguments.
+extern "C" void dtrsv_(const char* uplo,
+                       const char* trans,
+                       const char* diag,
+                       const arma::blas_int* n,
+                       const double* a,
+                       const arma::blas_int* lda,
+                       double* x,
+                       const arma::blas_int* incx
+#if defined(ARMA_USE_FORTRAN_HIDDEN_ARGS)
+                       ,
+                       arma::blas_len uplo_len,
+                       arma::blas_len trans_len,
+                       arma::blas_len diag_len
+#endif
+);
+
+namespace {
+// Few right-hand sides: BLAS dtrsv on each column instead of arma::solve(trimat),
+// i.e. LAPACK dtrtrs, i.e. dtrsm. Accelerate's dtrsm is not reproducible on
+// Apple M2 Pro (GitHub macos-latest 5-vCPU runners, macOS 26): with 1, 3 or 5
+// columns it changes kernel from one call to the next, after a few calls in a
+// process and then by periods, and the rounding differs, so the same fit gave
+// a different model at each call (#507: 4 to 10 distinct models out of 10,
+// even single-threaded). dtrsv (all variants), dpotrf, dgemm, dgemv, dsyrk, ddot
+// and dtrsm with 2, 4, 7, 8 and 80 columns gave bit-identical results there; no
+// such switch on M1 runners or on an M4. Up to kTrsvMaxCols columns (an O(n^2)
+// cost each, beside the O(n^3) factorization), dtrsm above it.
+// Same decision as arma::solve: its condition estimate (dtrcon, 1-norm), and
+// below machine epsilon (or NaN) the arma::solve path itself, approximate
+// solution included. False: use arma::solve.
+constexpr arma::uword kTrsvMaxCols = 8;
+
+bool trsv_solve(const arma::mat& T, const arma::mat& B, char uplo, arma::mat& out) {
+  if (B.n_cols == 0 || B.n_cols > kTrsvMaxCols || T.n_rows != T.n_cols || T.n_rows != B.n_rows || T.n_rows == 0
+      || T.n_rows > static_cast<arma::uword>(std::numeric_limits<arma::blas_int>::max()))
+    return false;
+  arma::blas_int n = static_cast<arma::blas_int>(T.n_rows), info = 0;
+  char norm = '1', diag = 'N', trans = 'N';
+  double rcond = 0.0;
+  arma::vec work(3 * T.n_rows);
+  arma::Col<arma::blas_int> iwork(T.n_rows);
+  arma::lapack::trcon(
+      &norm, &uplo, &diag, &n, const_cast<double*>(T.memptr()), &n, &rcond, work.memptr(), iwork.memptr(), &info);
+  if (info != 0 || !(rcond >= std::numeric_limits<double>::epsilon()))
+    return false;
+  out = B;
+  const arma::blas_int one = 1;
+  for (arma::uword j = 0; j < out.n_cols; ++j)
+    dtrsv_(&uplo,
+           &trans,
+           &diag,
+           &n,
+           T.memptr(),
+           &n,
+           out.colptr(j),
+           &one
+#if defined(ARMA_USE_FORTRAN_HIDDEN_ARGS)
+           ,
+           1,
+           1,
+           1
+#endif
+    );
+  return true;
+}
+}  // namespace
+#endif
+
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::solve_lower(const arma::mat& L, const arma::mat& B) {
+#if defined(__APPLE__)
+  arma::mat x;
+  if (trsv_solve(L, B, 'L', x))
+    return x;
+#endif
   return arma::solve(arma::trimatl(L), B);
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::solve_upper(const arma::mat& U, const arma::mat& B) {
+#if defined(__APPLE__)
+  arma::mat x;
+  if (trsv_solve(U, B, 'U', x))
+    return x;
+#endif
   return arma::solve(arma::trimatu(U), B);
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::rsolve_upper(const arma::mat& U, const arma::mat& B) {
   // X*U = B → U'*X' = B' → X = solve_lower(U', B')'
-  return arma::solve(arma::trimatl(U.t()), B.t()).t();
+  return LinearAlgebra::solve_lower(U.t(), B.t()).t();
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::inv_sympd(const arma::mat& L) {
-  return arma::solve(arma::trimatu(L.t()), arma::solve(arma::trimatl(L), arma::eye(L.n_rows, L.n_rows)));
+  // (L L')^-1 from the Cholesky factor with LAPACK *potri: 2n^3/3 flops,
+  // against 2n^3 for the two triangular solves on the identity (kept as the
+  // fallback, e.g. for a zero on the diagonal of L).
+  arma::mat Rinv = L;
+  char uplo = 'L';
+  arma::blas_int n = static_cast<arma::blas_int>(L.n_rows);
+  arma::blas_int info = 0;
+  if (n > 0)
+    arma::lapack::potri(&uplo, &n, Rinv.memptr(), &n, &info);
+  if (info == 0 && n > 0) {
+    Rinv = arma::symmatl(Rinv);
+    // O(n^2) check of the potri result against two triangular solves with the
+    // same L, on a fixed vector. A correct potri agrees to 3e-13 (measured up
+    // to n = 1500, cond(R) = 4e15); Accelerate's potri intermittently returned
+    // a wrong inverse on 5-core macOS runners (gauss n = 750: LL gradient 2.7e10
+    // against 3.4e3, LL unchanged; docs/dev/rationalization/T9-blas-backends-ci.md,
+    // #452). Then the solves are used instead.
+    arma::vec v(L.n_rows);
+    for (arma::uword i = 0; i < v.n_elem; ++i)
+      v.at(i) = std::fmod(0.5 + static_cast<double>(i + 1) * 0.6180339887498949, 1.0) - 0.5;
+    // two LAPACK *trtrs on the vector (O(n^2), no copy of L, no condition
+    // estimate as arma::solve does: those cost 35 to 100 % of potri itself)
+    arma::vec w = v;
+    char lo = 'L', no = 'N', tr = 'T', nonunit = 'N';
+    arma::blas_int one = 1, info_w = 0, info_wt = 0;
+    arma::lapack::trtrs(&lo, &no, &nonunit, &n, &one, const_cast<double*>(L.memptr()), &n, w.memptr(), &n, &info_w);
+    arma::lapack::trtrs(&lo, &tr, &nonunit, &n, &one, const_cast<double*>(L.memptr()), &n, w.memptr(), &n, &info_wt);
+    if (info_w != 0 || info_wt != 0 || !(arma::norm(Rinv * v - w, "inf") <= 1e-8 * arma::norm(w, "inf")))
+      info = -1;
+  }
+  if (info != 0)
+    return arma::solve(arma::trimatu(L.t()), arma::solve(arma::trimatl(L), arma::eye(L.n_rows, L.n_rows)));
+  return Rinv;
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::chol_upper(const arma::mat& A) {
@@ -715,4 +927,8 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::chol_upper(const arma::mat& A) {
 
 LIBKRIGING_EXPORT void LinearAlgebra::qr_econ(arma::mat& Q, arma::mat& R, const arma::mat& A) {
   arma::qr_econ(Q, R, A);
+}
+
+LIBKRIGING_EXPORT bool LinearAlgebra::eig_sym(arma::vec& eigval, arma::mat& eigvec, const arma::mat& A) {
+  return arma::eig_sym(eigval, eigvec, A);
 }

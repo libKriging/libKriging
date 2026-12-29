@@ -10,9 +10,9 @@
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
-unsigned int Random::seed = 123;
+thread_local unsigned int Random::seed = 123;
 
-std::mt19937 Random::engine(123);
+thread_local std::mt19937 Random::engine(123);
 
 LIBKRIGING_EXPORT void Random::reset_seed(unsigned int seed) {
   Random::seed = seed;
@@ -21,6 +21,10 @@ LIBKRIGING_EXPORT void Random::reset_seed(unsigned int seed) {
 
 void Random::init() {
   engine.seed(Random::seed);
+};
+
+void Random::seed_engine(unsigned int engine_seed) {
+  engine.seed(engine_seed);
 };
 
 LIBKRIGING_EXPORT std::function<double()> Random::randu = []() {

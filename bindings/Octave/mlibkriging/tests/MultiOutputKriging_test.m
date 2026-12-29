@@ -45,8 +45,9 @@ end
 % -----------------------------------------------------------------------
 try
     y = Y(:, 5);
-    km = Kriging(y, X, "matern5_2");
-    k = MultiOutputKriging(y, X, "matern5_2", "shared");
+    % one start: rounding moves the stopping point of BFGS4 on a flat optimum
+    km = Kriging(y, X, "matern5_2", "constant", false, "BFGS");
+    k = MultiOutputKriging(y, X, "matern5_2", "shared", "constant", false, "BFGS");
     assert(max(abs(k.theta() - km.theta())) < 1e-6 * max(km.theta()));
     assert(abs(k.logLikelihood() - km.logLikelihood()) < 1e-8 * abs(km.logLikelihood()));
     [m1, s1] = km.predict(Xt, true, false, false);

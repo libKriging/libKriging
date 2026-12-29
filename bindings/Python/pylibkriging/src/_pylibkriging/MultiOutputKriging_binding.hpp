@@ -12,6 +12,7 @@
 #include <tuple>
 
 #include "Kriging_binding.hpp"
+#include "call_guard.hpp"
 
 namespace py = pybind11;
 
@@ -92,6 +93,7 @@ class PyMultiOutputKriging {
 
  private:
   std::unique_ptr<MultiOutputKriging> m_internal;
+  mutable CallMutex m_call;  // serializes the calls on this object (call_guard.hpp)
 };
 
 #endif  // LIBKRIGING_BINDINGS_PYTHON_SRC_MULTIOUTPUTKRIGING_BINDING_HPP

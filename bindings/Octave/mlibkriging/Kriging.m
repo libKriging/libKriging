@@ -8,15 +8,15 @@ classdef Kriging < handle
         function obj = Kriging(varargin)
             % fprintf("New Kriging\n");
             if nargin == 2 && ischar(varargin{1}) && strcmp(varargin{1}, '__ref__')
-                % wrap an existing backend object (e.g. MultiOutputKriging.component)
-                obj.ref = varargin{2};
+                obj.ref = varargin{2};  % wrap an existing mex reference (see load, MultiOutputKriging.component)
             else
                 obj.ref = mLibKriging("Kriging::new", varargin{:});
             end
         end
 
-        function varargout = copy(obj, varargin)
-            [varargout{1:nargout}] = mLibKriging("Kriging::copy", obj.ref, varargin{:});
+        function k2 = copy(obj)
+            ref_copy = mLibKriging("Kriging::copy", obj.ref);
+            k2 = Kriging('__ref__', ref_copy);
         end
         
         function delete(obj, varargin)
@@ -28,10 +28,28 @@ classdef Kriging < handle
             end
         end
         
+        % fit(y, X, regmodel, normalize, optim, objective, parameters [, method])
+        % (heterogeneous noise: fit(y, noise, X, ...)); constructor:
+        % Kriging(y, X, kernel, regmodel, normalize, optim, objective,
+        % parameters, noise_model, noise [, method]). method: "exact"
+        % (default), "vecchia" / "vecchia(m)" (Vecchia approximation, m
+        % neighbors, default 30) or "nystrom" / "nystrom(k)" (rank-k
+        % Nystrom, default 50); an approximate fit keeps no exact
+        % factorization; objectives "LL", "LOO" and "LMP" all have
+        % approximate versions (noise-free models), "LL" also with the
+        % noise models (both methods).
+        % "LLVecchia(m)" / "LLNystrom(k)" objectives (aliases removed in
+        % 2.0) raise: use objective "LL" with method "vecchia(m)" /
+        % "nystrom(k)".
         function fit(obj, varargin)
             mLibKriging("Kriging::fit", obj.ref, varargin{:});
         end
         
+        % predict(X, return_stdev, return_cov, return_deriv [, method]) and
+        % simulate(nsim, seed, X, will_update [, method]): method "exact"
+        % (default, needs a method "exact" fit), "vecchia" / "vecchia(m)"
+        % (local Vecchia, usable after any fit) or "nystrom" (needs a
+        % method "nystrom" fit); nothing is chosen implicitly.
         function varargout = predict(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("Kriging::predict", obj.ref, varargin{:});
         end
@@ -44,6 +62,14 @@ classdef Kriging < handle
             [varargout{1:nargout}] = mLibKriging("Kriging::update", obj.ref, varargin{:});
         end
 
+        % update_simulate(y_u, X_u) or update_simulate(y_u, noise_u, X_u)
+        % (after simulate(..., will_update=true)), chosen by the number of
+        % arguments whatever the noise model. With noise_u (noise variances
+        % of the update points) the update points are noisy observations and
+        % the with_noise draws of the last simulate are added again. A
+        % heterogeneous model needs noise_u: update_simulate(y_u, X_u)
+        % raises on it (as update(y_u, X_u)). fit / update drop the last
+        % simulate: call simulate(..., will_update=true) again.
         function varargout = update_simulate(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("Kriging::update_simulate", obj.ref, varargin{:});
         end
@@ -104,8 +130,27 @@ classdef Kriging < handle
             [varargout{1:nargout}] = mLibKriging("Kriging::objective", obj.ref, varargin{:});
         end
 
+        % diagonal jitter of the fit (logLikelihood) / of the committed model
+        % (predict, simulate, update), docs/dev/CholJitter.md
+        function varargout = chol_jitter(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("Kriging::chol_jitter", obj.ref, varargin{:});
+        end
+
+        function varargout = model_chol_jitter(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("Kriging::model_chol_jitter", obj.ref, varargin{:});
+        end
+
         function varargout = nystrom_rank(obj, varargin)
             [varargout{1:nargout}] = mLibKriging("Kriging::nystrom_rank", obj.ref, varargin{:});
+        end
+
+        function varargout = vecchia_neighbors(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("Kriging::vecchia_neighbors", obj.ref, varargin{:});
+        end
+
+        % fit method: "exact", "vecchia(m)" or "nystrom(k)"
+        function varargout = method(obj, varargin)
+            [varargout{1:nargout}] = mLibKriging("Kriging::method", obj.ref, varargin{:});
         end
 
         function varargout = X(obj, varargin)
@@ -200,8 +245,8 @@ classdef Kriging < handle
 
     methods (Static = true)
         function obj = load(varargin)
-            obj = Kriging([1], [1], "gauss") % TODO should find a more straightforward default ctor
-            obj.ref = mLibKriging("Kriging::load", varargin{:});
+            ref = mLibKriging("Kriging::load", varargin{:});
+            obj = Kriging('__ref__', ref);
         end
 
         % Subset-of-data pre-fit reduction: select n_max rows of X

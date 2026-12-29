@@ -58,7 +58,7 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   const auto output_model = input.getOptional<std::string>(3, "output model").value_or("pca");
   const auto regmodel = Trend::fromString(input.getOptional<std::string>(4, "regression model").value_or("constant"));
   const auto normalize = input.getOptional<bool>(5, "normalize").value_or(false);
-  const auto optim = input.getOptional<std::string>(6, "optim").value_or("BFGS");
+  const auto optim = input.getOptional<std::string>(6, "optim").value_or("BFGS4");
   const auto objective = input.getOptional<std::string>(7, "objective").value_or("LL");
   const auto parameters = makeParameters(input.getOptionalObject<Params>(8, "parameters"));
   const auto t = input.getOptional<arma::mat>(9, "output coordinates");
@@ -126,7 +126,7 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   auto* mo = input.getObjectFromRef<MultiOutputKriging>(0, "MultiOutputKriging reference");
   const auto regmodel = Trend::fromString(input.getOptional<std::string>(3, "regression model").value_or("constant"));
   const auto normalize = input.getOptional<bool>(4, "normalize").value_or(false);
-  const auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS");
+  const auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS4");
   const auto objective = input.getOptional<std::string>(6, "objective").value_or("LL");
   const auto parameters = makeParameters(input.getOptionalObject<Params>(7, "parameters"));
   mo->fit(input.get<arma::mat>(1, "Y matrix"),

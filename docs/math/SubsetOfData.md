@@ -5,7 +5,7 @@
 The cheapest of libKriging's large-n options: pick `n_max` rows out of a
 design `X` with `n > n_max`, and fit an ordinary exact Kriging model
 (O(n_max³)) on that subset — at the cost of discarding `n - n_max` points
-outright. Unlike `LLVecchia`/`LLNystrom`/`NestedKriging`
+outright. Unlike the Vecchia / Nystrom methods and `NestedKriging`
 (which all still use every point, in a cheaper structured or partitioned
 way), `subsetOfData` doesn't change the objective or the model at all; it
 changes what data the model ever sees.
@@ -18,6 +18,14 @@ k <- Kriging(y[idx], X[idx, ], "matern5_2")   # ordinary exact fit on the subset
 It's a standalone utility, not a fit objective or predict method — call
 it once before fitting, then fit however you like on the reduced
 `(X[idx], y[idx])`.
+
+## Illustration
+
+![subsetofdata](images/scalability_subsetofdata.png)
+
+No approximation on the kept points, but the discarded rows and columns are not modelled at all — information loss rather than approximation error.
+
+(a) input space: which points a given x_i is coupled to; (b) what is factorized or kept of the n×n correlation matrix R; (c) |R̃ − R|, the error of the covariance the fit implicitly assumes (same scale and ordering for every method — compare with the other methods in [Scalability.md](Scalability.md#visual-comparison)). Toy sizes (n = 160), not the defaults; regenerate with `python3 docs/math/scalability_figures.py`.
 
 ## Mathematical description
 
@@ -79,7 +87,7 @@ pred <- predict(k, Xnew, return_stdev = TRUE)
 worked, executed notebook: coverage (fill-distance) vs. naive random
 subsampling, and accuracy/cost vs. `n_max`, with references.
 [Scalability.md](Scalability.md) for how this compares to
-`LLVecchia`/`LLNystrom`/`NestedKriging`, and how to pick between them.
+the Vecchia / Nystrom methods and `NestedKriging`, and how to pick between them.
 
 ## References
 

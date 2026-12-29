@@ -1,0 +1,6 @@
+.Rlib/
+.src/
+report/
+sets/
+logs/
+diagnostics/cache/

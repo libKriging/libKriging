@@ -52,16 +52,25 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{3, 10}};
+                 RequiresArg::Range{1, 11}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  if (nrhs <= 2) {
+    // Kriging(kernel [, noise_model]): unfitted model, fitted later by fit()
+    const auto noise_model = parseNoiseModel(input.getOptional<std::string>(1, "noise_model").value_or("none"));
+    auto km = buildObject<Kriging>(input.get<std::string>(0, "kernel"), noise_model);
+    output.set(0, km, "new object reference");
+    return;
+  }
   const auto regmodel = Trend::fromString(input.getOptional<std::string>(3, "regression model").value_or("constant"));
   const auto normalize = input.getOptional<bool>(4, "normalize").value_or(false);
-  const auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS");
+  const auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS4");
   const auto objective = input.getOptional<std::string>(6, "objective").value_or("LL");
   const auto parameters = makeParameters(input.getOptionalObject<Params>(7, "parameters"));
   const auto noise_model_str = input.getOptional<std::string>(8, "noise_model").value_or("none");
   const auto noise_model = parseNoiseModel(noise_model_str);
   const auto noise = input.getOptional<arma::vec>(9, "noise");
+  // method: "exact" (default), "vecchia(m)" or "nystrom(k)"
+  const auto method = input.getOptional<std::string>(10, "method").value_or("exact");
 
   auto y = input.get<arma::vec>(0, "vector");
   auto X = input.get<arma::mat>(1, "matrix");
@@ -69,9 +78,9 @@ void build(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
 
   Kriging km_obj(kernel, noise_model);
   if (noise_model == Kriging::NoiseModel::Heterogeneous && noise) {
-    km_obj.fit(y, noise.value(), X, regmodel, normalize, optim, objective, parameters);
+    km_obj.fit(y, noise.value(), X, regmodel, normalize, optim, objective, parameters, method);
   } else {
-    km_obj.fit(y, X, regmodel, normalize, optim, objective, parameters);
+    km_obj.fit(y, X, regmodel, normalize, optim, objective, parameters, method);
   }
   auto km = buildObject<Kriging>(std::move(km_obj));
   output.set(0, km, "new object reference");
@@ -102,16 +111,17 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{3, 9}};
+                 RequiresArg::Range{3, 10}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
   if (km->noise_model() == Kriging::NoiseModel::Heterogeneous) {
-    // Heterogeneous: fit(ref, y, noise, X, [regmodel], [normalize], [optim], [objective], [parameters])
+    // Heterogeneous: fit(ref, y, noise, X, [regmodel], [normalize], [optim], [objective], [parameters], [method])
     const auto regmodel = Trend::fromString(input.getOptional<std::string>(4, "regression model").value_or("constant"));
     const auto normalize = input.getOptional<bool>(5, "normalize").value_or(false);
-    const auto optim = input.getOptional<std::string>(6, "optim").value_or("BFGS");
+    const auto optim = input.getOptional<std::string>(6, "optim").value_or("BFGS4");
     const auto objective = input.getOptional<std::string>(7, "objective").value_or("LL");
     const auto parameters = makeParameters(input.getOptionalObject<Params>(8, "parameters"));
+    const auto method = input.getOptional<std::string>(9, "method").value_or("exact");
     km->fit(input.get<arma::vec>(1, "vector"),
             input.get<arma::vec>(2, "noise"),
             input.get<arma::mat>(3, "matrix"),
@@ -119,21 +129,24 @@ void fit(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
             normalize,
             optim,
             objective,
-            parameters);
+            parameters,
+            method);
   } else {
-    // None/Nugget: fit(ref, y, X, [regmodel], [normalize], [optim], [objective], [parameters])
+    // None/Nugget: fit(ref, y, X, [regmodel], [normalize], [optim], [objective], [parameters], [method])
     const auto regmodel = Trend::fromString(input.getOptional<std::string>(3, "regression model").value_or("constant"));
     const auto normalize = input.getOptional<bool>(4, "normalize").value_or(false);
-    const auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS");
+    const auto optim = input.getOptional<std::string>(5, "optim").value_or("BFGS4");
     const auto objective = input.getOptional<std::string>(6, "objective").value_or("LL");
     const auto parameters = makeParameters(input.getOptionalObject<Params>(7, "parameters"));
+    const auto method = input.getOptional<std::string>(8, "method").value_or("exact");
     km->fit(input.get<arma::vec>(1, "vector"),
             input.get<arma::mat>(2, "matrix"),
             regmodel,
             normalize,
             optim,
             objective,
-            parameters);
+            parameters,
+            method);
   }
 }
 
@@ -141,14 +154,16 @@ void predict(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{2, 5}};
+                 RequiresArg::Range{2, 6}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 5}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
   const bool return_stdev = flag_output_compliance(input, 2, "return_stdev", output, 1);
   const bool return_cov = flag_output_compliance(input, 3, "return_cov", output, 2);
   const bool return_deriv = flag_output_compliance(input, 4, "return_deriv", output, 3);
+  // method: "exact" (default), "vecchia", "vecchia(m)" or "nystrom"
+  const auto method = input.getOptional<std::string>(5, "method").value_or("exact");
   auto [y_pred, stderr_v, cov_m, mean_deriv_m, stderr_deriv_m]
-      = km->predict(input.get<arma::mat>(1, "matrix"), return_stdev, return_cov, return_deriv);
+      = km->predict(input.get<arma::mat>(1, "matrix"), return_stdev, return_cov, return_deriv, method);
   output.set(0, y_pred, "predicted response");
   output.setOptional(1, stderr_v, "stderr vector");
   output.setOptional(2, cov_m, "cov matrix");
@@ -179,24 +194,30 @@ void simulate(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Range{5, 6}};
+                 RequiresArg::Range{5, 7}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
   const auto nsim = input.get<int>(1, "nsim");
   const auto seed = input.get<int>(2, "seed");
   const auto X_n = input.get<arma::mat>(3, "X_n");
   if (km->noise_model() == Kriging::NoiseModel::None) {
-    // simulate(nsim, seed, X_n, will_update)
-    auto result = km->simulate(nsim, seed, X_n, input.get<bool>(4, "will_update"));
+    // simulate(nsim, seed, X_n, will_update [, method]); method: "exact"
+    // (default), "vecchia", "vecchia(m)" or "nystrom"
+    const auto method = input.getOptional<std::string>(5, "method").value_or("exact");
+    auto result = km->simulate(nsim, seed, X_n, method, input.get<bool>(4, "will_update"));
     output.set(0, result, "simulated response");
-  } else if (km->noise_model() == Kriging::NoiseModel::Nugget) {
-    // simulate(nsim, seed, X_n, with_nugget, will_update)
-    auto result = km->simulate(nsim, seed, X_n, input.get<bool>(4, "with_nugget"), input.get<bool>(5, "will_update"));
+    return;
+  }
+  // noise models: simulate(nsim, seed, X_n, with_nugget|with_noise,
+  // will_update [, method]); method "exact" (default), "vecchia" /
+  // "vecchia(m)" or "nystrom" (with_nugget / with_noise passed through)
+  const auto method = input.getOptional<std::string>(6, "method").value_or("exact");
+  const bool will_update = input.get<bool>(5, "will_update");
+  if (km->noise_model() == Kriging::NoiseModel::Nugget) {
+    auto result = km->simulate(nsim, seed, X_n, input.get<bool>(4, "with_nugget"), will_update, method);
     output.set(0, result, "simulated response");
   } else {
-    // Heterogeneous: simulate(nsim, seed, X_n, with_noise, will_update)
-    auto result
-        = km->simulate(nsim, seed, X_n, input.get<arma::vec>(4, "with_noise"), input.get<bool>(5, "will_update"));
+    auto result = km->simulate(nsim, seed, X_n, input.get<arma::vec>(4, "with_noise"), will_update, method);
     output.set(0, result, "simulated response");
   }
 }
@@ -208,14 +229,16 @@ void update(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Range{4, 5}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
-  if (km->noise_model() == Kriging::NoiseModel::Heterogeneous) {
-    // update(ref, y_u, noise_u, X_u, refit)
+  if (nrhs == 5) {
+    // update(ref, y_u, noise_u, X_u, refit): heterogeneous noise model only
     km->update(input.get<arma::vec>(1, "y_u"),
                input.get<arma::vec>(2, "noise_u"),
                input.get<arma::mat>(3, "X_u"),
                input.get<bool>(4, "refit"));
   } else {
-    // update(ref, y_u, X_u, refit)
+    // update(ref, y_u, X_u, refit); on a heterogeneous model (no noise_u
+    // given) the C++ core raises "heterogeneous noise model: use
+    // update(y_u, noise_u, X_u)"
     km->update(input.get<arma::vec>(1, "y_u"), input.get<arma::mat>(2, "X_u"), input.get<bool>(3, "refit"));
   }
 }
@@ -227,13 +250,18 @@ void update_simulate(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                  RequiresArg::Range{3, 4}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
-  if (km->noise_model() == Kriging::NoiseModel::Heterogeneous) {
-    // update_simulate(ref, y_u, noise_u, X_u)
+  // dispatch on the number of arguments (as update), whatever the noise model
+  if (nrhs == 4) {
+    // update_simulate(ref, y_u, noise_u, X_u): the update points carry the
+    // observation-noise variances noise_u; the with_noise draws of the last
+    // simulate(..., will_update=true) are added again
     auto result = km->update_simulate(
         input.get<arma::vec>(1, "y_u"), input.get<arma::vec>(2, "noise_u"), input.get<arma::mat>(3, "X_u"));
     output.set(0, result, "updated simulated values");
   } else {
-    // update_simulate(ref, y_u, X_u)
+    // update_simulate(ref, y_u, X_u). On a heterogeneous model the C++ core
+    // raises (the noise of the update points is needed: use the 4-argument
+    // form), before any state change, as update(ref, y_u, X_u)
     auto result = km->update_simulate(input.get<arma::vec>(1, "y_u"), input.get<arma::mat>(2, "X_u"));
     output.set(0, result, "updated simulated values");
   }
@@ -288,10 +316,12 @@ void leaveOneOutVec(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Exactly{1}};
+                 RequiresArg::Range{2, 3}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{2}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
-  auto [yhat_mean, yhat_sd] = km->leaveOneOutVec(input.get<arma::vec>(1, "theta"));
+  // method: "exact" (default), "vecchia" or "nystrom"
+  const auto method = input.getOptional<std::string>(2, "method").value_or("exact");
+  auto [yhat_mean, yhat_sd] = km->leaveOneOutVec(input.get<arma::vec>(1, "theta"), method);
   output.set(0, yhat_mean, "mean");  // FIXME better name
   output.set(1, yhat_sd, "stdev");   // FIXME better name
 }
@@ -300,10 +330,12 @@ void leaveOneOut(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Exactly{1}};
+                 RequiresArg::Range{1, 2}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
-  output.set(0, km->leaveOneOut(), "Model leaveOneOut");
+  // method: "exact" (default), "vecchia" or "nystrom"
+  const auto method = input.getOptional<std::string>(1, "method").value_or("exact");
+  output.set(0, km->leaveOneOut(method), "Model leaveOneOut");
 }
 
 void logLikelihoodFun(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -313,9 +345,11 @@ void logLikelihoodFun(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) 
                  RequiresArg::Range{2, 4}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 2}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
+  // [ll, llgrad] = logLikelihoodFun(theta, return_grad, bench), as in the
+  // Python / R bindings; bench only prints timings
   const bool return_grad = flag_output_compliance(input, 2, "return_grad", output, 1);
-  const bool want_hess = input.getOptional<bool>(3, "want_hess").value_or(false);
-  auto [ll, llgrad] = km->logLikelihoodFun(input.get<arma::vec>(1, "theta"), return_grad, want_hess);
+  const bool bench = input.getOptional<bool>(3, "bench").value_or(false);
+  auto [ll, llgrad] = km->logLikelihoodFun(input.get<arma::vec>(1, "theta"), return_grad, bench);
   output.set(0, ll, "ll");                  // FIXME better name
   output.setOptional(1, llgrad, "llgrad");  // FIXME better name
 }
@@ -324,10 +358,12 @@ void logLikelihood(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Exactly{1}};
+                 RequiresArg::Range{1, 2}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
-  output.set(0, km->logLikelihood(), "Model logLikelihood");
+  // method: "exact" (default), "vecchia" or "nystrom"
+  const auto method = input.getOptional<std::string>(1, "method").value_or("exact");
+  output.set(0, km->logLikelihood(method), "Model logLikelihood");
 }
 
 void logMargPostFun(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -347,10 +383,12 @@ void logMargPost(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                 RequiresArg::Exactly{1}};
+                 RequiresArg::Range{1, 2}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
-  output.set(0, km->logMargPost(), "Model logMargPost");
+  // method: "exact" (default), "vecchia" or "nystrom"
+  const auto method = input.getOptional<std::string>(1, "method").value_or("exact");
+  output.set(0, km->logMargPost(method), "Model logMargPost");
 }
 
 void covMat(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -374,6 +412,7 @@ void model(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   const char* fieldnames[] = {"kernel",
                               "optim",
                               "objective",
+                              "method",
                               "noise_model",
                               "theta",
                               "is_theta_estim",
@@ -396,7 +435,7 @@ void model(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
                               "T",
                               "M",
                               "z"};
-  mxArray* model_struct = mxCreateStructMatrix(1, 1, 25, fieldnames);
+  mxArray* model_struct = mxCreateStructMatrix(1, 1, 26, fieldnames);
 
   // Helper lambda to create mxArray* from arma types using setter
   auto createMxArray = [](const auto& value) -> mxArray* {
@@ -408,6 +447,7 @@ void model(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   mxSetField(model_struct, 0, "kernel", mxCreateString(km->kernel().c_str()));
   mxSetField(model_struct, 0, "optim", mxCreateString(km->optim().c_str()));
   mxSetField(model_struct, 0, "objective", mxCreateString(km->objective().c_str()));
+  mxSetField(model_struct, 0, "method", mxCreateString(km->method().c_str()));
   mxSetField(model_struct, 0, "noise_model", mxCreateString(noiseModelToString(km->noise_model()).c_str()));
   mxSetField(model_struct, 0, "theta", createMxArray(km->theta()));
   mxSetField(model_struct, 0, "is_theta_estim", mxCreateLogicalScalar(km->is_theta_estim()));
@@ -464,6 +504,26 @@ void objective(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   output.set(0, km->objective(), "objective");
 }
 
+void chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
+  output.set(0, km->chol_jitter(), "chol_jitter");
+}
+
+void model_chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
+  output.set(0, km->model_chol_jitter(), "model_chol_jitter");
+}
+
 void nystrom_rank(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
@@ -472,6 +532,26 @@ void nystrom_rank(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
   auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
   output.set(0, static_cast<int>(km->nystrom_rank()), "nystrom_rank");
+}
+
+void vecchia_neighbors(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
+  output.set(0, static_cast<int>(km->vecchia_neighbors()), "vecchia_neighbors");
+}
+
+void method(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  auto* km = input.getObjectFromRef<Kriging>(0, "Kriging reference");
+  output.set(0, km->method(), "method");
 }
 
 void X(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {

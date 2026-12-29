@@ -1,20 +1,33 @@
 #include "MLPKriging_binding.hpp"
+#include "WarpKriging_binding.hpp"  // with_noise_variances
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include <carma>
+#include "vec_to_arr.hpp"
 
 #include <libKriging/MLPKriging.hpp>
 #include <libKriging/Trend.hpp>
 
 namespace lk = libKriging;
 
-static std::map<std::string, std::string> dict_to_string_map(const py::dict& dict) {
-  std::map<std::string, std::string> result;
+// Split a `parameters` dict into the typed seeds (numeric `theta` /
+// `mlp_params`) and the string optimiser knobs, as WarpKriging does.
+static std::pair<lk::MLPKriging::Parameters, std::map<std::string, std::string>> split_mlp_parameters(
+    const py::dict& dict) {
+  lk::MLPKriging::Parameters mp;
+  std::map<std::string, std::string> tuning;
   for (auto item : dict) {
-    result[py::str(item.first)] = py::str(item.second);
+    const std::string key = py::str(item.first);
+    if (key == "theta" || key == "mlp_params") {
+      auto arr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(item.second);
+      arma::vec v(carma::arr_to_col_view<double>(arr));  // owned copy
+      (key == "theta" ? mp.theta : mp.mlp_params) = v;
+    } else {
+      tuning[key] = py::str(item.second);
+    }
   }
-  return result;
+  return {mp, tuning};
 }
 
 static std::vector<arma::uword> to_arma_uwords(const std::vector<std::size_t>& v) {
@@ -35,14 +48,8 @@ PyMLPKriging::PyMLPKriging(const std::vector<std::size_t>& hidden_dims,
                                                   kernel)} {}
 
 PyMLPKriging PyMLPKriging::copy() const {
-  // MLPKriging is not copyable (contains unique_ptr members),
-  // so we re-fit from the stored data.
-  auto clone = std::make_unique<lk::MLPKriging>(
-      m_internal->hidden_dims(), m_internal->d_out(), m_internal->activation(), m_internal->kernel());
-  if (m_internal->is_fitted()) {
-    clone->fit(m_internal->y(), m_internal->X());
-  }
-  return PyMLPKriging(std::move(clone));
+  // deep copy of the model as it is (no refit)
+  return PyMLPKriging(std::make_unique<lk::MLPKriging>(*m_internal, ExplicitCopySpecifier{}));
 }
 
 PyMLPKriging::PyMLPKriging(const py::array_t<double>& y,
@@ -55,20 +62,16 @@ PyMLPKriging::PyMLPKriging(const py::array_t<double>& y,
                            bool normalize,
                            const std::string& optim,
                            const std::string& objective,
-                           const py::dict& parameters) {
+                           const py::dict& parameters,
+                           const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
-  m_internal = std::make_unique<lk::MLPKriging>(mat_y,
-                                                mat_X,
-                                                to_arma_uwords(hidden_dims),
-                                                static_cast<arma::uword>(d_out),
-                                                activation,
-                                                kernel,
-                                                Trend::fromString(regmodel),
-                                                normalize,
-                                                optim,
-                                                objective,
-                                                dict_to_string_map(parameters));
+  m_internal = std::make_unique<lk::MLPKriging>(
+      to_arma_uwords(hidden_dims), static_cast<arma::uword>(d_out), activation, kernel);
+  auto [mparams, tuning] = split_mlp_parameters(parameters);
+  without_gil(m_call, [&] {
+    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
+  });
 }
 
 PyMLPKriging::~PyMLPKriging() {}
@@ -79,19 +82,23 @@ void PyMLPKriging::fit(const py::array_t<double>& y,
                        bool normalize,
                        const std::string& optim,
                        const std::string& objective,
-                       const py::dict& parameters) {
+                       const py::dict& parameters,
+                       const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
-  m_internal->fit(
-      mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, dict_to_string_map(parameters));
+  auto [mparams, tuning] = split_mlp_parameters(parameters);
+  without_gil(m_call, [&] {
+    m_internal->fit(mat_y, mat_X, Trend::fromString(regmodel), normalize, optim, objective, mparams, tuning, method);
+  });
 }
 
 std::tuple<py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>, py::array_t<double>>
 PyMLPKriging::predict(const py::array_t<double>& X_n, bool return_stdev, bool return_cov, bool return_deriv) {
   arma::mat mat_X = carma::arr_to_mat_view<double>(X_n);
-  auto [mean, stdev, cov, mean_deriv, stdev_deriv] = m_internal->predict(mat_X, return_stdev, return_cov, return_deriv);
-  return std::make_tuple(carma::col_to_arr(mean, true),
-                         carma::col_to_arr(stdev, true),
+  auto [mean, stdev, cov, mean_deriv, stdev_deriv]
+      = without_gil(m_call, [&] { return m_internal->predict(mat_X, return_stdev, return_cov, return_deriv); });
+  return std::make_tuple(vec_to_arr(mean),
+                         vec_to_arr(stdev),
                          carma::mat_to_arr(cov, true),
                          carma::mat_to_arr(mean_deriv, true),
                          carma::mat_to_arr(stdev_deriv, true));
@@ -100,23 +107,26 @@ PyMLPKriging::predict(const py::array_t<double>& X_n, bool return_stdev, bool re
 py::array_t<double> PyMLPKriging::simulate(const int nsim,
                                            const int seed,
                                            const py::array_t<double>& X_n,
-                                           const bool will_update) {
+                                           const bool will_update,
+                                           const py::object& with_noise) {
   arma::mat mat_X = carma::arr_to_mat_view<double>(X_n);
-  auto result = m_internal->simulate(nsim, seed, mat_X, will_update);
+  const arma::vec noise_variances = with_noise_variances(with_noise);
+  auto result
+      = without_gil(m_call, [&] { return m_internal->simulate(nsim, seed, mat_X, will_update, noise_variances); });
   return carma::mat_to_arr(result, true);
 }
 
 py::array_t<double> PyMLPKriging::update_simulate(const py::array_t<double>& y_u, const py::array_t<double>& X_u) {
   arma::colvec mat_y = carma::arr_to_col<double>(y_u);
   arma::mat mat_X = carma::arr_to_mat<double>(X_u);
-  auto result = m_internal->update_simulate(mat_y, mat_X);
+  auto result = without_gil(m_call, [&] { return m_internal->update_simulate(mat_y, mat_X); });
   return carma::mat_to_arr(result, true);
 }
 
 void PyMLPKriging::update(const py::array_t<double>& y_u, const py::array_t<double>& X_u, const bool refit) {
   arma::colvec mat_y = carma::arr_to_col<double>(y_u);
   arma::mat mat_X = carma::arr_to_mat<double>(X_u);
-  m_internal->update(mat_y, mat_X, refit);
+  without_gil(m_call, [&] { m_internal->update(mat_y, mat_X, refit); });
 }
 
 std::string PyMLPKriging::summary() const {
@@ -127,11 +137,27 @@ double PyMLPKriging::logLikelihood() {
   return m_internal->logLikelihood();
 }
 
-std::tuple<double, py::array_t<double>, py::array_t<double>>
-PyMLPKriging::logLikelihoodFun(const py::array_t<double>& theta, const bool return_grad, const bool return_hess) {
+std::tuple<double, py::array_t<double>> PyMLPKriging::logLikelihoodFun(const py::array_t<double>& theta,
+                                                                       const bool return_grad) {
   arma::vec vec_theta = carma::arr_to_col<double>(theta);
-  auto [ll, grad, hess] = m_internal->logLikelihoodFun(vec_theta, return_grad, return_hess);
-  return {ll, carma::col_to_arr(grad), carma::mat_to_arr(hess)};
+  auto [ll, grad] = m_internal->logLikelihoodFun(vec_theta, return_grad);
+  return {ll, vec_to_arr(grad)};
+}
+
+std::string PyMLPKriging::objective() {
+  return m_internal->objective();
+}
+
+double PyMLPKriging::chol_jitter() {
+  return m_internal->chol_jitter();
+}
+
+double PyMLPKriging::model_chol_jitter() {
+  return m_internal->model_chol_jitter();
+}
+
+std::string PyMLPKriging::method() {
+  return m_internal->method();
 }
 
 std::string PyMLPKriging::kernel() {
@@ -143,15 +169,15 @@ py::array_t<double> PyMLPKriging::X() {
 }
 
 py::array_t<double> PyMLPKriging::centerX() {
-  return carma::row_to_arr(m_internal->centerX());
+  return vec_to_arr(m_internal->centerX());
 }
 
 py::array_t<double> PyMLPKriging::scaleX() {
-  return carma::row_to_arr(m_internal->scaleX());
+  return vec_to_arr(m_internal->scaleX());
 }
 
 py::array_t<double> PyMLPKriging::y() {
-  return carma::col_to_arr(m_internal->y());
+  return vec_to_arr(m_internal->y());
 }
 
 double PyMLPKriging::centerY() {
@@ -183,15 +209,19 @@ py::array_t<double> PyMLPKriging::M() {
 }
 
 py::array_t<double> PyMLPKriging::z() {
-  return carma::col_to_arr(m_internal->z());
+  return vec_to_arr(m_internal->z());
 }
 
 py::array_t<double> PyMLPKriging::beta() {
-  return carma::col_to_arr(m_internal->beta());
+  return vec_to_arr(m_internal->beta());
 }
 
 py::array_t<double> PyMLPKriging::theta() {
-  return carma::col_to_arr(m_internal->theta());
+  return vec_to_arr(m_internal->theta());
+}
+
+py::array_t<double> PyMLPKriging::mlp_params() {
+  return vec_to_arr(m_internal->mlp_params());
 }
 
 double PyMLPKriging::sigma2() {

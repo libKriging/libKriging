@@ -204,12 +204,19 @@ sims_ref <- simulate(k2, nsim = 1000, seed = 123, x = Xnew)
   [MultiOutput.md](MultiOutput.md)).
 - `update_simulate` requires a preceding `simulate(..., will_update=TRUE)`
   call on the same model: it reuses that call's paths, seed and cached
-  factors.
+  factors. `fit` and `update` (any method, refit or not) drop that
+  state, which was built for the previous model: `update_simulate` then
+  raises "No previous simulation data available" until a new
+  `simulate(..., will_update=TRUE)`. A call rejected on its input (e.g.
+  `update(y_u, X_u)` on a heterogeneous model) leaves it unchanged.
+- Fits without an exact factorization (`method="vecchia(m)"` and
+  `method="nystrom(k)"`) simulate only with an explicit approximate
+  method (`simulate(…, method="nystrom")` / `method="vecchia"`), with no
+  `will_update` and hence no `update_simulate`; the exact `simulate`
+  raises on them ([Nystrom.md](Nystrom.md), [Vecchia.md](Vecchia.md)).
 - The moments of the updated paths are tested against the updated model
   (`tests/KrigingUpdateSimulateTest.cpp`), together with Kolmogorov-Smirnov
-  checks for the nugget and noise variants. With the `gauss` kernel,
-  `simulate` itself adds a small numerical nugget, which leaves a floor
-  on very small posterior variances.
+  checks for the nugget and noise variants.
 - Numerical correctness is validated by mockup R scripts comparing a
   from-scratch reference implementation (independent Cholesky/QR
   formulas) against the library's `predict`/`simulate`/`update`, for

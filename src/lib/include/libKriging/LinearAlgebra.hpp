@@ -1,10 +1,13 @@
 #ifndef LIBKRIGING_SRC_LIB_INCLUDE_LIBKRIGING_LINEARALGEBRA_HPP
 #define LIBKRIGING_SRC_LIB_INCLUDE_LIBKRIGING_LINEARALGEBRA_HPP
 
+#include <string>
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include "libKriging/libKriging_exports.h"
 
+// Settings (num_nugget, chol_jitter, ...): process-wide, configuration-before-use
+// as Optim's (Optim.hpp).
 class LinearAlgebra {
  public:
   static arma::solve_opts::opts default_solve_opts;
@@ -13,16 +16,74 @@ class LinearAlgebra {
   LIBKRIGING_EXPORT static void set_num_nugget(double nugget);
   LIBKRIGING_EXPORT static double get_num_nugget();
 
+  // Fixed jitter added to the diagonal of the training correlation matrix of a
+  // noise-free Kriging fit, before every Cholesky of the optimization. It keeps
+  // the objective a continuous function of theta in the near-singular region of smooth kernels,
+  // where the stepwise num_nugget fallback of safe_chol_lower otherwise makes the
+  // fit depend on the rounding (BLAS thread count, BLAS build, CPU):
+  // docs/dev/parallel.md 8.6.
+  //   x < 0: automatic (default): kernel_chol_jitter(kernel)
+  //   x = 0: disabled (former behaviour)
+  //   x > 0: this value for every kernel
+  static double chol_jitter;
+  LIBKRIGING_EXPORT static void set_chol_jitter(double x);
+  LIBKRIGING_EXPORT static double get_chol_jitter();
+  /// Jitter used for `kernel`: 1e-9 for gauss, 1e-10 for matern5_2, 0 otherwise
+  /// (automatic mode), or the value set by set_chol_jitter.
+  LIBKRIGING_EXPORT static double kernel_chol_jitter(const std::string& kernel);
+  /// Jitter of the committed model, once theta is chosen: 0, an exact
+  /// factorization, so the model interpolates the observations (num_nugget is
+  /// still added if the Cholesky fails, as for any noise-free model).
+  LIBKRIGING_EXPORT static double model_chol_jitter(const std::string& kernel);
+  /// Same, from the search jitter `kernel_jitter` a model was fitted with.
+  LIBKRIGING_EXPORT static double model_chol_jitter(double kernel_jitter);
+
   static bool warn_chol;
   LIBKRIGING_EXPORT static void set_chol_warning(bool warn);
 
   static bool chol_rcond_check;
   LIBKRIGING_EXPORT static void check_chol_rcond(bool c);
   LIBKRIGING_EXPORT static bool chol_rcond_checked();
+  // rcond test of the Cholesky retry (#465, #496): safe_chol_lower retries
+  // when the Cholesky fails or rcond(L)^2 < min_rcond, except when the
+  // conditioning is already bounded from the diagonal of the matrix built by
+  // cholCov (search jitter, nugget, noise), and on the noise-free committed
+  // model (built inside a CommittedCholScope), which is factorized exactly and
+  // checked by its interpolation residual instead (KrigingImpl::populate_committed).
+  struct LIBKRIGING_EXPORT CommittedCholScope {
+    CommittedCholScope();
+    ~CommittedCholScope();
+    CommittedCholScope(const CommittedCholScope&) = delete;
+    CommittedCholScope& operator=(const CommittedCholScope&) = delete;
+
+   private:
+    bool m_previous;
+  };
+  // The noise-free committed model is kept exact only if its interpolation
+  // residual max |y - F b - R alpha| / sd(y) is <= chol_residual_tol (1e-5);
+  // otherwise it is factorized again with the rcond test (#496). Checks and
+  // fallbacks counted since the last reset_chol_retry_counts, with the residual
+  // of the last check.
+  static double chol_residual_tol;
+  LIBKRIGING_EXPORT static void set_chol_residual_tol(double tol);
+  LIBKRIGING_EXPORT static double get_chol_residual_tol();
+  static void record_committed_residual(double residual, bool fallback);
+  // Last full factorization of a noise-free committed model on this thread:
+  // false if none since reset_committed_factor; `nugget` added by the retry
+  // on a failing Cholesky (the residual is checked against R + nugget I).
+  static void reset_committed_factor();
+  static bool committed_factor(double& nugget);
+  LIBKRIGING_EXPORT static void committed_residual_stats(double& last_residual,
+                                                         unsigned long long& checks,
+                                                         unsigned long long& fallbacks);
+  // Retries of the Cholesky (num_nugget added) since the last reset, by
+  // trigger: a failing Cholesky, or the rcond test (rcond_study, #465).
+  LIBKRIGING_EXPORT static void chol_retry_counts(unsigned long long& on_failure, unsigned long long& on_rcond);
+  LIBKRIGING_EXPORT static void reset_chol_retry_counts();
 
   static int max_inc_choldiag;
   LIBKRIGING_EXPORT static arma::mat safe_chol_lower(arma::mat X);
-  static arma::mat safe_chol_lower_retry(arma::mat X, int warn);
+  static arma::mat safe_chol_lower_retry(arma::mat X, int warn, double rcond_lower_bound = 0.0);
 
   static double min_rcond;
   LIBKRIGING_EXPORT static double rcond_chol(arma::mat chol);
@@ -44,7 +105,7 @@ class LinearAlgebra {
                                                     const arma::mat& T_old,
                                                     const arma::mat& R_old);
 
-  LIBKRIGING_EXPORT static arma::mat chol_block(const arma::mat C, const arma::mat Loo);
+  LIBKRIGING_EXPORT static arma::mat chol_block(const arma::mat C, const arma::mat Loo, double rcond_lower_bound = 0.0);
 
   // Nystrom / partial-pivoted-Cholesky low-rank approximation of a covariance
   // matrix R (n x n, built lazily from X/_theta/_Cov), never materialized in
@@ -135,6 +196,29 @@ class LinearAlgebra {
   LIBKRIGING_EXPORT static arma::mat inv_sympd(const arma::mat& L);
   LIBKRIGING_EXPORT static arma::mat chol_upper(const arma::mat& A);
   LIBKRIGING_EXPORT static void qr_econ(arma::mat& Q, arma::mat& R, const arma::mat& A);
+  /// Symmetric eigen decomposition (arma::eig_sym, LAPACK dsyevd); false on failure.
+  LIBKRIGING_EXPORT static bool eig_sym(arma::vec& eigval, arma::mat& eigvec, const arma::mat& A);
+
+  /// Outcome of check().
+  struct CheckResult {
+    bool ok = false;      ///< every result within its rounding bound
+    std::string backend;  ///< BLAS / LAPACK vendor (OpenBLAS config and core, MKL version and threading layer, BLIS,
+                          ///< FlexiBLAS backend, Accelerate) and the library libKriging's dgemm is bound to
+    std::string report;   ///< one line per check, then advice for a BLAS known to be faulty
+  };
+  /// Quick self-test of the BLAS / LAPACK backend (detected, not chosen) behind the LinearAlgebra routines
+  /// libKriging relies on (crossprod, diagABA, safe_chol_lower, chol_upper,
+  /// solve_lower / solve_upper / rsolve_upper, solve, inv_sympd, rcond_chol,
+  /// qr_econ, woodbury_solve, eig_sym), each call compared with an oracle
+  /// computed in long double without the BLAS, whatever the BLAS (OpenBLAS,
+  /// MKL, Accelerate, BLIS, FlexiBLAS, reference):
+  /// once from the calling thread, then from n_threads concurrent threads
+  /// (0: hardware concurrency, at least 2), all but the eigen decomposition,
+  /// which libKriging does not call from its thread pool. Takes a fraction
+  /// of a second.
+  /// Detects e.g. OpenBLAS 0.3.19 / 0.3.20 DYNAMIC_ARCH on CPUs with
+  /// avx512_bf16 and MKL 2020 with concurrent callers (#429).
+  LIBKRIGING_EXPORT static CheckResult check(int n_threads = 0);
 };
 
 #endif  // LIBKRIGING_SRC_LIB_INCLUDE_LIBKRIGING_LINEARALGEBRA_HPP

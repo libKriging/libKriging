@@ -43,6 +43,12 @@ MLPKriging::MLPKriging(const std::vector<arma::uword>& hidden_dims,
       m_d_out(d_out),
       m_activation(activation) {}
 
+MLPKriging::MLPKriging(const MLPKriging& other, ExplicitCopySpecifier)
+    : m_impl(other.m_impl, ExplicitCopySpecifier{}),
+      m_hidden_dims(other.m_hidden_dims),
+      m_d_out(other.m_d_out),
+      m_activation(other.m_activation) {}
+
 MLPKriging::MLPKriging(const arma::vec& y,
                        const arma::mat& X,
                        const std::vector<arma::uword>& hidden_dims,
@@ -53,22 +59,24 @@ MLPKriging::MLPKriging(const arma::vec& y,
                        bool normalize,
                        const std::string& optim,
                        const std::string& objective,
-                       const std::map<std::string, std::string>& parameters)
+                       const std::map<std::string, std::string>& parameters,
+                       const std::string& method)
     : MLPKriging(hidden_dims, d_out, activation, kernel) {
-  fit(y, X, regmodel, normalize, optim, objective, parameters);
+  fit(y, X, regmodel, normalize, optim, objective, parameters, method);
 }
 
 // -------------------------------------------------------------------------
 //  fit
 // -------------------------------------------------------------------------
-void MLPKriging::fit(const arma::vec& y,
-                     const arma::mat& X,
-                     const Trend::RegressionModel& regmodel,
-                     bool normalize,
-                     const std::string& optim,
-                     const std::string& objective,
-                     const std::map<std::string, std::string>& parameters) {
-  m_impl.fit(y, X, regmodel, normalize, optim, objective, parameters);
+
+// The tuning options are strings; theta and the network weights are numeric seeds
+// (Parameters). A string entry for one of them would be ignored by the fit: refuse it.
+static void check_tuning(const std::map<std::string, std::string>& tuning) {
+  for (const char* key : {"theta", "mlp_params", "warp_params"})
+    if (tuning.count(key))
+      throw std::invalid_argument(std::string("MLPKriging: '") + key + "' is not a tuning option: give "
+                                  + (std::string(key) == "theta" ? "theta" : "the network weights as mlp_params")
+                                  + " (a numeric vector; Parameters in C++)");
 }
 
 void MLPKriging::fit(const arma::vec& y,
@@ -77,11 +85,40 @@ void MLPKriging::fit(const arma::vec& y,
                      bool normalize,
                      const std::string& optim,
                      const std::string& objective,
-                     const Parameters& parameters) {
+                     const std::map<std::string, std::string>& parameters,
+                     const std::string& method) {
+  check_tuning(parameters);
+  m_impl.fit(y, X, regmodel, normalize, optim, objective, parameters, method);
+}
+
+void MLPKriging::fit(const arma::vec& y,
+                     const arma::mat& X,
+                     const Trend::RegressionModel& regmodel,
+                     bool normalize,
+                     const std::string& optim,
+                     const std::string& objective,
+                     const Parameters& parameters,
+                     const std::string& method) {
+  fit(y, X, regmodel, normalize, optim, objective, parameters, {}, method);
+}
+
+void MLPKriging::fit(const arma::vec& y,
+                     const arma::mat& X,
+                     const Trend::RegressionModel& regmodel,
+                     bool normalize,
+                     const std::string& optim,
+                     const std::string& objective,
+                     const Parameters& parameters,
+                     const std::map<std::string, std::string>& tuning,
+                     const std::string& method) {
+  check_tuning(tuning);
+  if (parameters.mlp_params && parameters.warp_params)
+    throw std::invalid_argument(
+        "MLPKriging: give the network weights once, as mlp_params (warp_params is its deprecated name)");
   WarpKrigingParameters wp;
   wp.theta = parameters.theta;
-  wp.warp_params = parameters.warp_params;
-  m_impl.fit(y, X, regmodel, normalize, optim, objective, wp);
+  wp.warp_params = parameters.mlp_params ? parameters.mlp_params : parameters.warp_params;
+  m_impl.fit(y, X, regmodel, normalize, optim, objective, wp, tuning, method);
 }
 
 // -------------------------------------------------------------------------
@@ -94,8 +131,12 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> MLPKriging::pr
   return m_impl.predict(X_n, return_stdev, return_cov, return_deriv);
 }
 
-arma::mat MLPKriging::simulate(int nsim, int seed, const arma::mat& X_n, bool will_update) {
-  return m_impl.simulate(nsim, seed, X_n, will_update, /*with_noise=*/{});
+arma::mat MLPKriging::simulate(int nsim,
+                               int seed,
+                               const arma::mat& X_n,
+                               bool will_update,
+                               const arma::vec& with_noise) {
+  return m_impl.simulate(nsim, seed, X_n, will_update, with_noise);
 }
 
 arma::mat MLPKriging::update_simulate(const arma::vec& y_u, const arma::mat& X_u) {
@@ -113,10 +154,8 @@ double MLPKriging::logLikelihood() const {
   return m_impl.logLikelihood();
 }
 
-std::tuple<double, arma::vec, arma::mat> MLPKriging::logLikelihoodFun(const arma::vec& theta,
-                                                                      bool return_grad,
-                                                                      bool return_hess) const {
-  return m_impl.logLikelihoodFun(theta, return_grad, return_hess);
+std::tuple<double, arma::vec> MLPKriging::logLikelihoodFun(const arma::vec& theta, bool return_grad) const {
+  return m_impl.logLikelihoodFun(theta, return_grad);
 }
 
 // -------------------------------------------------------------------------

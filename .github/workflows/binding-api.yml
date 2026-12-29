@@ -1,0 +1,236 @@
+name: Binding API
+
+# Compares the methods exposed by the Python, R, Octave and Julia bindings
+# (#419). One Linux job per binding (one version of the target language)
+# builds it and lists its methods (tools/checks/binding_api/dump_<binding>);
+# the compare job matches the names across bindings, up to the naming
+# conventions of each language (tools/checks/binding_api/compare.py), and
+# fails on any method missing from some bindings (errors; --report-only on
+# compare.py makes them warnings). The arguments of the methods (Python, R,
+# Julia) are compared too, as warnings only (default values included, when
+# two bindings tell them). The methods are also compared with the public C++
+# API (dump_cpp.py; the methods deliberately not exposed are listed with their
+# reason in cpp_exceptions.txt, #435): a C++ method exposed by no binding and
+# not excepted is an error, as is an exception which is not needed any more.
+# Each binding is called once on a tiny model (smoke_*); the smoke failures
+# only warn for now. The log and the job summary end with a synthesis table of
+# all the compared methods.
+# The names say nothing of what the methods compute: each binding, and C++
+# (values_cpp, built in the python job against the installed library), also
+# computes the same values on a fixed problem (values_*: noise-free, nugget
+# and heterogeneous models, vecchia and nystrom fits, a WarpKriging, an MLPKriging, the default of
+# simulate, logLikelihoodFun with theta alone, an optional argument given its
+# "nothing" value), and compare_values.py fails on any difference with C++.
+
+on:
+  # branches are tested through their pull request; master on push
+  push:
+    branches:
+      - master
+    tags-ignore:
+      - 'v*'
+  pull_request:
+    branches:
+      - '**'
+    # a pull request that changes only documentation or the benchmark
+    # scripts and results (not built nor tested here) does not run this workflow
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'bench/comparison/**'
+      - 'bench/duqling/**'
+      - 'bench/fit-protocol/**'
+      - 'bench/rationalization/**'
+      - 'bench/thread-budget/**'
+  workflow_dispatch: # test a branch without a pull request
+
+# One run per pull request (or branch) and workflow: a new push to a pull
+# request cancels its run in progress; master pushes and scheduled runs are
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # see main.yml: needed by the pinned pybind11 submodule with cmake >= 4
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  MODE: Release
+  BUILD_TEST: false # bindings only (install.lib target)
+
+jobs:
+  methods:
+    name: ${{ matrix.binding }} methods
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        binding: [python, r, octave, julia]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+
+      - name: Setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+        if: matrix.binding == 'r'
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+        if: matrix.binding == 'julia'
+
+      - name: Setup cmake
+        uses: lukka/get-cmake@v4.3.2
+        with:
+          cmakeVersion: '~4.2.0'
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          # OpenBLAS 0.3.20 of Ubuntu 22.04 (pulled by octave) is wrong with its Cooperlake
+          # kernels: AVX2 kernels, as in main.yml (#429, #512)
+          echo "OPENBLAS_CORETYPE=Haswell" >> $GITHUB_ENV
+          tools/linux-macos/apt-install.sh --update liblapack-dev
+          case "${{ matrix.binding }}" in
+            octave) tools/linux-macos/apt-install.sh --no-install-recommends octave liboctave-dev libopenblas0 ;;
+            r)      tools/linux-macos/apt-install.sh gfortran ;;
+          esac
+          if [ "${{ matrix.binding }}" == "python" ]; then
+            python3 -m pip install -r bindings/Python/pylibkriging/requirements.txt \
+                                   -r bindings/Python/pylibkriging/dev-requirements.txt
+          fi
+
+      - name: Build
+        shell: bash
+        run: |
+          export ENABLE_PYTHON_BINDING=off ENABLE_OCTAVE_BINDING=off ENABLE_MATLAB_BINDING=off ENABLE_JULIA_BINDING=off
+          case "${{ matrix.binding }}" in
+            python) ENABLE_PYTHON_BINDING=on tools/linux-macos/build.sh ;;
+            octave) ENABLE_OCTAVE_BINDING=on tools/linux-macos/build.sh ;;
+            julia)  ENABLE_JULIA_BINDING=on tools/linux-macos/build.sh ;;
+            r)
+              # as tools/r-linux-macos/build.sh, without the C++ tests
+              CC=$(R CMD config CC) CXX=$(R CMD config CXX) \
+                EXTRA_CMAKE_OPTIONS="-DBUILD_SHARED_LIBS=off -DSTATIC_LIB=on" \
+                tools/linux-macos/build.sh
+              export LIBKRIGING_PATH=${PWD}/build/installed
+              cd bindings/R
+              MAKEFLAGS=-j$(nproc) MAKE_SHARED_LIBS=off STATIC_LIB=on make
+              ;;
+          esac
+
+      - name: List the methods of the binding
+        shell: bash
+        run: |
+          DUMP=${PWD}/build/${{ matrix.binding }}.txt
+          case "${{ matrix.binding }}" in
+            python)
+              PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
+                python3 tools/checks/binding_api/dump_python.py "${DUMP}" ;;
+            r)
+              R_LIBS=bindings/R/Rlibs Rscript tools/checks/binding_api/dump_r.R "${DUMP}" ;;
+            octave)
+              octave-cli --path build/bindings/Octave/mlibkriging --path bindings/Octave/mlibkriging \
+                --path tools/checks/binding_api --eval "dump_octave('${DUMP}')" ;;
+            julia)
+              JLIBKRIGING_LIB_PATH=${PWD}/build/bindings/Julia/jlibkriging/libkriging_c.so \
+                julia --project=bindings/Julia/jlibkriging tools/checks/binding_api/dump_julia.jl "${DUMP}" ;;
+          esac
+          cat "${DUMP}"
+
+      # smoke calls with the argument types a user passes (non blocking: the
+      # failures are warnings and listed in the job summary)
+      - name: Smoke calls of the binding
+        shell: bash
+        run: |
+          SMOKE_DIR=tools/checks/binding_api
+          case "${{ matrix.binding }}" in
+            python)
+              PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
+                python3 ${SMOKE_DIR}/smoke_python.py "${GITHUB_STEP_SUMMARY}" ;;
+            r)
+              R_LIBS=bindings/R/Rlibs Rscript ${SMOKE_DIR}/smoke_r.R "${GITHUB_STEP_SUMMARY}" ;;
+            octave)
+              octave-cli --path build/bindings/Octave/mlibkriging --path bindings/Octave/mlibkriging \
+                --path ${SMOKE_DIR} --eval "n = smoke_octave('${SMOKE_DIR}', '${GITHUB_STEP_SUMMARY}'); exit(n > 0)" ;;
+            julia)
+              JLIBKRIGING_LIB_PATH=${PWD}/build/bindings/Julia/jlibkriging/libkriging_c.so \
+                julia --project=bindings/Julia/jlibkriging ${SMOKE_DIR}/smoke_julia.jl "${GITHUB_STEP_SUMMARY}" ;;
+          esac || echo "::warning::${{ matrix.binding }}: some smoke calls failed (see the log and the job summary)"
+
+      # the same values in every binding and in C++ (blocking, in the compare job)
+      - name: Values of the binding
+        shell: bash
+        run: |
+          VALUES=${PWD}/build/values_${{ matrix.binding }}.txt
+          DIR=tools/checks/binding_api
+          case "${{ matrix.binding }}" in
+            python)
+              PYTHONPATH=build/bindings/Python/pylibkriging:bindings/Python/pylibkriging/src \
+                python3 ${DIR}/values_python.py "${VALUES}"
+              # the C++ reference, a program built against the installed library
+              # (find_package(libKriging), as a user of the C++ API)
+              cmake -S ${DIR}/values_cpp -B build/values_cpp -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_PREFIX_PATH=${PWD}/build/installed
+              cmake --build build/values_cpp
+              # the installed libKriging.so has no RUNPATH to its libarmadillo
+              LD_LIBRARY_PATH=${PWD}/build/installed/lib build/values_cpp/values_cpp build/values_cpp.txt ;;
+            r)
+              R_LIBS=bindings/R/Rlibs Rscript ${DIR}/values_r.R "${VALUES}" ;;
+            octave)
+              octave-cli --path build/bindings/Octave/mlibkriging --path bindings/Octave/mlibkriging \
+                --path ${DIR} --eval "values_octave('${VALUES}')" ;;
+            julia)
+              JLIBKRIGING_LIB_PATH=${PWD}/build/bindings/Julia/jlibkriging/libkriging_c.so \
+                julia --project=bindings/Julia/jlibkriging ${DIR}/values_julia.jl "${VALUES}" ;;
+          esac
+          cat "${VALUES}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: binding-api-${{ matrix.binding }}
+          path: |
+            build/${{ matrix.binding }}.txt
+            build/values_*.txt
+          if-no-files-found: ignore
+
+  compare:
+    needs: methods
+    if: always() # compare the bindings whose build succeeded
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binding-api-*
+          merge-multiple: true
+          path: dumps
+
+      - name: Compare the methods of the bindings
+        shell: bash
+        run: |
+          # the public methods of the C++ API: each one is exposed by a binding
+          # or excepted with a reason in cpp_exceptions.txt, otherwise it fails
+          python3 tools/checks/binding_api/dump_cpp.py cpp.txt
+          python3 tools/checks/binding_api/compare.py --cpp cpp.txt \
+            --markdown "$GITHUB_STEP_SUMMARY" $(ls dumps/*.txt | grep -v '/values_')
+
+      - name: Compare the values of the bindings with C++
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/checks/binding_api/compare_values.py --expect cpp,python,r,octave,julia \
+            --markdown "$GITHUB_STEP_SUMMARY" dumps/values_*.txt

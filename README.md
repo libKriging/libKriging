@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/libKriging/.github/main/logo/libkriging-dark.svg">
+  <img alt="libKriging" src="https://raw.githubusercontent.com/libKriging/.github/main/logo/libkriging.svg" height="120">
+</picture>
+
 [![Build and tests](https://github.com/libKriging/libKriging/actions/workflows/main.yml/badge.svg)](https://github.com/libKriging/libKriging/actions/workflows/main.yml)
 [![Code Analysis](https://github.com/libKriging/libKriging/actions/workflows/analysis.yml/badge.svg)](https://github.com/libKriging/libKriging/actions/workflows/analysis.yml)
 [![Coverage Status](https://coveralls.io/repos/github/libKriging/libKriging/badge.svg?branch=master)](https://coveralls.io/github/libKriging/libKriging?branch=master)
@@ -8,7 +13,7 @@
 
 'libKriging' is a C++ library that provides most standard Kriging / Gaussian process features (fit, prediction, simulation, update) and many warping of input (affine, boxcox, kumaraswamy, neural_mono, knots, mlp, mlp_joint, categorical, ordinal).
 It fits several outputs at once (`MultiOutputKriging`: PCA reduction, shared correlation, intrinsic coregionalization or a kernel over the output coordinates).
-It also supports large designs (n up to ~10^5-10^6) through the `NestedKriging` divide-and-conquer class (PoE/gPoE/BCM/rBCM and the optimal nested-kriging aggregation) and the Vecchia (`objective="LLVecchia(m)"`, with local prediction and a factorization-free "light" mode) and Nystrom low-rank (`objective="LLNystrom(k)"`) approximated log-likelihoods, or by fitting on a k-means reduced design (`subsetOfData`).
+It also supports large designs (n up to ~10^5-10^6) through the `NestedKriging` divide-and-conquer class (PoE/gPoE/BCM/rBCM and the optimal nested-kriging aggregation) and the Vecchia (`method="vecchia(m)"`, with local prediction) and Nystrom low-rank (`method="nystrom(k)"`) approximations of the log-likelihood fit (neither ever builds the exact O(n^3) factorization; the exact / Vecchia / Nystrom method is explicit at every step: `fit` / `predict` / `simulate` / `logLikelihood` take `method="exact"` (default), `"vecchia"` or `"nystrom"`, see [bindings/README.md](bindings/README.md)), or by fitting on a k-means reduced design (`subsetOfData`).
 It targets to provide a fast, robust and easy to use implementation of Kriging / Gaussian process regression for industrial applications of Machine Learning, Design of Experiments, Bayesian Optimization, etc.
 
 
@@ -17,17 +22,19 @@ It targets to provide a fast, robust and easy to use implementation of Kriging /
 
 Many bindings are available to use 'libKriging' from Python, R, Octave, Matlab and Julia. See [Installation from pre-built packages](#installation-from-pre-built-packages) for more details.
 
+**Upgrading from 1.x?** Version 2.0 changes defaults (e.g. `optim="BFGS4"` for `Kriging` and `MLPKriging`), fitted results and some APIs (thread settings in `Parallel`, `method=` instead of the `LLVecchia` / `LLNystrom` objectives, ...): see the migration guide [docs/Migration-2.0.md](docs/Migration-2.0.md) and the *Breaking changes* of [CHANGELOG.md](CHANGELOG.md).
+
 
 ## Features
 
 - **Models**: `Kriging` (`noise_model`: `none`, `nugget`, `heterogeneous`), `WarpKriging` (input warping), `MLPKriging` (MLP feature mapping), `NestedKriging` for large designs, and `MultiOutputKriging` for several outputs on the same design (`"pca"`, `"shared"`, `"separable"` and `"separable(<kernel>)"` output models, see [docs/math/MultiOutput.md](docs/math/MultiOutput.md)).
 - **Covariance kernels**: `gauss`, `exp`, `matern3_2`, `matern5_2`.
-- **Fit objectives**: log-likelihood (`LL`), leave-one-out (`LOO`), log-marginal-posterior (`LMP`), and the scalable approximations `LLVecchia(m)` (Vecchia) and `LLNystrom(k)` (Nystrom low-rank).
+- **Fit objectives**: log-likelihood (`LL`), leave-one-out (`LOO`), log-marginal-posterior (`LMP`), computed exactly (`method="exact"`, default) or, for `LL`, with the scalable approximations `method="vecchia(m)"` (Vecchia) and `method="nystrom(k)"` (Nystrom low-rank).
 - **Input warpings** (`WarpKriging`, one per input column): affine, boxcox, kumaraswamy, neural_mono, knots, mlp, categorical, ordinal; `mlp_joint` (a joint feature map over all inputs) through `MLPKriging`.
-- **Large designs**: `NestedKriging`, the `LLVecchia(m)` and `LLNystrom(k)` objectives, and `subsetOfData` (k-means pre-fit row selection); see [docs/math/Scalability.md](docs/math/Scalability.md).
+- **Large designs**: `NestedKriging`, the `vecchia(m)` and `nystrom(k)` fit methods, and `subsetOfData` (k-means pre-fit row selection); see [docs/math/Scalability.md](docs/math/Scalability.md).
 - **Operations**: fit, predict, simulate, update, save/load, and cross-language model exchange.
 - **Bindings**: Python, R, Octave, Matlab, Julia — see [bindings/README.md](bindings/README.md) for the full method reference.
-- **Python**: scikit-learn compatible estimators (`pylibkriging.sklearn`) for `Kriging`, `WarpKriging`, `MLPKriging`, `NestedKriging` and `MultiOutputKriging`, usable in `Pipeline`/`GridSearchCV`.
+- **Python**: scikit-learn compatible estimators (`pylibkriging.sklearn`) for all the Kriging classes, usable in `Pipeline`/`GridSearchCV`.
 
 
 Table of contents
@@ -74,7 +81,7 @@ pip3 install pylibkriging
 or for the wheels attached to a release (pick the one matching your OS and Python version on https://github.com/libKriging/libKriging/releases)
 
 ```shell
-pip3 install https://github.com/libKriging/libKriging/releases/download/v1.2.1/pylibkriging-1.2.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+pip3 install https://github.com/libKriging/libKriging/releases/download/v1.2.2/pylibkriging-1.2.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 ```
 
 **Usage example [here](bindings/Python/pylibkriging/tests/pylibkriging_demo.py)**
@@ -143,12 +150,17 @@ From R:
 install.packages('rlibkriging')
 ```
 
-Or using the archive from [rlibkriging releases](https://github.com/libKriging/rlibkriging/releases)
+Or using the archive attached to a [libKriging release](https://github.com/libKriging/libKriging/releases)
 
 ```R
 # in R (pick the archive matching your OS on the releases page)
-install.packages("https://github.com/libKriging/rlibkriging/releases/download/1.1-1/rlibkriging_1.1-1_R_x86_64-pc-linux-gnu.tar.gz", repos=NULL)
+install.packages("https://github.com/libKriging/libKriging/releases/download/v1.2.2/rlibkriging_1.2.2_Linux-x86_64.tgz", repos=NULL)
 ```
+
+The Linux binary archives up to v1.2.2 need OpenBLAS at runtime: if `library(rlibkriging)` fails
+with `libopenblas.so.0: cannot open shared object file`, install it
+(`sudo apt install libopenblas0` on Debian/Ubuntu, `sudo dnf install openblas` on Fedora/RHEL).
+Later archives bundle it.
 
 **Usage example [here](bindings/R/rlibkriging/tests/testthat/test-rlibkriging-demo.R)**
 
@@ -184,13 +196,23 @@ matplot(x,s,col=rgb(0,0,1,0.2),type='l',lty=1,add=T)
 
 ## mlibkriging for Octave and MATLAB
 
-⚠️ Matlab/Windows binary packages are done on request (GitHub Action does not support all required Operating Systems)
+The `mLibKriging_*.tgz` archives of the [libKriging releases](https://github.com/libKriging/libKriging/releases)
+are built for Octave: their MEX file does not load in MATLAB. For MATLAB, use the
+`mLibKriging_<version>_Linux-x86_64_MATLAB-<release>.tgz` archive (Linux only, built with the MATLAB release named
+in the file, for that release and later ones), published from the release following v1.2.2 on; no release up to
+v1.2.2 has one. On Windows and macOS, or with an older MATLAB, build from source with
+`-DENABLE_MATLAB_BINDING=ON` (exclusive with `ENABLE_OCTAVE_BINDING=ON`, see
+[docs/dev/AllCMakeOptions.md](docs/dev/AllCMakeOptions.md)).
 
-Download and uncompress the Octave archive from [libKriging releases](https://github.com/libKriging/libKriging/releases)
+From 2.0.0-rc6 on, the Linux archive works with Octave 6 to 11 (glibc ≥ 2.35: Ubuntu ≥ 22.04,
+Debian ≥ 12). The Windows and macOS archives only work with the major version of Octave they were built with
+(on Windows, Octave 9).
+
+Download and uncompress the archive from [libKriging releases](https://github.com/libKriging/libKriging/releases)
 
 ```shell
 # example (see the releases page for the latest version and your platform)
-VERSION=1.2.1
+VERSION=1.2.2
 curl -LO https://github.com/libKriging/libKriging/releases/download/v${VERSION}/mLibKriging_${VERSION}_Linux-x86_64.tgz
 ```
 
@@ -231,7 +253,7 @@ poly = fill([x; flip(x)], [(p_mean-2*p_stdev); flip(p_mean+2*p_stdev)],'b');
 set( poly, 'facealpha', 0.2);
 hold off;
 
-s = k_m.simulate(int32(10),int32(123), x, false);
+s = k_m.simulate(int32(10), int32(123), x, false);   % (nsim, seed, X, will_update)
 
 h = figure(2)
 hold on;
@@ -292,24 +314,26 @@ Using the previous linked examples (in Python, R, Octave, Matlab or Julia), you 
 
 ## Tested installation
 
-Continuous integration (`main.yml`, libKriging 1.2) builds and tests each binding on the following platforms:
+Continuous integration (`main.yml`, libKriging 2.0) builds and tests each binding on the following platforms:
 
 <!-- ✔ ⌛️ ✘ -->
 
 |        | Linux (Ubuntu 22.04)                        | macOS (latest runner)                       | Windows (latest runner)                     |
 |:-------|:--------------------------------------------|:--------------------------------------------|:--------------------------------------------|
-| Python | <span style="color:green">✔</span> runner default | <span style="color:green">✔</span> runner default | <span style="color:green">✔</span> 3.9, 3.13 |
+| Python | <span style="color:green">✔</span> 3.10, 3.11, 3.13, 3.14 | <span style="color:green">✔</span> 3.12 | <span style="color:green">✔</span> 3.10, 3.14 |
 | R      | <span style="color:green">✔</span> latest release | <span style="color:green">✔</span> latest release | <span style="color:green">✔</span> latest release |
 | Octave | <span style="color:green">✔</span> distribution package (6.x) | <span style="color:green">✔</span> Homebrew (latest) | <span style="color:green">✔</span> 9.2 |
-| Matlab | <span style="color:orange"><b>?</b></span> CI job disabled | no pre-built package or CI | no pre-built package or CI |
+| Matlab | <span style="color:green">✔</span> R2024b | <span style="color:orange"><b>?</b></span> no CI | <span style="color:orange"><b>?</b></span> no CI |
 | Julia  | <span style="color:green">✔</span> 1.x (latest stable) | <span style="color:green">✔</span> 1.x (latest stable) | <span style="color:green">✔</span> 1.x (latest stable) |
 
-* <span style="color:orange"><b>?</b></span> : requires manual verification. The Matlab job needs a MathWorks license
-  token and has been disabled since v0.9.3; Matlab ≥ R2021 is supported by the code but not checked on each change.
+* <span style="color:orange"><b>?</b></span> : requires manual verification. The Matlab job runs on Linux only, through the
+  `matlab-actions` GitHub actions (licensed for public repositories, no token); Matlab ≥ R2021 on macOS / Windows
+  is supported by the code but not checked on each change.
 
-* Pre-built Python wheels of the latest release: Linux x86-64, macOS (universal2) and Windows (x86-64) for
-  Python 3.9 to 3.12, plus Python 3.7 on Windows (from the next release: Python 3.9 to 3.13). Pre-built Octave packages: Linux x86-64, macOS ARM and Windows
-  (MinGW-64). See [the releases page](https://github.com/libKriging/libKriging/releases).
+* Pre-built Python wheels: Linux x86-64, macOS (Apple Silicon; macOS ≥ 11 after 2.0.0-rc6, macOS 26 up to it) and Windows
+  (x86-64) for Python 3.10 to 3.14
+  (releases up to v1.2.2: Python 3.9 to 3.12, plus 3.7 on Windows). Pre-built Octave packages: Linux x86-64, macOS ARM and Windows
+  (MinGW-64); pre-built Matlab package: Linux x86-64 (built with R2024b), since 2.0.0-rc1. See [the releases page](https://github.com/libKriging/libKriging/releases).
 
 * Julia ≥ 1.10 is required.
 
@@ -325,7 +349,7 @@ Continuous integration (`main.yml`, libKriging 1.2) builds and tests each bindin
 
   You can use standard Blas and Lapack, OpenBlas or MKL.
 
-* Python ≥ 3.9 (optional)
+* Python ≥ 3.10 (optional)
 
 * Octave ≥ 6.0 (optional)
 
@@ -586,6 +610,8 @@ python3 -m pip install "git+https://github.com/libKriging/libKriging.git@tag"
 * Per-language API and worked notebooks: [bindings/README.md](bindings/README.md).
 * Mathematical background (models, objectives, large-design methods, update/simulate, each input warping): [docs/math](docs/math).
 * Comparisons with other Kriging / Gaussian process packages (scikit-learn, GPy, GPflow, GPyTorch, SMT, OpenTURNS, DiceKriging, RobustGaSP, GaussianProcesses.jl, STK): [docs/comparisons](docs/comparisons).
+* Process-wide settings (optimizer, threads, Cholesky jitter), set by their setters: [docs/Settings.md](docs/Settings.md).
+* Migrating from 1.x to 2.0 (every change of default, result or API, with code before / after): [docs/Migration-2.0.md](docs/Migration-2.0.md).
 * Developer documentation: [docs/dev](docs/dev).
 * The C++ API reference (Doxygen) can be generated locally with `cmake --build . --target doc`.
 

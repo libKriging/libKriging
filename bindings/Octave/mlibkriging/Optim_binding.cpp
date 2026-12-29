@@ -1,6 +1,8 @@
 #include "Optim_binding.hpp"
 
+#include "libKriging/LinearAlgebra.hpp"
 #include "libKriging/Optim.hpp"
+#include "libKriging/Parallel.hpp"
 
 #include "tools/MxMapper.hpp"
 
@@ -60,6 +62,24 @@ void set_theta_upper_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** 
   Optim::set_theta_upper_factor(input.get<double>(0, "theta_upper_factor"));
 }
 
+void get_flat_start_correlation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Optim::get_flat_start_correlation(), "flat_start_correlation");
+}
+
+void set_flat_start_correlation(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Optim::set_flat_start_correlation(input.get<double>(0, "flat_start_correlation"));
+}
+
 void variogram_bounds_heuristic_used(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
@@ -76,6 +96,24 @@ void use_variogram_bounds_heuristic(int nlhs, mxArray** plhs, int nrhs, const mx
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
   Optim::use_variogram_bounds_heuristic(input.get<bool>(0, "variogram_bounds_heuristic"));
+}
+
+void get_theta_upper_limit_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Optim::get_theta_upper_limit_factor(), "theta_upper_limit_factor");
+}
+
+void set_theta_upper_limit_factor(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Optim::set_theta_upper_limit_factor(input.get<double>(0, "theta_upper_limit_factor"));
 }
 
 void get_log_level(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -114,6 +152,24 @@ void set_max_iteration(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs)
   Optim::set_max_iteration(input.get<int>(0, "max_iteration"));
 }
 
+void get_max_restart(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Optim::get_max_restart(), "max_restart");
+}
+
+void set_max_restart(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Optim::set_max_restart(input.get<int>(0, "max_restart"));
+}
+
 void get_gradient_tolerance(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
@@ -150,22 +206,117 @@ void set_objective_rel_tolerance(int nlhs, mxArray** plhs, int nrhs, const mxArr
   Optim::set_objective_rel_tolerance(input.get<double>(0, "objective_rel_tolerance"));
 }
 
-void get_thread_start_delay_ms(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+}  // namespace OptimBinding
+
+namespace LinearAlgebraBinding {
+
+void get_chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{0}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
-  output.set(0, Optim::get_thread_start_delay_ms(), "thread_start_delay_ms");
+  output.set(0, LinearAlgebra::get_chol_jitter(), "chol_jitter");
 }
 
-void set_thread_start_delay_ms(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+void set_chol_jitter(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
-  Optim::set_thread_start_delay_ms(input.get<int>(0, "thread_start_delay_ms"));
+  LinearAlgebra::set_chol_jitter(input.get<double>(0, "chol_jitter"));
+}
+
+void get_num_nugget(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, LinearAlgebra::get_num_nugget(), "num_nugget");
+}
+
+void set_num_nugget(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  LinearAlgebra::set_num_nugget(input.get<double>(0, "num_nugget"));
+}
+
+void set_chol_warning(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  LinearAlgebra::set_chol_warning(input.get<bool>(0, "warn"));
+}
+
+void check_chol_rcond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  LinearAlgebra::check_chol_rcond(input.get<bool>(0, "check"));
+}
+
+void chol_rcond_checked(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, LinearAlgebra::chol_rcond_checked(), "chol_rcond_checked");
+}
+
+// Self-test of the detected BLAS / LAPACK backend (#429):
+// [ok, backend, report] = linearalgebra_check(int32 n_threads)
+void check(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Range{0, 1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Range{1, 3}};
+  const auto c = LinearAlgebra::check(input.getOptional<int>(0, "n_threads").value_or(0));
+  output.set(0, c.ok, "ok");
+  output.setOptional(1, c.backend, "backend");
+  output.setOptional(2, c.report, "report");
+}
+
+}  // namespace LinearAlgebraBinding
+
+// Thread budget and its distribution (Parallel.hpp)
+namespace ParallelBinding {
+
+void get_num_threads_percent(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::get_num_threads_percent(), "num_threads_percent");
+}
+
+void set_num_threads_percent(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Parallel::set_num_threads_percent(input.get<double>(0, "percent"));
+}
+
+void get_num_threads(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::get_num_threads(), "num_threads");
 }
 
 void get_thread_pool_size(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -174,7 +325,7 @@ void get_thread_pool_size(int nlhs, mxArray** plhs, int nrhs, const mxArray** pr
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{0}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
-  output.set(0, Optim::get_thread_pool_size(), "thread_pool_size");
+  output.set(0, Parallel::get_thread_pool_size(), "thread_pool_size");
 }
 
 void set_thread_pool_size(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
@@ -183,7 +334,88 @@ void set_thread_pool_size(int nlhs, mxArray** plhs, int nrhs, const mxArray** pr
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
-  Optim::set_thread_pool_size(input.get<int>(0, "thread_pool_size"));
+  Parallel::set_thread_pool_size(input.get<int>(0, "pool_size"));
 }
 
-}  // namespace OptimBinding
+void get_thread_start_delay_ms(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::get_thread_start_delay_ms(), "thread_start_delay_ms");
+}
+
+void set_thread_start_delay_ms(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Parallel::set_thread_start_delay_ms(input.get<int>(0, "delay_ms"));
+}
+
+void get_blas_threads_min_n(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::get_blas_threads_min_n(), "blas_threads_min_n");
+}
+
+void set_blas_threads_min_n(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Parallel::set_blas_threads_min_n(input.get<int>(0, "min_n"));
+}
+
+void get_omp_min_rows(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::get_omp_min_rows(), "omp_min_rows");
+}
+
+void set_omp_min_rows(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{1}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
+  Parallel::set_omp_min_rows(input.get<int>(0, "n"));
+}
+
+void blas_backend(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::blas_backend(), "blas_backend");
+}
+
+void blas_num_threads(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::blas_num_threads(), "blas_num_threads");
+}
+
+void omp_enabled(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, Parallel::omp_enabled(), "omp_enabled");
+}
+
+}  // namespace ParallelBinding

@@ -38,8 +38,9 @@ test_that("pca: shapes, accuracy and accessors", {
 
 test_that("shared with one output is Kriging", {
   y <- Y[, 5]
-  k <- Kriging(y, X, kernel = "matern5_2")
-  mo <- MultiOutputKriging(matrix(y, ncol = 1), X, kernel = "matern5_2", output_model = "shared")
+  # one start: rounding moves the stopping point of BFGS4 on a flat optimum
+  k <- Kriging(y, X, kernel = "matern5_2", optim = "BFGS")
+  mo <- MultiOutputKriging(matrix(y, ncol = 1), X, kernel = "matern5_2", output_model = "shared", optim = "BFGS")
   expect_equal(as.numeric(theta(mo)), as.numeric(k$theta()), tolerance = 1e-6)
   expect_equal(logLikelihood(mo), logLikelihood(k), tolerance = 1e-8)
   pk <- predict(k, Xt)
@@ -177,4 +178,17 @@ test_that("save / load", {
     }
   }
   unlink(f)
+})
+
+test_that("saveRDS / readRDS keep the model (#327)", {
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  for (output_model in c("pca(0.999)", "shared")) {
+    mo <- MultiOutputKriging(Y, X, kernel = "matern5_2", output_model = output_model, normalize = TRUE)
+    saveRDS(mo, file)
+    mo2 <- readRDS(file)
+    expect_s3_class(mo2, "MultiOutputKriging")
+    expect_equal(predict(mo2, Xt), predict(mo, Xt), tolerance = 1e-10)
+    expect_equal(mo2$leaveOneOut(), mo$leaveOneOut(), tolerance = 1e-10)
+  }
 })

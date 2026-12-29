@@ -64,6 +64,7 @@ def test_simulate(pca, data):
     sims = pca.simulate(nsim=1000, seed=123, X=Xnew)
     assert sims.shape == (5, 200, 1000)
     np.testing.assert_array_equal(sims, pca.simulate(nsim=1000, seed=123, X=Xnew))
+    np.testing.assert_array_equal(pca.simulate(X=Xnew), pca.simulate(nsim=1, seed=123, X=Xnew))
     mean, stdev, _, _ = pca.predict(Xnew)
     assert np.abs(sims.mean(axis=2) - mean).max() < 5 * stdev.max() / np.sqrt(1000)
     trough = sims.min(axis=1)  # functional of the trajectory
@@ -196,8 +197,9 @@ def test_shared_loo_objective(data):
 def test_shared_single_output_matches_kriging(data):
     X, Y, Xnew, _ = data
     y1 = Y[:, 50]
-    a = lk.MultiOutputKriging(y1, X, "matern5_2", output_model="shared")
-    b = lk.Kriging(y1, X, "matern5_2")
+    # one start: rounding moves the stopping point of BFGS4 on a flat optimum
+    a = lk.MultiOutputKriging(y1, X, "matern5_2", output_model="shared", optim="BFGS")
+    b = lk.Kriging(y1, X, "matern5_2", optim="BFGS")
     np.testing.assert_allclose(a.theta(), b.theta().ravel(), rtol=1e-5)
     np.testing.assert_allclose(a.sigma2()[0], b.sigma2(), rtol=1e-5)
     m1, s1, _, _ = a.predict(Xnew)

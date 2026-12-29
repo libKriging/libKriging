@@ -51,6 +51,7 @@
 #include "libKriging/KrigingImpl.hpp"
 #include "libKriging/Trend.hpp"
 #include "libKriging/libKriging_exports.h"
+#include "libKriging/utils/ExplicitCopySpecifier.hpp"
 
 #include <cstdint>
 #include <map>
@@ -60,6 +61,8 @@
 #include <tuple>
 #include <variant>
 #include <vector>
+
+class NestedKriging;  // friend of WarpKriging (save/load of warped submodels)
 
 namespace libKriging {
 
@@ -75,7 +78,8 @@ struct WarpKrigingParameters {
   std::optional<arma::vec> warp_params;
   /// Optional per-observation noise variances (length n). When set, the
   /// model uses the NoiseKriging likelihood: diag(C) = σ² + noise_i.
-  /// When empty, the standard concentrated profile likelihood is used.
+  /// When absent or an empty vector, the standard concentrated profile
+  /// likelihood is used.
   std::optional<arma::vec> noise;
 };
 
@@ -260,6 +264,23 @@ class LIBKRIGING_EXPORT IWarp {
   /// into that domain before warping; all other warps ignore it.
   /// Called by WarpKriging at fit / refit / load time.
   virtual void set_input_range(double /*lo*/, double /*hi*/) {}
+
+  /// Box constraints on the learnable parameters, in the same layout as
+  /// get_params(): lo(i) <= p(i) <= hi(i), ±infinity meaning unbounded.
+  /// Applied by the fit optimisers (L-BFGS-B bounds, projected Adam steps).
+  /// Default: all parameters unbounded.
+  virtual void param_bounds(arma::vec& lo, arma::vec& hi) const {
+    lo.set_size(n_params());
+    hi.set_size(n_params());
+    lo.fill(-arma::datum::inf);
+    hi.fill(arma::datum::inf);
+  }
+
+  /// Whether the fit guards this warp against collapsing its training inputs
+  /// (see WarpKriging::collapse_penalty). Meant for monotone 1D warps of a
+  /// continuous variable, whose parameters can squeeze a whole sub-range of
+  /// the training inputs onto (numerically) a single point. Default: false.
+  virtual bool collapse_guard() const { return false; }
 };
 
 // --- Concrete warp implementations ----------------------------------------
@@ -306,12 +327,14 @@ class LIBKRIGING_EXPORT WarpBoxCox final : public IWarp {
   arma::vec backward(const arma::vec& x, const arma::mat& dL_dPhi) const override;
   std::string describe() const override;
   std::unique_ptr<IWarp> clone() const override;
+  bool collapse_guard() const override { return true; }
 
   /// Affinely map inputs from [lo, hi] onto (0, 1] before the Box-Cox
   /// transform, which requires x > 0. The default range [0, 1] reproduces the
   /// historical  u = max(x, 1e-10)  exactly; any other input scale — negatives
   /// included — now lands in that same well-posed interval instead of
-  /// collapsing onto the positivity floor.
+  /// collapsing onto the positivity floor. Below lo the warp extends linearly
+  /// from its value at the floor with its mean slope over [lo, hi].
   void set_input_range(double lo, double hi) override;
 
  private:
@@ -333,11 +356,20 @@ class LIBKRIGING_EXPORT WarpKumaraswamy final : public IWarp {
   arma::vec backward(const arma::vec& x, const arma::mat& dL_dPhi) const override;
   std::string describe() const override;
   std::unique_ptr<IWarp> clone() const override;
+  bool collapse_guard() const override { return true; }
 
   /// Map inputs from [lo, hi] onto (0, 1) before the Kumaraswamy CDF, which is
   /// a distribution on the unit interval; without this, inputs on any other
   /// scale are all clamped to the (0, 1) boundary. Default: identity on [0, 1].
+  /// Beyond [lo, hi] the warp extends linearly with slope 1 in u (its mean
+  /// slope), so inputs outside the training range stay distinct.
   void set_input_range(double lo, double hi) override;
+
+  /// log a, log b in [-log(kMaxShape), log(kMaxShape)]: beyond that the CDF
+  /// squeezes most of the unit interval onto a single point, a degenerate
+  /// maximum of the likelihood (inputs collapsed together, see #406).
+  void param_bounds(arma::vec& lo, arma::vec& hi) const override;
+  static constexpr double kMaxShape = 3.0;
 
  private:
   double m_log_a = 0.0, m_log_b = 0.0;  ///< a,b > 0 via exp()
@@ -358,6 +390,7 @@ class LIBKRIGING_EXPORT WarpNeuralMono final : public IWarp {
   arma::vec backward(const arma::vec& x, const arma::mat& dL_dPhi) const override;
   std::string describe() const override;
   std::unique_ptr<IWarp> clone() const override;
+  bool collapse_guard() const override { return true; }
 
   /// Affinely map inputs from [lo, hi] onto [0, 1] before the network. The
   /// weight init and softplus assume O(1) inputs; on a wider scale the fit
@@ -580,22 +613,24 @@ class LIBKRIGING_EXPORT WarpKnots final : public IWarp {
   arma::vec backward(const arma::vec& x, const arma::mat& dL_dPhi) const override;
   std::string describe() const override;
   std::unique_ptr<IWarp> clone() const override;
+  bool collapse_guard() const override { return true; }
 
   /// Map inputs from [lo, hi] onto the reference domain [0, 1] before warping.
   /// Xiong et al. (2007) define the piecewise-linear warp on the unit
   /// interval; without this, inputs on their native scale are all clamped to
   /// the [0, 1] boundary and the warp collapses. Defaults to the identity
   /// map (lo = 0, hi = 1) so models fit on [0, 1] inputs are unaffected.
+  /// Beyond [lo, hi] the first / last interval extends linearly with its slope.
   void set_input_range(double lo, double hi) override;
 
  private:
-  arma::uword m_K;              ///< number of interior knots
-  std::vector<double> m_breaks; ///< K+2 breakpoints (including 0 and 1)
-  arma::vec m_log_slopes;       ///< K+1 unconstrained log-slopes
-  double m_xlo = 0.0;           ///< lower end of the variable's training range
-  double m_xhi = 1.0;           ///< upper end of the variable's training range
+  arma::uword m_K;               ///< number of interior knots
+  std::vector<double> m_breaks;  ///< K+2 breakpoints (including 0 and 1)
+  arma::vec m_log_slopes;        ///< K+1 unconstrained log-slopes
+  double m_xlo = 0.0;            ///< lower end of the variable's training range
+  double m_xhi = 1.0;            ///< upper end of the variable's training range
 
-  /// Affinely map a raw input value into the reference domain [0, 1] and clamp.
+  /// Affinely map a raw input value into the reference domain [0, 1] (not clamped).
   double to_unit(double x) const;
 
   /// Find the interval index k such that m_breaks[k] <= x < m_breaks[k+1]
@@ -646,6 +681,9 @@ class WarpKriging : protected KrigingImpl {
   WarpKriging& operator=(WarpKriging&&) noexcept = default;
   WarpKriging(const WarpKriging&) = delete;
   WarpKriging& operator=(const WarpKriging&) = delete;
+  /// Deep copy: the same model (data, warps and their parameters, theta, sigma2, settings,
+  /// fitted state), unlike clone_for_thread() which keeps only what a fit needs.
+  LIBKRIGING_EXPORT WarpKriging(const WarpKriging& other, ExplicitCopySpecifier);
 
   /**
    * @brief Full constructor with string warping and immediate fitting.
@@ -656,9 +694,10 @@ class WarpKriging : protected KrigingImpl {
                                 const std::string& kernel,
                                 const Trend::RegressionModel& regmodel = Trend::RegressionModel::Constant,
                                 bool normalize = false,
-                                const std::string& optim = "BFGS+Adam",
+                                const std::string& optim = "BFGS",
                                 const std::string& objective = "LL",
-                                const std::map<std::string, std::string>& parameters = {});
+                                const std::map<std::string, std::string>& parameters = {},
+                                const std::string& method = "exact");
 
   // -----------------------------------------------------------------------
   //  Fitting
@@ -668,14 +707,18 @@ class WarpKriging : protected KrigingImpl {
                              const arma::mat& X,
                              const Trend::RegressionModel& regmodel = Trend::RegressionModel::Constant,
                              bool normalize = false,
-                             const std::string& optim = "BFGS+Adam",
+                             const std::string& optim = "BFGS",
                              const std::string& objective = "LL",
-                             const std::map<std::string, std::string>& parameters = {});
+                             const std::map<std::string, std::string>& parameters = {},
+                             const std::string& method = "exact");
 
   /// Typed-parameters overload: lets callers seed θ / warp params / noise.
   /// @param tuning optional string knobs ("adam_lr", "max_iter_adam",
-  ///        "max_iter_bfgs"), applied before optimisation. This lets a caller
+  ///        "max_iter_bfgs", "calibration_folds"), applied before
+  ///        optimisation. This lets a caller
   ///        pass both typed seeds and optimiser knobs in a single fit() call.
+  /// @param method covariance evaluation: only "exact" is implemented for
+  ///        WarpKriging (the API matches Kriging::fit); others raise.
   LIBKRIGING_EXPORT void fit(const arma::vec& y,
                              const arma::mat& X,
                              const Trend::RegressionModel& regmodel,
@@ -683,7 +726,8 @@ class WarpKriging : protected KrigingImpl {
                              const std::string& optim,
                              const std::string& objective,
                              const Parameters& parameters,
-                             const std::map<std::string, std::string>& tuning = {});
+                             const std::map<std::string, std::string>& tuning = {},
+                             const std::string& method = "exact");
 
   // -----------------------------------------------------------------------
   //  Prediction
@@ -700,10 +744,15 @@ class WarpKriging : protected KrigingImpl {
   // -----------------------------------------------------------------------
 
   /** Draw observed trajectories of kriging at given points X_n.
-   * @param with_noise   optional per-point observation noise standard deviation
-   *                     in raw y-space (length n_n, or length 1 for a common
-   *                     noise, or empty for noiseless sampling). Independent of
-   *                     m_noise. Matches NoiseKriging::simulate convention.
+   * @param with_noise   optional per-point observation noise VARIANCE in raw
+   *                     y-space (like fit's Parameters::noise and update's
+   *                     noise_u): length n_n, or length 1 for a common noise,
+   *                     or empty for noiseless sampling. Independent of
+   *                     m_noise. N(0, with_noise) noise is added to the
+   *                     simulated latent process (as Kriging::simulate);
+   *                     negative/NaN values raise std::invalid_argument. With
+   *                     will_update=true, update_simulate adds fresh
+   *                     N(0, with_noise) draws to its result again.
    */
   LIBKRIGING_EXPORT arma::mat simulate(int nsim,
                                        int seed,
@@ -715,10 +764,13 @@ class WarpKriging : protected KrigingImpl {
    * @param y_u is n length column vector of new output
    * @param X_u is n*d matrix of new input
    * @param noise_u optional per-point noise variance at update points (length
-   *                n_u). Required when the model was fit with noise; otherwise
+   *                n_u). Required when the model was fit with noise (empty:
+   *                std::invalid_argument, before any change); otherwise
    *                must be empty (treated as zero). Influences how the update
    *                points condition the GP.
    * @return matrix of simulated output (for X_n given previously)
+   * fit() and update() drop the last simulate(..., will_update=true): this
+   * then raises std::runtime_error ("No previous simulation data available").
    */
   LIBKRIGING_EXPORT arma::mat update_simulate(const arma::vec& y_u,
                                               const arma::mat& X_u,
@@ -730,7 +782,8 @@ class WarpKriging : protected KrigingImpl {
 
   /** Add new conditional data points to previous (X, y).
    * @param noise_u optional per-point noise variance for update points (length
-   *                n_u). Required when the model was fit with noise.
+   *                n_u). Required when the model was fit with noise (empty:
+   *                std::invalid_argument, before any change).
    */
   LIBKRIGING_EXPORT void update(const arma::vec& y_u,
                                 const arma::mat& X_u,
@@ -743,9 +796,8 @@ class WarpKriging : protected KrigingImpl {
 
   LIBKRIGING_EXPORT double logLikelihood() const;
 
-  LIBKRIGING_EXPORT std::tuple<double, arma::vec, arma::mat> logLikelihoodFun(const arma::vec& theta,
-                                                                              bool return_grad = true,
-                                                                              bool return_hess = false) const;
+  LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodFun(const arma::vec& theta,
+                                                                   bool return_grad = true) const;
 
   // -----------------------------------------------------------------------
   //  Accessors
@@ -769,6 +821,10 @@ class WarpKriging : protected KrigingImpl {
   std::string kernel() const { return m_covType; }
   arma::vec theta() const { return m_theta; }
   double sigma2() const { return m_sigma2; }
+  /// Calibration factor of the predictive variance (1 when not calibrated):
+  /// predict/simulate use σ² · var_scale(), while sigma2() stays the maximum
+  /// likelihood estimate (see the "calibration_folds" tuning knob, #407).
+  double var_scale() const { return m_var_scale; }
   const arma::vec& noise() const { return m_noise; }
   bool is_fitted() const { return m_fitted; }
   arma::uword feature_dim() const { return m_feature_dim; }
@@ -776,8 +832,13 @@ class WarpKriging : protected KrigingImpl {
 
   // Re-expose the fit-configuration getters from the (protected) base so that
   // WarpKriging carries the same accessor surface as Kriging.
+  using KrigingImpl::method;
   using KrigingImpl::objective;
   using KrigingImpl::optim;
+  /// Diagonal jitter of the search (fit, logLikelihood) and of the committed
+  /// model (predict / simulate / update), as Kriging (docs/dev/CholJitter.md)
+  using KrigingImpl::chol_jitter;
+  double model_chol_jitter() const { return m_model_chol_jitter; }
 
   /// Get warping specs as a vector of strings
   std::vector<std::string> warping_strings() const {
@@ -855,11 +916,15 @@ class WarpKriging : protected KrigingImpl {
   // ---- Simulation cached data (WarpKriging-specific) -----------------------
   // All standard lastsim_*/lastsimup_* caches live in the KrigingImpl base.
   // WarpKriging only needs the two fields below that the base does not carry.
-  arma::vec lastsim_with_noise;  ///< per-point sampling noise stdev cached from simulate()
+  arma::vec lastsim_with_noise;  ///< per-point sampling noise variance cached from simulate()
   arma::vec lastsimup_noise_u;   ///< normalized per-point noise at update points (for cache check)
+  /// KrigingImpl::clear_simulate_state plus the two members above (fit/update)
+  void clear_simulate_state();
 
   // MLPKriging is a thin facade that needs access to private members for save/load.
   friend class MLPKriging;
+  // NestedKriging embeds its warped submodels in its own save file.
+  friend class ::NestedKriging;
 
   // WarpKrigingPerWarpTest's "warp-parameter gradient vs FD" regression test
   // needs to drive the cache directly (pack/unpack_warp_params, refresh_cache,
@@ -880,12 +945,46 @@ class WarpKriging : protected KrigingImpl {
 
   double m_logdet = 0.0;
 
+  // Diagonal jitter (docs/dev/CholJitter.md): m_chol_jitter (base) is
+  // the search's; m_model_chol_jitter the committed model's, 0: exact
+  // (committed_chol_jitter);
+  // m_cache_jitter the one of the current cache (m_T, m_sigma2, m_logdet):
+  // the search's while optimizing, the committed one otherwise.
+  double m_model_chol_jitter = 0.0;
+  double m_cache_jitter = 0.0;
+  // Optimized objective (search jitter) at the committed parameters, what
+  // logLikelihood() returns; NaN: not kept (update(refit = false)),
+  // logLikelihood() re-evaluates it (logLikelihoodFun(theta())).
+  double m_objective_ll = arma::datum::nan;
+  /// m_model_chol_jitter from the warpings (fit / load)
+  double committed_chol_jitter() const;
+  /// After an optimization (cache at the search jitter): keep the objective
+  /// for logLikelihood(), then rebuild the cache with m_model_chol_jitter.
+  void commit_model_chol_jitter();
+
   bool m_fitted = false;
 
   // ---- optimiser ----------------------------------------------------------
-  arma::uword m_max_iter_bfgs = 100;
-  arma::uword m_max_iter_adam = 10;
-  double m_adam_lr = 1e-3;
+  // 0 = automatic: 100 for the inner θ L-BFGS of "BFGS+Adam", and for the
+  // joint "BFGS" a budget growing with the number of per-variable warp
+  // parameters, or Optim::max_iteration per call for a joint MLP (see
+  // joint_bfgs_max_iter()). A positive value is used as-is for both.
+  arma::uword m_max_iter_bfgs = 0;
+  // Adam phase of "BFGS+Adam": with bias correction each step moves a warp
+  // parameter by about adam_lr, so max_iter_adam * adam_lr bounds how far the
+  // warp can travel (the former 10 x 1e-3 left it at its initialisation).
+  // The loop stops early once the likelihood stalls (see run_adam_bfgs).
+  arma::uword m_max_iter_adam = 200;
+  double m_adam_lr = 3e-2;
+  // K-fold calibration of the predictive variance of a joint MLP warp (#407):
+  // number of folds (0 disables, other warpings are never calibrated), and
+  // the resulting factor applied to σ² by predict/simulate.
+  arma::uword m_calibration_folds = 5;  // #467 (T8 D4 revised: 3, back to 5 with the BFGS4 default)
+  double m_var_scale = 1.0;
+  // Starting point (θ, warp params) of the optimiser start that gave the fit:
+  // the calibration refits each fold from there.
+  arma::vec m_start_theta;
+  arma::vec m_start_warp_params;
 
   // ---- private helpers ----------------------------------------------------
   static WarpBaseKernel parse_kernel(const std::string& name);
@@ -907,6 +1006,14 @@ class WarpKriging : protected KrigingImpl {
 
   /// Instantiate m_joint_warp for the given input dimension (no-op if already set).
   void ensure_joint_warp(arma::uword d_in);
+  // Iteration budget of the joint (warp params + θ) L-BFGS-B.
+  unsigned int joint_bfgs_max_iter(arma::uword n_total) const;
+  // K-fold cross-validated calibration of the predictive variance (sets
+  // m_var_scale); only for a joint MLP warp fitted without noise.
+  void calibrate_variance();
+  // Freshly drawn warp parameters (MLP weights re-initialised with `seed`,
+  // other warps kept at their current values), used as multistart seeds.
+  arma::vec random_warp_params(uint64_t seed) const;
 
   // ---- Correlation matrix (σ²=1) -----------------------------------------
   /// Build cross-correlation  r(Φ_new, Φ_train)  →  (m × n)
@@ -949,6 +1056,12 @@ class WarpKriging : protected KrigingImpl {
   arma::uword total_warp_params() const;
   LIBKRIGING_EXPORT arma::vec pack_warp_params() const;
   LIBKRIGING_EXPORT void unpack_warp_params(const arma::vec& w);
+  /// Packed box constraints of the warp params (IWarp::param_bounds).
+  void warp_param_bounds(arma::vec& lo, arma::vec& hi) const;
+  /// Penalty (≥ 0, to subtract from the LL in the fit objective) against
+  /// warps collapsing their training inputs, and its gradient w.r.t. the
+  /// packed warp params. Uses the cached training features m_X.
+  LIBKRIGING_EXPORT std::pair<double, arma::vec> collapse_penalty() const;
 
   // ---- Optimisation -------------------------------------------------------
   //

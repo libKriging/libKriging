@@ -21,11 +21,19 @@ classMLPKriging <- function(obj) {
                 'is_fitted')) {
         eval(parse(text=paste0("obj$", f, " <- function(...) ", f, "(obj,...)")))
     }
-    for (d in c('kernel','theta','sigma2','hidden_dims','activation','feature_dim',
+    for (d in c('kernel','theta','mlp_params','sigma2','hidden_dims','activation','feature_dim',
                 'X','centerX','scaleX','y','centerY','scaleY',
                 'normalize','regmodel','F_','T_','M','z','beta')) {
         eval(parse(text=paste0("obj$", d, " <- function() ", d, "(obj)")))
     }
+    obj$objective <- function() mlpKriging_objective(obj$ptr)
+    obj$method <- function() mlpKriging_method(obj$ptr)
+    obj$chol_jitter <- function() mlpKriging_chol_jitter(obj$ptr)
+    obj$model_chol_jitter <- function() mlpKriging_model_chol_jitter(obj$ptr)
+    # `k$F()` / `k$T()` as for Kriging (the S3 generics are named F_ / T_ so
+    # as not to mask base::F / base::T)
+    obj$F <- function() F_(obj)
+    obj$T <- function() T_(obj)
     obj
 }
 
@@ -44,10 +52,22 @@ classMLPKriging <- function(obj) {
 #' @param kernel covariance kernel: "gauss", "matern3_2", "matern5_2", "exp"
 #' @param regmodel trend: "constant", "linear", "quadratic"
 #' @param normalize logical; normalise inputs?
-#' @param optim optimiser (default "BFGS+Adam")
+#' @param optim optimiser (default \code{"BFGS4"}: 4 random starts run in
+#'   parallel, the best kept; it was \code{"BFGS"}, a single start, up to 1.x,
+#'   #467). \code{"BFGS10"} for a harder fit, \code{"BFGS"} for the 1.x
+#'   single start.
 #' @param objective "LL" (log-likelihood)
-#' @param parameters optional named list of tuning parameters, e.g.
-#'   \code{list(max_iter_adam = "300", adam_lr = "0.001", max_iter_bfgs = "50")}
+#' @param parameters optional named list: the starting / fixed values
+#'   \code{theta} (length \code{d_out}) and \code{mlp_params} (the packed
+#'   weights, see \code{mlp_params()}; with \code{optim = "none"} they are kept
+#'   as given), and tuning parameters, e.g.
+#'   \code{list(max_iter_adam = "300", adam_lr = "0.001", max_iter_bfgs = "50")};
+#'   \code{calibration_folds} (default \code{"5"}, \code{"0"} to disable) sets
+#'   the K-fold calibration of the predictive variance; \code{"3"} costs about
+#'   0.75x the fit time with the default \code{"BFGS4"} but widens the
+#'   intervals more.
+#' @param method covariance method: only \code{"exact"} is implemented for
+#'   MLPKriging (same argument as \code{\link{Kriging}}).
 #'
 #' @return An S3 object of class "MLPKriging".
 #'
@@ -66,16 +86,17 @@ MLPKriging <- function(y, X, hidden_dims,
                        kernel = "gauss",
                        regmodel = "constant",
                        normalize = FALSE,
-                       optim = "BFGS+Adam",
+                       optim = "BFGS4",
                        objective = "LL",
-                       parameters = NULL) {
+                       parameters = NULL,
+                       method = "exact") {
   y <- as.numeric(y)
   X <- as.matrix(X)
   hidden_dims <- as.integer(hidden_dims)
 
   ptr <- mlpKriging_new(y, X, hidden_dims, as.integer(d_out),
                         activation, kernel, regmodel, normalize,
-                        optim, objective, parameters)
+                        optim, objective, parameters, method)
   obj <- list(ptr = ptr)
   return(classMLPKriging(obj))
 }
@@ -107,9 +128,11 @@ summary.MLPKriging <- function(object, ...) {
 #' @param X numeric matrix of inputs (n x d)
 #' @param regmodel trend: "constant", "linear", "quadratic"
 #' @param normalize logical; normalise inputs?
-#' @param optim optimiser
+#' @param optim optimiser (default \code{"BFGS4"}, see \code{\link{MLPKriging}})
 #' @param objective "LL" (log-likelihood)
-#' @param parameters optional named list of tuning parameters
+#' @param parameters optional named list: \code{theta}, \code{mlp_params}
+#'   (see \code{MLPKriging}) and tuning parameters
+#' @param method covariance method: only \code{"exact"} is implemented.
 #' @param ... ignored
 #'
 #' @return No return value. MLPKriging object argument is modified.
@@ -119,13 +142,14 @@ summary.MLPKriging <- function(object, ...) {
 fit.MLPKriging <- function(object, y, X,
                            regmodel = "constant",
                            normalize = FALSE,
-                           optim = "BFGS+Adam",
+                           optim = "BFGS4",
                            objective = "LL",
-                           parameters = NULL, ...) {
+                           parameters = NULL,
+                           method = "exact", ...) {
   mlpKriging_fit(object$ptr,
                  as.numeric(y), as.matrix(X),
                  regmodel, normalize, optim, objective,
-                 parameters)
+                 parameters, method)
   invisible(NULL)
 }
 
@@ -152,15 +176,26 @@ predict.MLPKriging <- function(object, x, return_stdev = TRUE, return_cov = FALS
 #' @param x simulation matrix (m x d)
 #' @param will_update logical; if \code{TRUE} keep the internal state for a
 #'   subsequent \code{update_simulate()} call.
-#' @param ... ignored
+#' @param with_noise \code{NULL} (default) or \code{FALSE}: no observation
+#'   noise (the simulated latent process). A numeric value gives the
+#'   observation-noise \emph{variances} (a scalar or one per row of \code{x},
+#'   in the units of \code{y}, like \code{noise} at fit) added as independent
+#'   N(0, \code{with_noise}) draws; with \code{will_update = TRUE},
+#'   \code{update_simulate()} adds fresh draws again. Negative or \code{NA}
+#'   values raise an error. Unlike \code{simulate.Kriging}, there is no
+#'   fitted-nugget shortcut: \code{with_noise = TRUE} raises an error.
+#' @param ... ignored (a warning is issued for unused arguments)
 #' @return matrix (m x nsim)
 #' @method simulate MLPKriging
 #' @export
 simulate.MLPKriging <- function(object, nsim = 1, seed = 123, x,
-                                 will_update = FALSE, ...) {
+                                 will_update = FALSE, with_noise = NULL, ...) {
+  args <- list(...)
+  if (length(args) > 0) warnOnDots(args)
+  with_noise <- .simulate_noise_variances(with_noise)
   mlpKriging_simulate(object$ptr, as.integer(nsim),
                       as.integer(seed), as.matrix(x),
-                      as.logical(will_update))
+                      as.logical(will_update), with_noise)
 }
 
 #' @title Update simulated paths with new observations (FOXY algorithm)
@@ -198,18 +233,33 @@ logLikelihood.MLPKriging <- function(object, ...) {
 #' @param object MLPKriging object
 #' @param theta range parameter vector
 #' @param return_grad return gradient?
-#' @param return_hess return hessian?
 #' @param ... ignored
 #' @method logLikelihoodFun MLPKriging
 #' @export
-logLikelihoodFun.MLPKriging <- function(object, theta, return_grad = FALSE, return_hess = FALSE, ...) {
-  mlpKriging_logLikelihoodFun(object$ptr, theta, return_grad, return_hess)
+logLikelihoodFun.MLPKriging <- function(object, theta, return_grad = FALSE, ...) {
+  mlpKriging_logLikelihoodFun(object$ptr, theta, return_grad)
 }
 
 #' @method theta MLPKriging
 #' @export
 theta.MLPKriging <- function(object, ...) {
   mlpKriging_theta(object$ptr)
+}
+
+#' @title Get the packed network weights and biases of an MLPKriging model
+#' @param object An MLPKriging model object.
+#' @param ... Unused.
+#' @return numeric vector of the packed weights and biases of the network, in
+#'   the optimiser layout. Can be passed back through
+#'   \code{parameters = list(mlp_params = ...)}, with \code{theta}.
+#' @export
+mlp_params <- function(object, ...) UseMethod("mlp_params")
+
+#' @rdname mlp_params
+#' @method mlp_params MLPKriging
+#' @export
+mlp_params.MLPKriging <- function(object, ...) {
+  mlpKriging_mlpParams(object$ptr)
 }
 
 #' @method sigma2 MLPKriging
@@ -427,6 +477,7 @@ save.MLPKriging <- function(object, filename, ...) {
 #' @return MLPKriging object
 #' @method load MLPKriging
 #' @export
+#' @export load.MLPKriging
 load.MLPKriging <- function(filename, ...) {
   if (!is.character(filename))
     stop("'filename' must be a string")

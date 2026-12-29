@@ -28,7 +28,7 @@ from pathlib import Path
 
 import nbformat
 from nbclient import NotebookClient
-from nbclient.exceptions import CellExecutionError
+from nbclient.exceptions import CellExecutionError, CellTimeoutError
 
 
 # Python notebooks: the installation cells are `%%bash` cells. Octave notebooks: one cell puts
@@ -78,6 +78,8 @@ def run(path, kernel, timeout, skip_setup, inplace, skip_patterns=(), prelude=No
         client.execute()
     except CellExecutionError as exc:
         return False, f"{exc}".strip()[-1500:], time.time() - start
+    except CellTimeoutError as exc:  # not a CellExecutionError: name the notebook, run the next ones
+        return False, f"{exc}".strip()[:1500], time.time() - start
 
     errors = output_errors(work)
     if errors:

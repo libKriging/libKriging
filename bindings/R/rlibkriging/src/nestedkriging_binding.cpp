@@ -6,6 +6,7 @@
 #include "libKriging/NestedKriging.hpp"
 #include "libKriging/Trend.hpp"
 
+#include "handle.hpp"
 #include "retrofit_utils.hpp"
 
 // Build Kriging::Parameters from an R named list (subset used by NestedKriging:
@@ -54,7 +55,8 @@ Rcpp::List new_NestedKrigingFit(arma::vec y,
                                 std::string optim = "BFGS",
                                 std::string objective = "LL",
                                 Rcpp::Nullable<Rcpp::List> parameters = R_NilValue,
-                                Rcpp::Nullable<Rcpp::CharacterVector> warping = R_NilValue) {
+                                Rcpp::Nullable<Rcpp::CharacterVector> warping = R_NilValue,
+                                std::string method = "exact") {
   NestedKriging* nk
       = new NestedKriging(y,
                           X,
@@ -68,12 +70,13 @@ Rcpp::List new_NestedKrigingFit(arma::vec y,
                           objective,
                           parameters_from_list(parameters, optim),
                           warping.isNotNull() ? Rcpp::as<std::vector<std::string>>(Rcpp::CharacterVector(warping))
-                                              : std::vector<std::string>{});
+                                              : std::vector<std::string>{},
+                          method);
 
   Rcpp::XPtr<NestedKriging> impl_ptr(nk);
 
   Rcpp::List obj;
-  obj.attr("object") = impl_ptr;
+  obj.attr("object") = lk_wrap(impl_ptr, "NestedKriging");
   obj.attr("class") = "NestedKriging";
   return obj;
 }
@@ -82,7 +85,7 @@ Rcpp::List new_NestedKrigingFit(arma::vec y,
 Rcpp::List nestedkriging_predict(Rcpp::List k, arma::mat X_n, bool return_stdev = true) {
   if (!k.inherits("NestedKriging"))
     Rcpp::stop("Input must be a NestedKriging object");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
 
   auto [mean, stdev] = impl_ptr->predict(X_n, return_stdev);
@@ -96,35 +99,35 @@ Rcpp::List nestedkriging_predict(Rcpp::List k, arma::mat X_n, bool return_stdev 
 std::string nestedkriging_summary(Rcpp::List k) {
   if (!k.inherits("NestedKriging"))
     Rcpp::stop("Input must be a NestedKriging object");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->summary();
 }
 
 // [[Rcpp::export]]
 std::string nestedkriging_kernel(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->kernel();
 }
 
 // [[Rcpp::export]]
 std::string nestedkriging_aggregation(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return NestedKriging::aggregationToString(impl_ptr->aggregation());
 }
 
 // [[Rcpp::export]]
 unsigned long nestedkriging_nb_groups(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->nb_groups();
 }
 
 // [[Rcpp::export]]
 Rcpp::List nestedkriging_groups(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   Rcpp::List out;
   for (const auto& g : impl_ptr->groups())
@@ -134,42 +137,127 @@ Rcpp::List nestedkriging_groups(Rcpp::List k) {
 
 // [[Rcpp::export]]
 arma::vec nestedkriging_theta(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->theta();
 }
 
 // [[Rcpp::export]]
 double nestedkriging_sigma2(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->sigma2();
 }
 
 // [[Rcpp::export]]
 double nestedkriging_beta0(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->beta0();
 }
 
 // [[Rcpp::export]]
+std::string nestedkriging_objective(Rcpp::List k) {
+  if (!k.inherits("NestedKriging"))
+    Rcpp::stop("Input must be a NestedKriging object");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<NestedKriging> impl_ptr(impl);
+  return impl_ptr->objective();
+}
+
+// [[Rcpp::export]]
+std::string nestedkriging_method(Rcpp::List k) {
+  if (!k.inherits("NestedKriging"))
+    Rcpp::stop("Input must be a NestedKriging object");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<NestedKriging> impl_ptr(impl);
+  return impl_ptr->method();
+}
+
+// [[Rcpp::export]]
 Rcpp::CharacterVector nestedkriging_warping(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return Rcpp::wrap(impl_ptr->warping());
 }
 
 // [[Rcpp::export]]
 arma::mat nestedkriging_X(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->X();
 }
 
 // [[Rcpp::export]]
 arma::vec nestedkriging_y(Rcpp::List k) {
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<NestedKriging> impl_ptr(impl);
   return impl_ptr->y();
+}
+
+// [[Rcpp::export]]
+void nestedkriging_save(Rcpp::List k, std::string filename) {
+  if (!k.inherits("NestedKriging"))
+    Rcpp::stop("Input must be a NestedKriging object");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<NestedKriging> impl_ptr(impl);
+  impl_ptr->save(filename);
+}
+
+// [[Rcpp::export]]
+Rcpp::List nestedkriging_load(std::string filename) {
+  Rcpp::XPtr<NestedKriging> impl_ptr(new NestedKriging(NestedKriging::load(filename)));
+  Rcpp::List obj;
+  obj.attr("object") = lk_wrap(impl_ptr, "NestedKriging");
+  obj.attr("class") = "NestedKriging";
+  return obj;
+}
+
+// [[Rcpp::export]]
+void nestedkriging_fit(Rcpp::List k,
+                       arma::vec y,
+                       arma::mat X,
+                       unsigned long nb_groups,
+                       std::string regmodel = "constant",
+                       std::string optim = "BFGS",
+                       std::string objective = "LL",
+                       Rcpp::Nullable<Rcpp::List> parameters = R_NilValue,
+                       Rcpp::Nullable<Rcpp::CharacterVector> warping = R_NilValue,
+                       std::string method = "exact") {
+  if (!k.inherits("NestedKriging"))
+    Rcpp::stop("Input must be a NestedKriging object");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<NestedKriging> impl_ptr(impl);
+  impl_ptr->fit(y,
+                X,
+                nb_groups,
+                Trend::fromString(regmodel),
+                optim,
+                objective,
+                parameters_from_list(parameters, optim),
+                warping.isNotNull() ? Rcpp::as<std::vector<std::string>>(Rcpp::CharacterVector(warping))
+                                    : std::vector<std::string>{},
+                method);
+}
+
+// [[Rcpp::export]]
+void nestedkriging_set_predict_chunk(Rcpp::List k, int chunk) {
+  if (!k.inherits("NestedKriging"))
+    Rcpp::stop("Input must be a NestedKriging object");
+  if (chunk < 1)
+    Rcpp::stop("chunk must be >= 1");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<NestedKriging> impl_ptr(impl);
+  impl_ptr->set_predict_chunk(static_cast<arma::uword>(chunk));
+}
+
+// [[Rcpp::export]]
+void nestedkriging_set_warp_subsample(Rcpp::List k, int m) {
+  if (!k.inherits("NestedKriging"))
+    Rcpp::stop("Input must be a NestedKriging object");
+  if (m < 1)
+    Rcpp::stop("m must be >= 1");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<NestedKriging> impl_ptr(impl);
+  impl_ptr->set_warp_subsample(static_cast<arma::uword>(m));
 }

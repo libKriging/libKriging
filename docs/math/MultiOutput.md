@@ -106,10 +106,14 @@ correlation shared by all outputs:
   errors summed over outputs on the normalized scale (Dubrule 1983, closed
   form, analytic gradient).
 - **Normalization.** As in `Kriging`, `normalize=true` maps each output to
-  [0, 1] through its min and range.
+  [0, 1] through its min and range. The accessors (`theta`, `sigma2`, `beta`,
+  `output_cov`), `logLikelihood` and the `*Fun(theta)` functions stay on the
+  original scale of X and Y, as for `Kriging`; the LOO criterion
+  (`leaveOneOutFun`) divides the squared errors of output j by its `scaleY²`,
+  so that outputs of different units weigh the same.
 - **Optimizer.** θ bounds are the union of the per-output `Kriging` bounds.
-  Starting points, restarts and the `"BFGS<k>"` multistart are those of
-  `Kriging`.
+  Starting points, restarts, extension of the upper bound of θ and the
+  `"BFGS<k>"` multistart (default `"BFGS4"`) are those of `Kriging`.
 - **Constant outputs.** An output that is constant on the design (e.g. the
   initial value of a curve) is reproduced exactly by any trend with an
   intercept. It gets σ_j² = 0 and does not enter the likelihood.
@@ -236,8 +240,11 @@ saved: call `simulate(..., will_update=true)` again before `update_simulate`.
 - **No noise channel.** There is no `nugget` and no `noise` for now.
 - **Objectives.** `"shared"` and `"separable"` accept `objective="LL"` or
   `"LOO"`, `"separable(<kernel>)"` only `"LL"`: these models refuse
-  `"LMP"`, `"LLVecchia"` and `"LLNystrom"`. `"pca"` forwards `objective` to
-  each latent `Kriging`, so any `Kriging` objective works there.
+  `"LMP"`. `"pca"` forwards `objective` to each latent `Kriging`, so
+  `"LL"`, `"LOO"` and `"LMP"` work there.
+- **Exact factorization only.** There is no `method=` argument: the
+  `"vecchia(m)"` and `"nystrom(k)"` methods of `Kriging` are not available,
+  for the latent models of `"pca"` either.
 - **Bindings.** `MultiOutputKriging` is available in C++ and in every binding
   (Python, R, Octave/MATLAB, Julia), and in scikit-learn form as
   `pylibkriging.sklearn.MultiOutputKrigingRegressor`, whose `predict(X,

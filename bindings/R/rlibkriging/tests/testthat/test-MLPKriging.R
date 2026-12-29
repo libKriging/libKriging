@@ -171,3 +171,43 @@ test_that("MLPKriging predict with cov returns finite covariance", {
   expect_true(all(is.finite(p$cov)))
   expect_true(max(abs(p$cov - t(p$cov))) < 1e-10)
 })
+
+test_that("MLPKriging uses explicit theta and mlp_params", {
+  X <- cbind(seq(0.01, 0.99, length.out = 8), seq(0.9, 0.1, length.out = 8))
+  y <- sin(3 * X[, 1]) + X[, 2]^2
+  k0 <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL")
+  w <- ((seq_along(mlp_params(k0)) * 7) %% 11 - 5) / 10
+  k <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL",
+                  parameters = list(theta = c(0.3, 0.4), mlp_params = w))
+  expect_equal(as.numeric(theta(k)), c(0.3, 0.4), tolerance = 0)
+  expect_equal(as.numeric(mlp_params(k)), w, tolerance = 0)
+  fit(k, y, X, "constant", FALSE, "none", "LL", parameters = list(theta = c(0.5, 0.6), mlp_params = -w))
+  expect_equal(as.numeric(theta(k)), c(0.5, 0.6), tolerance = 0)
+  expect_equal(as.numeric(mlp_params(k)), -w, tolerance = 0)
+})
+
+test_that("MLPKriging copy is the same model, not a refit", {
+  X <- cbind(seq(0.01, 0.99, length.out = 10), seq(0.9, 0.1, length.out = 10))
+  X[4, 2] <- 0.2
+  y <- sin(3 * X[, 1]) + X[, 2]^2
+  Xn <- rbind(c(.05, .95), c(.5, .5), c(.77, .21))
+  k <- MLPKriging(y, X, 3, 2, "tanh", "gauss", "linear", TRUE, "Adam", "LL",
+                  parameters = list(max_iter_adam = "20"))
+  c <- copy(k)
+  expect_identical(theta(c), theta(k))
+  expect_identical(mlp_params(c), mlp_params(k))
+  expect_identical(sigma2(c), sigma2(k))
+  expect_identical(predict(c, Xn, TRUE)$mean, predict(k, Xn, TRUE)$mean)
+  expect_identical(predict(c, Xn, TRUE)$stdev, predict(k, Xn, TRUE)$stdev)
+  expect_identical(simulate(c, nsim = 3, seed = 7, x = Xn), simulate(k, nsim = 3, seed = 7, x = Xn))
+  update(c, 0.4, matrix(c(0.3, 0.3), 1), FALSE)
+  expect_equal(length(c$y()), 11)
+  expect_equal(length(k$y()), 10)
+})
+
+test_that("MLPKriging refuses the warp_params key", {
+  X <- cbind(seq(0.01, 0.99, length.out = 8), seq(0.9, 0.1, length.out = 8))
+  y <- sin(3 * X[, 1]) + X[, 2]^2
+  expect_error(MLPKriging(y, X, 3, 2, "tanh", "gauss", "constant", FALSE, "none", "LL",
+                          parameters = list(warp_params = rep(0, 17))), "mlp_params")
+})

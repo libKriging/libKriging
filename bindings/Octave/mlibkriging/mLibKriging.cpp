@@ -5,6 +5,7 @@
 #include "Optim_binding.hpp"
 #include "Params_binding.hpp"
 #include "WarpKriging_binding.hpp"
+#include "libKriging/Kriging.hpp"
 #include "libKriging/KrigingLoader.hpp"
 #include "mex.h"  // cf https://fr.mathworks.com/help/
 #include "tools/MxException.hpp"
@@ -62,8 +63,8 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       std::string klass;
       switch (KrigingLoader::describe(filename)) {
         case KrigingLoader::KrigingType::Kriging:
-        case KrigingLoader::KrigingType::NuggetKriging:  // merged into Kriging (noise_model)
-        case KrigingLoader::KrigingType::NoiseKriging:
+        case KrigingLoader::KrigingType::NuggetKriging:  // Kriging(noise="nugget")
+        case KrigingLoader::KrigingType::NoiseKriging:   // Kriging(noise=noise_vector)
           klass = "Kriging";
           break;
         case KrigingLoader::KrigingType::WarpKriging:
@@ -71,6 +72,9 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
           break;
         case KrigingLoader::KrigingType::MLPKriging:
           klass = "MLPKriging";
+          break;
+        case KrigingLoader::KrigingType::NestedKriging:
+          klass = "NestedKriging";
           break;
         case KrigingLoader::KrigingType::MultiOutputKriging:
           klass = "MultiOutputKriging";
@@ -138,8 +142,16 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return KrigingBinding::optim(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Kriging::objective"_hash:
       return KrigingBinding::objective(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Kriging::chol_jitter"_hash:
+      return KrigingBinding::chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Kriging::model_chol_jitter"_hash:
+      return KrigingBinding::model_chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Kriging::nystrom_rank"_hash:
       return KrigingBinding::nystrom_rank(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Kriging::vecchia_neighbors"_hash:
+      return KrigingBinding::vecchia_neighbors(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Kriging::method"_hash:
+      return KrigingBinding::method(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Kriging::X"_hash:
       return KrigingBinding::X(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Kriging::centerX"_hash:
@@ -278,6 +290,10 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return NestedKrigingBinding::summary(nlhs, plhs, nrhs - 1, prhs + 1);
     case "NestedKriging::kernel"_hash:
       return NestedKrigingBinding::kernel(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::objective"_hash:
+      return NestedKrigingBinding::objective(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::method"_hash:
+      return NestedKrigingBinding::method(nlhs, plhs, nrhs - 1, prhs + 1);
     case "NestedKriging::aggregation"_hash:
       return NestedKrigingBinding::aggregation(nlhs, plhs, nrhs - 1, prhs + 1);
     case "NestedKriging::nb_groups"_hash:
@@ -288,6 +304,22 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return NestedKrigingBinding::sigma2(nlhs, plhs, nrhs - 1, prhs + 1);
     case "NestedKriging::beta0"_hash:
       return NestedKrigingBinding::beta0(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::X"_hash:
+      return NestedKrigingBinding::X(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::y"_hash:
+      return NestedKrigingBinding::y(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::groups"_hash:
+      return NestedKrigingBinding::groups(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::warping"_hash:
+      return NestedKrigingBinding::warping(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::set_predict_chunk"_hash:
+      return NestedKrigingBinding::set_predict_chunk(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::set_warp_subsample"_hash:
+      return NestedKrigingBinding::set_warp_subsample(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::save"_hash:
+      return NestedKrigingBinding::save(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "NestedKriging::load"_hash:
+      return NestedKrigingBinding::load(nlhs, plhs, nrhs - 1, prhs + 1);
 
     case "WarpKriging::new"_hash:
       return WarpKrigingBinding::build(nlhs, plhs, nrhs - 1, prhs + 1);
@@ -347,6 +379,12 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return WarpKrigingBinding::optim(nlhs, plhs, nrhs - 1, prhs + 1);
     case "WarpKriging::objective"_hash:
       return WarpKrigingBinding::objective(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "WarpKriging::chol_jitter"_hash:
+      return WarpKrigingBinding::chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "WarpKriging::model_chol_jitter"_hash:
+      return WarpKrigingBinding::model_chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "WarpKriging::method"_hash:
+      return WarpKrigingBinding::method(nlhs, plhs, nrhs - 1, prhs + 1);
     case "WarpKriging::covMat"_hash:
       return WarpKrigingBinding::covMat(nlhs, plhs, nrhs - 1, prhs + 1);
     case "WarpKriging::theta"_hash:
@@ -386,6 +424,8 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return MLPKrigingBinding::logLikelihood(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::kernel"_hash:
       return MLPKrigingBinding::kernel(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "MLPKriging::method"_hash:
+      return MLPKrigingBinding::method(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::X"_hash:
       return MLPKrigingBinding::X(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::y"_hash:
@@ -412,6 +452,8 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return MLPKrigingBinding::z(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::beta"_hash:
       return MLPKrigingBinding::beta(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "MLPKriging::mlp_params"_hash:
+      return MLPKrigingBinding::mlp_params(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::theta"_hash:
       return MLPKrigingBinding::theta(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::sigma2"_hash:
@@ -424,6 +466,12 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return MLPKrigingBinding::hidden_dims(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::activation"_hash:
       return MLPKrigingBinding::activation(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "MLPKriging::objective"_hash:
+      return MLPKrigingBinding::objective(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "MLPKriging::chol_jitter"_hash:
+      return MLPKrigingBinding::chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "MLPKriging::model_chol_jitter"_hash:
+      return MLPKrigingBinding::model_chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::copy"_hash:
       return MLPKrigingBinding::copy(nlhs, plhs, nrhs - 1, prhs + 1);
     case "MLPKriging::save"_hash:
@@ -443,10 +491,18 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return OptimBinding::get_theta_upper_factor(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_theta_upper_factor"_hash:
       return OptimBinding::set_theta_upper_factor(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::get_flat_start_correlation"_hash:
+      return OptimBinding::get_flat_start_correlation(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::set_flat_start_correlation"_hash:
+      return OptimBinding::set_flat_start_correlation(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::variogram_bounds_heuristic_used"_hash:
       return OptimBinding::variogram_bounds_heuristic_used(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::use_variogram_bounds_heuristic"_hash:
       return OptimBinding::use_variogram_bounds_heuristic(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::get_theta_upper_limit_factor"_hash:
+      return OptimBinding::get_theta_upper_limit_factor(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::set_theta_upper_limit_factor"_hash:
+      return OptimBinding::set_theta_upper_limit_factor(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::get_log_level"_hash:
       return OptimBinding::get_log_level(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_log_level"_hash:
@@ -455,6 +511,10 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return OptimBinding::get_max_iteration(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_max_iteration"_hash:
       return OptimBinding::set_max_iteration(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::get_max_restart"_hash:
+      return OptimBinding::get_max_restart(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Optim::set_max_restart"_hash:
+      return OptimBinding::set_max_restart(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::get_gradient_tolerance"_hash:
       return OptimBinding::get_gradient_tolerance(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_gradient_tolerance"_hash:
@@ -463,14 +523,50 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return OptimBinding::get_objective_rel_tolerance(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Optim::set_objective_rel_tolerance"_hash:
       return OptimBinding::set_objective_rel_tolerance(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "Optim::get_thread_start_delay_ms"_hash:
-      return OptimBinding::get_thread_start_delay_ms(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "Optim::set_thread_start_delay_ms"_hash:
-      return OptimBinding::set_thread_start_delay_ms(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "Optim::get_thread_pool_size"_hash:
-      return OptimBinding::get_thread_pool_size(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "Optim::set_thread_pool_size"_hash:
-      return OptimBinding::set_thread_pool_size(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::get_num_threads_percent"_hash:
+      return ParallelBinding::get_num_threads_percent(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::set_num_threads_percent"_hash:
+      return ParallelBinding::set_num_threads_percent(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::get_num_threads"_hash:
+      return ParallelBinding::get_num_threads(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::get_thread_pool_size"_hash:
+      return ParallelBinding::get_thread_pool_size(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::set_thread_pool_size"_hash:
+      return ParallelBinding::set_thread_pool_size(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::get_thread_start_delay_ms"_hash:
+      return ParallelBinding::get_thread_start_delay_ms(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::set_thread_start_delay_ms"_hash:
+      return ParallelBinding::set_thread_start_delay_ms(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::get_blas_threads_min_n"_hash:
+      return ParallelBinding::get_blas_threads_min_n(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::set_blas_threads_min_n"_hash:
+      return ParallelBinding::set_blas_threads_min_n(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::get_omp_min_rows"_hash:
+      return ParallelBinding::get_omp_min_rows(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::set_omp_min_rows"_hash:
+      return ParallelBinding::set_omp_min_rows(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::blas_backend"_hash:
+      return ParallelBinding::blas_backend(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::blas_num_threads"_hash:
+      return ParallelBinding::blas_num_threads(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "Parallel::omp_enabled"_hash:
+      return ParallelBinding::omp_enabled(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::get_chol_jitter"_hash:
+      return LinearAlgebraBinding::get_chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::set_chol_jitter"_hash:
+      return LinearAlgebraBinding::set_chol_jitter(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::get_num_nugget"_hash:
+      return LinearAlgebraBinding::get_num_nugget(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::set_num_nugget"_hash:
+      return LinearAlgebraBinding::set_num_nugget(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::set_chol_warning"_hash:
+      return LinearAlgebraBinding::set_chol_warning(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::check_chol_rcond"_hash:
+      return LinearAlgebraBinding::check_chol_rcond(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::chol_rcond_checked"_hash:
+      return LinearAlgebraBinding::chol_rcond_checked(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::check"_hash:
+      return LinearAlgebraBinding::check(nlhs, plhs, nrhs - 1, prhs + 1);
 
     default:
       throw MxException(LOCATION(), "mLibKriging:noRoute", "No route to such command [", command, "]");

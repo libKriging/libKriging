@@ -96,4 +96,9 @@ if [[ "$ENABLE_PYTHON_BINDING" == "on" ]]; then
   python -m pip install --progress-bar off pip --upgrade
   python -m pip install --progress-bar off -r bindings/Python/pylibkriging/requirements.txt --upgrade
   python -m pip install --progress-bar off -r bindings/Python/pylibkriging/dev-requirements.txt --upgrade
+  if [[ "$INSTALL_PYTHON_OPTIONAL" == "on" ]]; then
+    # scikit-learn, pandas: the pylibkriging.sklearn tests are skipped without them
+    python -m pip install --progress-bar off --prefer-binary -r bindings/Python/pylibkriging/optional-test-requirements.txt
+    python -c "import sklearn, pandas; print('scikit-learn', sklearn.__version__, '/ pandas', pandas.__version__)"
+  fi
 fi

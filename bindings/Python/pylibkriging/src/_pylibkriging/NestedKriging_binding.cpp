@@ -43,7 +43,8 @@ PyNestedKriging::PyNestedKriging(const py::array_t<double>& y,
                                  const std::string& optim,
                                  const std::string& objective,
                                  const py::dict& dict,
-                                 const std::vector<std::string>& warping) {
+                                 const std::vector<std::string>& warping,
+                                 const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
   m_internal = std::make_unique<NestedKriging>(mat_y,
@@ -57,7 +58,8 @@ PyNestedKriging::PyNestedKriging(const py::array_t<double>& y,
                                                optim,
                                                objective,
                                                params_from_dict(dict),
-                                               warping);
+                                               warping,
+                                               method);
 }
 
 PyNestedKriging::~PyNestedKriging() {}
@@ -69,17 +71,21 @@ void PyNestedKriging::fit(const py::array_t<double>& y,
                           const std::string& optim,
                           const std::string& objective,
                           const py::dict& dict,
-                          const std::vector<std::string>& warping) {
+                          const std::vector<std::string>& warping,
+                          const std::string& method) {
   arma::colvec mat_y = carma::arr_to_col_view<double>(y);
   arma::mat mat_X = carma::arr_to_mat_view<double>(X);
-  m_internal->fit(
-      mat_y, mat_X, nb_groups, Trend::fromString(regmodel), optim, objective, params_from_dict(dict), warping);
+  const auto parameters = params_from_dict(dict);
+  without_gil(m_call, [&] {
+    m_internal->fit(
+        mat_y, mat_X, nb_groups, Trend::fromString(regmodel), optim, objective, parameters, warping, method);
+  });
 }
 
 std::tuple<py::array_t<double>, py::array_t<double>> PyNestedKriging::predict(const py::array_t<double>& X_n,
                                                                               bool return_stdev) {
   arma::mat mat_X = carma::arr_to_mat_view<double>(X_n);
-  auto [mean, stdev] = m_internal->predict(mat_X, return_stdev);
+  auto [mean, stdev] = without_gil(m_call, [&] { return m_internal->predict(mat_X, return_stdev); });
   // return flat 1-D arrays (avoids (q,1) vs (q,) numpy broadcasting pitfalls)
   return {py::array_t<double>(static_cast<py::ssize_t>(mean.n_elem), mean.memptr()),
           py::array_t<double>(static_cast<py::ssize_t>(stdev.n_elem), stdev.memptr())};
@@ -91,6 +97,14 @@ std::string PyNestedKriging::summary() const {
 
 std::string PyNestedKriging::kernel() const {
   return m_internal->kernel();
+}
+
+std::string PyNestedKriging::objective() const {
+  return m_internal->objective();
+}
+
+std::string PyNestedKriging::method() const {
+  return m_internal->method();
 }
 
 std::vector<std::string> PyNestedKriging::warping() const {
@@ -143,4 +157,12 @@ void PyNestedKriging::set_predict_chunk(unsigned long chunk) {
 
 void PyNestedKriging::set_warp_subsample(unsigned long m) {
   m_internal->set_warp_subsample(m);
+}
+
+void PyNestedKriging::save(const std::string filename) const {
+  m_internal->save(filename);
+}
+
+PyNestedKriging PyNestedKriging::load(const std::string filename) {
+  return PyNestedKriging(std::make_unique<NestedKriging>(NestedKriging::load(filename)));
 }

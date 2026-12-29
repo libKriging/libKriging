@@ -35,6 +35,12 @@ if [[ "$ENABLE_PYTHON_BINDING" == "on" ]]; then
       python3 -m pip install -r bindings/Python/pylibkriging/dev-requirements.txt # --upgrade # --progress-bar off
     fi
 
+    if [[ "$INSTALL_PYTHON_OPTIONAL" == "on" ]]; then
+      # scikit-learn, pandas: the pylibkriging.sklearn tests are skipped without them
+      python3 -m pip install --prefer-binary -r "${ROOT_DIR}"/bindings/Python/pylibkriging/optional-test-requirements.txt
+      python3 -c "import sklearn, pandas; print('scikit-learn', sklearn.__version__, '/ pandas', pandas.__version__)"
+    fi
+
     if [[ "$ENABLE_MEMCHECK" == "on" ]]; then
       python3 -m pip install wheel # required ton compile pytest-valgrind
       python3 -m pip install pytest-valgrind

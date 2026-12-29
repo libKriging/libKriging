@@ -5,14 +5,33 @@ name: R compatibility check (Kriging vs v0.9.3)
 # NuggetKriging classes from the v0.9.3 release.
 
 on:
+  # branches are tested through their pull request; master on push
   push:
     branches:
-      - '*'
+      - master
   pull_request:
     branches:
-      - '*'
+      - '**'
+    # a pull request that changes only documentation or the benchmark
+    # scripts and results (not built nor tested here) does not run this workflow
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'bench/comparison/**'
+      - 'bench/duqling/**'
+      - 'bench/fit-protocol/**'
+      - 'bench/rationalization/**'
+      - 'bench/thread-budget/**'
+  workflow_dispatch: # test a branch without a pull request
   schedule:
     - cron: '0 3 * * SAT'
+
+# One run per pull request (or branch) and workflow: a new push to a pull
+# request cancels its run in progress; master pushes and scheduled runs are
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DEBUG_CI: true
@@ -26,11 +45,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-            r093_asset: rlibkriging_0.9.3_Linux-x86_64.tgz
-          - os: macos-latest
-            r093_asset: rlibkriging_0.9.3_macOS15.7.3-arm64.tgz
+        # pull requests: Linux only (the macOS arm64 job compares the same code,
+        # and waits for a runner); macOS too on master, weekly and on demand
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os":"ubuntu-22.04","r093_asset":"rlibkriging_0.9.3_Linux-x86_64.tgz"}]'
+          || '[{"os":"ubuntu-22.04","r093_asset":"rlibkriging_0.9.3_Linux-x86_64.tgz"},{"os":"macos-latest","r093_asset":"rlibkriging_0.9.3_macOS15.7.3-arm64.tgz"}]') }}
 
     steps:
       - uses: actions/checkout@v4

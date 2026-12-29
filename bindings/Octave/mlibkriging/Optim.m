@@ -29,6 +29,14 @@ classdef Optim
             mLibKriging("Optim::set_theta_upper_factor", val);
         end
         
+        function val = get_flat_start_correlation()
+            val = mLibKriging("Optim::get_flat_start_correlation");
+        end
+        
+        function set_flat_start_correlation(val)
+            mLibKriging("Optim::set_flat_start_correlation", val);
+        end
+        
         function val = variogram_bounds_heuristic_used()
             val = mLibKriging("Optim::variogram_bounds_heuristic_used");
         end
@@ -37,12 +45,20 @@ classdef Optim
             mLibKriging("Optim::use_variogram_bounds_heuristic", val);
         end
         
+        function val = get_theta_upper_limit_factor()
+            val = mLibKriging("Optim::get_theta_upper_limit_factor");
+        end
+        
+        function set_theta_upper_limit_factor(val)
+            mLibKriging("Optim::set_theta_upper_limit_factor", val);
+        end
+        
         function val = get_log_level()
             val = mLibKriging("Optim::get_log_level");
         end
         
         function set_log_level(val)
-            mLibKriging("Optim::set_log_level", val);
+            mLibKriging("Optim::set_log_level", int32(val));
         end
         
         function val = get_max_iteration()
@@ -50,7 +66,15 @@ classdef Optim
         end
         
         function set_max_iteration(val)
-            mLibKriging("Optim::set_max_iteration", val);
+            mLibKriging("Optim::set_max_iteration", int32(val));
+        end
+        
+        function val = get_max_restart()
+            val = mLibKriging("Optim::get_max_restart");
+        end
+        
+        function set_max_restart(val)
+            mLibKriging("Optim::set_max_restart", int32(val));
         end
         
         function val = get_gradient_tolerance()
@@ -69,20 +93,5 @@ classdef Optim
             mLibKriging("Optim::set_objective_rel_tolerance", val);
         end
         
-        function val = get_thread_start_delay_ms()
-            val = mLibKriging("Optim::get_thread_start_delay_ms");
-        end
-        
-        function set_thread_start_delay_ms(val)
-            mLibKriging("Optim::set_thread_start_delay_ms", val);
-        end
-        
-        function val = get_thread_pool_size()
-            val = mLibKriging("Optim::get_thread_pool_size");
-        end
-        
-        function set_thread_pool_size(val)
-            mLibKriging("Optim::set_thread_pool_size", val);
-        end
     end
 end

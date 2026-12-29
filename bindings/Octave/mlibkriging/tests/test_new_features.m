@@ -1,7 +1,7 @@
 % Test suite for newly added features: covMat, model(), and Optim class
 % Run this test with: octave test_new_features.m
 
-function test_new_features()
+function run_new_features_tests()
     fprintf('=== Testing New Features ===\n\n');
     
     test_covMat_basic();
@@ -16,6 +16,10 @@ function test_new_features()
     test_optim_max_iteration();
     test_optim_tolerances();
     test_optim_thread_settings();
+    test_optim_thread_budget();
+    test_parallel_settings();
+    test_linalg_settings();
+    test_model_chol_jitter_save_load();
     test_all_classes_have_covMat();
     test_all_classes_have_model();
     
@@ -320,23 +324,49 @@ end
 function test_optim_thread_settings()
     fprintf('Test: Optim thread settings...');
     
-    orig_delay = Optim.get_thread_start_delay_ms();
-    orig_pool = Optim.get_thread_pool_size();
+    orig_delay = Parallel.get_thread_start_delay_ms();
+    orig_pool = Parallel.get_thread_pool_size();
     
     try
-        Optim.set_thread_start_delay_ms(20);
-        assert(Optim.get_thread_start_delay_ms() == 20);
+        Parallel.set_thread_start_delay_ms(20);
+        assert(Parallel.get_thread_start_delay_ms() == 20);
         
-        Optim.set_thread_pool_size(4);
-        assert(Optim.get_thread_pool_size() == 4);
+        Parallel.set_thread_pool_size(4);
+        assert(Parallel.get_thread_pool_size() == 4);
     catch err
-        Optim.set_thread_start_delay_ms(orig_delay);
-        Optim.set_thread_pool_size(orig_pool);
+        Parallel.set_thread_start_delay_ms(orig_delay);
+        Parallel.set_thread_pool_size(orig_pool);
         rethrow(err);
     end
     
-    Optim.set_thread_start_delay_ms(orig_delay);
-    Optim.set_thread_pool_size(orig_pool);
+    Parallel.set_thread_start_delay_ms(orig_delay);
+    Parallel.set_thread_pool_size(orig_pool);
+    
+    fprintf(' PASSED\n');
+end
+
+function test_optim_thread_budget()
+    fprintf('Test: Optim thread budget...');
+    
+    orig = Parallel.get_num_threads_percent();
+    try
+        Parallel.set_num_threads_percent(100);
+        full = Parallel.get_num_threads();
+        assert(full >= 1);
+        Parallel.set_num_threads_percent(50);
+        assert(Parallel.get_num_threads_percent() == 50);
+        assert(Parallel.get_num_threads() >= 1 && Parallel.get_num_threads() <= full);
+        Parallel.set_num_threads_percent(0.5);  % ratio: same as 50 %
+        assert(Parallel.get_num_threads() <= full);
+        % a fit runs with a reduced budget
+        X = (1:20)' / 21;
+        k = Kriging(sin(6 * X), X, "matern3_2");
+        assert(isfinite(k.logLikelihood()));
+    catch err
+        Parallel.set_num_threads_percent(orig);
+        rethrow(err);
+    end
+    Parallel.set_num_threads_percent(orig);
     
     fprintf(' PASSED\n');
 end
@@ -403,4 +433,79 @@ end
 
 
 % Run all tests
-test_new_features();
+run_new_features_tests();
+
+
+%% Test LinearAlgebra settings
+function test_linalg_settings()
+    fprintf('Test: LinearAlgebra settings...');
+
+    orig = LinearAlgebra.chol_rcond_checked();
+    LinearAlgebra.check_chol_rcond(false);
+    assert(~LinearAlgebra.chol_rcond_checked());
+    LinearAlgebra.check_chol_rcond(true);
+    assert(LinearAlgebra.chol_rcond_checked());
+    LinearAlgebra.check_chol_rcond(orig);
+    LinearAlgebra.set_chol_warning(false);
+
+    fprintf(' PASSED\n');
+end
+
+
+%% Jitters of a fitted model (fit / committed), kept by save / load
+function test_model_chol_jitter_save_load()
+    fprintf('Test: model jitters and save / load...');
+
+    X = linspace(0, 1, 10)';
+    y = sin(6 * X);
+    models = {Kriging(y, X, "gauss"), WarpKriging(y, X, {"kumaraswamy"}, "gauss"), ...
+              MLPKriging(y, X, [4], 1, "selu", "gauss")};
+    loaders = {@Kriging.load, @WarpKriging.load, @MLPKriging.load};
+    for i = 1:numel(models)
+        k = models{i};
+        assert(k.chol_jitter() > 0);  % gauss, noise-free
+        assert(k.model_chol_jitter() >= 0 && k.model_chol_jitter() <= k.chol_jitter());
+        f = [tempname() '.json'];
+        k.save(f);
+        k2 = loaders{i}(f);
+        assert(k2.chol_jitter() == k.chol_jitter());
+        assert(k2.model_chol_jitter() == k.model_chol_jitter());
+        delete(f);
+    end
+    assert(models{1}.model_chol_jitter() == 0);  % Kriging: exact committed model
+
+    fprintf(' PASSED\n');
+end
+
+function test_parallel_settings()
+    fprintf('Test: Parallel settings...');
+
+    orig = {Parallel.get_num_threads_percent(), Parallel.get_thread_pool_size(), ...
+            Parallel.get_blas_threads_min_n(), Parallel.get_omp_min_rows()};
+    try
+        Parallel.set_num_threads_percent(0.5);
+        assert(Parallel.get_num_threads_percent() == 0.5);
+        Parallel.set_thread_pool_size(3);
+        assert(Parallel.get_thread_pool_size() == 3);
+        Parallel.set_blas_threads_min_n(0);
+        assert(Parallel.get_blas_threads_min_n() == 0);
+        Parallel.set_omp_min_rows(300);
+        assert(Parallel.get_omp_min_rows() == 300);
+        assert(any(strcmp(Parallel.blas_backend(), {'mkl', 'openblas', 'accelerate', 'unknown'})));
+        assert(Parallel.blas_num_threads() >= 0);
+        assert(islogical(Parallel.omp_enabled()));
+    catch err
+        restore_parallel(orig);
+        rethrow(err);
+    end
+    restore_parallel(orig);
+
+    fprintf(' PASSED\n');
+end
+
+function restore_parallel(orig)
+    Parallel.set_num_threads_percent(orig{1});
+    Parallel.set_thread_pool_size(orig{2});
+    Parallel.set_blas_threads_min_n(orig{3});
+    Parallel.set_omp_min_rows(orig{4});
+end

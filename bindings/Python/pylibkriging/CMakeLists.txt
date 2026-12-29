@@ -47,15 +47,21 @@ if(NOT WIN32)
     if(OpenMP_CXX_FOUND)
         target_link_libraries(_pylibkriging PRIVATE OpenMP::OpenMP_CXX)
         # Set RTLD_NOW flag to ensure OpenMP is loaded before the module initializes
-        set_target_properties(_pylibkriging PROPERTIES LINK_FLAGS "-Wl,-z,now")
+        # (ELF linkers only: the static TLS block is a glibc matter, and Apple's ld rejects "-z", which broke the
+        # macOS build as soon as OpenMP was found, e.g. with libomp and -DOpenMP_ROOT)
+        if(NOT APPLE)
+            set_target_properties(_pylibkriging PROPERTIES LINK_FLAGS "-Wl,-z,now")
+        endif()
     endif()
 endif()
 
-target_compile_definitions(_pylibkriging PUBLIC KRIGING_VERSION_INFO=\"${KRIGING_VERSION}\") # renamed to avoid collision with VERSION_INFO from carma
+target_compile_definitions(_pylibkriging PUBLIC KRIGING_VERSION_INFO=\"${KRIGING_VERSION_PEP440}\") # PEP 440 form (2.0.0rc1), as the wheel; renamed to avoid collision with VERSION_INFO from carma
 target_compile_definitions(_pylibkriging PUBLIC BUILD_TYPE=\"$<CONFIG>\") # do not use CMAKE_BUILD_TYPE specially for Windows
 
 include(CTest)
-add_subdirectory(tests)
+if (LIBKRIGING_BUILD_TESTS)  # (not in the Python sdist)
+    add_subdirectory(tests)
+endif ()
 
 install(TARGETS _pylibkriging
         DESTINATION ${CMAKE_INSTALL_PREFIX}/bindings/Python)

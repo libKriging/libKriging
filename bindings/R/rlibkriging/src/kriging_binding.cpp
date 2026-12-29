@@ -12,6 +12,7 @@
 #include "libKriging/Trend.hpp"
 
 #include <optional>
+#include "handle.hpp"
 #include "retrofit_utils.hpp"
 
 // [[Rcpp::export]]
@@ -27,7 +28,7 @@ Rcpp::List new_Kriging(std::string kernel, std::string noise_model = "none") {
   Rcpp::XPtr<Kriging> impl_ptr(ok);
 
   Rcpp::List obj;
-  obj.attr("object") = impl_ptr;
+  obj.attr("object") = lk_wrap(impl_ptr, "Kriging");
   obj.attr("class") = "Kriging";
   return obj;
 }
@@ -40,9 +41,10 @@ Rcpp::List new_KrigingFit(arma::vec y,
                           Rcpp::Nullable<Rcpp::NumericVector> noise = R_NilValue,
                           std::string regmodel = "constant",
                           bool normalize = false,
-                          std::string optim = "BFGS",
+                          std::string optim = "BFGS4",
                           std::string objective = "LL",
-                          Rcpp::Nullable<Rcpp::List> parameters = R_NilValue) {
+                          Rcpp::Nullable<Rcpp::List> parameters = R_NilValue,
+                          std::string method = "exact") {
   Kriging::NoiseModel nm = Kriging::NoiseModel::None;
   if (noise_model == "nugget")
     nm = Kriging::NoiseModel::Nugget;
@@ -137,15 +139,16 @@ Rcpp::List new_KrigingFit(arma::vec y,
             normalize,
             optim,
             objective,
-            kparams);
+            kparams,
+            method);
   } else {
-    ok->fit(std::move(y), std::move(X), Trend::fromString(regmodel), normalize, optim, objective, kparams);
+    ok->fit(std::move(y), std::move(X), Trend::fromString(regmodel), normalize, optim, objective, kparams, method);
   }
 
   Rcpp::XPtr<Kriging> impl_ptr(ok);
 
   Rcpp::List obj;
-  obj.attr("object") = impl_ptr;
+  obj.attr("object") = lk_wrap(impl_ptr, "Kriging");
   obj.attr("class") = "Kriging";
   return obj;
 }
@@ -157,12 +160,13 @@ void kriging_fit(Rcpp::List k,
                  Rcpp::Nullable<Rcpp::NumericVector> noise = R_NilValue,
                  std::string regmodel = "constant",
                  bool normalize = false,
-                 std::string optim = "BFGS",
+                 std::string optim = "BFGS4",
                  std::string objective = "LL",
-                 Rcpp::Nullable<Rcpp::List> parameters = R_NilValue) {
+                 Rcpp::Nullable<Rcpp::List> parameters = R_NilValue,
+                 std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -243,9 +247,11 @@ void kriging_fit(Rcpp::List k,
                   normalize,
                   optim,
                   objective,
-                  kparams);
+                  kparams,
+                  method);
   } else {
-    impl_ptr->fit(std::move(y), std::move(X), Trend::fromString(regmodel), normalize, optim, objective, kparams);
+    impl_ptr->fit(
+        std::move(y), std::move(X), Trend::fromString(regmodel), normalize, optim, objective, kparams, method);
   }
 }
 
@@ -253,12 +259,12 @@ void kriging_fit(Rcpp::List k,
 Rcpp::List kriging_copy(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
   Rcpp::List obj;
   Rcpp::XPtr<Kriging> impl_copy(new Kriging(*impl_ptr, ExplicitCopySpecifier{}));
-  obj.attr("object") = impl_copy;
+  obj.attr("object") = lk_wrap(impl_copy, "Kriging");
   obj.attr("class") = "Kriging";
   return obj;
 }
@@ -267,7 +273,7 @@ Rcpp::List kriging_copy(Rcpp::List k) {
 Rcpp::List kriging_model(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -276,6 +282,7 @@ Rcpp::List kriging_model(Rcpp::List k) {
   ret["kernel"] = impl_ptr->kernel();
   ret["optim"] = impl_ptr->optim();
   ret["objective"] = impl_ptr->objective();
+  ret["method"] = impl_ptr->method();
 
   // noise model info
   auto nm = impl_ptr->noise_model();
@@ -317,7 +324,7 @@ Rcpp::List kriging_model(Rcpp::List k) {
 std::string kriging_summary(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -329,10 +336,11 @@ Rcpp::List kriging_predict(Rcpp::List k,
                            arma::mat X_n,
                            bool return_stdev = true,
                            bool return_cov = false,
-                           bool return_deriv = false) {
+                           bool return_deriv = false,
+                           std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -340,7 +348,7 @@ Rcpp::List kriging_predict(Rcpp::List k,
   if (d != X_n.n_cols)
     Rcpp::stop("Dimension of arg data should be " + std::to_string(d) + ")");
 
-  auto pred = impl_ptr->predict(X_n, return_stdev, return_cov, return_deriv);
+  auto pred = impl_ptr->predict(X_n, return_stdev, return_cov, return_deriv, method);
 
   Rcpp::List ret = Rcpp::List::create(Rcpp::Named("mean") = std::get<0>(pred));
   if (return_stdev) {
@@ -371,10 +379,11 @@ arma::mat kriging_simulate(Rcpp::List k,
                            int seed,
                            arma::mat X_n,
                            Rcpp::Nullable<Rcpp::NumericVector> with_noise = R_NilValue,
-                           bool will_update = false) {
+                           bool will_update = false,
+                           std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -382,18 +391,23 @@ arma::mat kriging_simulate(Rcpp::List k,
   if (d != X_n.n_cols)
     Rcpp::stop("Dimension of arg data should be " + std::to_string(d) + ")");
 
+  // method: "exact", "vecchia", "vecchia(m)" or "nystrom"
   if (with_noise.isNotNull()) {
     Rcpp::NumericVector wn(with_noise);
-    if (wn.length() == 1 && Rcpp::as<bool>(wn)) {
-      // with_noise = TRUE means "include nugget" (nugget mode)
-      return impl_ptr->simulate(nsim, seed, X_n, true, will_update);
+    if (TYPEOF(with_noise.get()) == LGLSXP && wn.length() == 1) {
+      // with_noise = TRUE / FALSE: with / without the nugget (nugget mode)
+      const bool with_nugget = Rcpp::as<bool>(wn);
+      if (with_nugget || impl_ptr->noise_model() == Kriging::NoiseModel::Nugget)
+        return impl_ptr->simulate(nsim, seed, X_n, with_nugget, will_update, method);
+      return impl_ptr->simulate(nsim, seed, X_n, method, will_update);  // FALSE: latent process
     } else {
-      // with_noise is a numeric vector (heterogeneous noise)
+      // with_noise is a numeric vector (heterogeneous noise): noise
+      // VARIANCES (scalar or one per row of X_n), like fit's noise
       arma::vec noise_vec = Rcpp::as<arma::vec>(with_noise);
-      return impl_ptr->simulate(nsim, seed, X_n, noise_vec, will_update);
+      return impl_ptr->simulate(nsim, seed, X_n, noise_vec, will_update, method);
     }
   }
-  return impl_ptr->simulate(nsim, seed, X_n, will_update);
+  return impl_ptr->simulate(nsim, seed, X_n, method, will_update);
 }
 
 // [[Rcpp::export]]
@@ -403,7 +417,7 @@ arma::mat kriging_update_simulate(Rcpp::List k,
                                   arma::mat X_u) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -429,7 +443,7 @@ void kriging_update(Rcpp::List k,
                     bool refit = true) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -452,7 +466,7 @@ void kriging_update(Rcpp::List k,
 void kriging_save(Rcpp::List k, std::string filename) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -463,7 +477,7 @@ void kriging_save(Rcpp::List k, std::string filename) {
 arma::mat kriging_covMat(Rcpp::List k, arma::mat X1, arma::mat X2) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -480,11 +494,10 @@ arma::mat kriging_covMat(Rcpp::List k, arma::mat X1, arma::mat X2) {
 Rcpp::List kriging_logLikelihoodFun(Rcpp::List k,
                                     arma::vec theta,
                                     bool return_grad = false,
-                                    bool return_hess = false,
                                     bool bench = false) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -494,35 +507,32 @@ Rcpp::List kriging_logLikelihoodFun(Rcpp::List k,
     Rcpp::stop("Length of arg data should be " + std::to_string(d)
                + (is_noise_model ? " or " + std::to_string(d + 1) : "") + ")");
 
-  std::tuple<double, arma::vec> ll = impl_ptr->logLikelihoodFun(theta, return_grad, bench);
+  auto [ll, grad] = impl_ptr->logLikelihoodFun(theta, return_grad, bench);
 
-  Rcpp::List ret = Rcpp::List::create(Rcpp::Named("logLikelihood") = std::get<0>(ll));
+  Rcpp::List ret = Rcpp::List::create(Rcpp::Named("logLikelihood") = ll);
   if (return_grad) {
-    ret.push_back(std::get<1>(ll), "logLikelihoodGrad");
-  }
-  if (return_hess) {
-    ret.push_back(arma::mat(), "logLikelihoodHess");
+    ret.push_back(grad, "logLikelihoodGrad");
   }
 
   return ret;
 }
 
 // [[Rcpp::export]]
-double kriging_logLikelihood(Rcpp::List k) {
+double kriging_logLikelihood(Rcpp::List k, std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
-  return impl_ptr->logLikelihood();
+  return impl_ptr->logLikelihood(method);
 }
 
 // [[Rcpp::export]]
 Rcpp::List kriging_leaveOneOutFun(Rcpp::List k, arma::vec theta, bool return_grad = false, bool bench = false) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -540,14 +550,14 @@ Rcpp::List kriging_leaveOneOutFun(Rcpp::List k, arma::vec theta, bool return_gra
 }
 
 // [[Rcpp::export]]
-Rcpp::List kriging_leaveOneOutVec(Rcpp::List k, arma::vec theta) {
+Rcpp::List kriging_leaveOneOutVec(Rcpp::List k, arma::vec theta, std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
-  std::tuple<arma::vec, arma::vec> yhat = impl_ptr->leaveOneOutVec(theta);
+  std::tuple<arma::vec, arma::vec> yhat = impl_ptr->leaveOneOutVec(theta, method);
 
   Rcpp::List ret
       = Rcpp::List::create(Rcpp::Named("mean") = std::get<0>(yhat), Rcpp::Named("stdev") = std::get<1>(yhat));
@@ -556,21 +566,21 @@ Rcpp::List kriging_leaveOneOutVec(Rcpp::List k, arma::vec theta) {
 }
 
 // [[Rcpp::export]]
-double kriging_leaveOneOut(Rcpp::List k) {
+double kriging_leaveOneOut(Rcpp::List k, std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
-  return impl_ptr->leaveOneOut();
+  return impl_ptr->leaveOneOut(method);
 }
 
 // [[Rcpp::export]]
 Rcpp::List kriging_logMargPostFun(Rcpp::List k, arma::vec theta, bool return_grad = false, bool bench = false) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
@@ -585,14 +595,14 @@ Rcpp::List kriging_logMargPostFun(Rcpp::List k, arma::vec theta, bool return_gra
 }
 
 // [[Rcpp::export]]
-double kriging_logMargPost(Rcpp::List k) {
+double kriging_logMargPost(Rcpp::List k, std::string method = "exact") {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
 
   Rcpp::XPtr<Kriging> impl_ptr(impl);
 
-  return impl_ptr->logMargPost();
+  return impl_ptr->logMargPost(method);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -601,7 +611,7 @@ double kriging_logMargPost(Rcpp::List k) {
 std::string kriging_kernel(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->kernel();
 }
@@ -610,7 +620,7 @@ std::string kriging_kernel(Rcpp::List k) {
 std::string kriging_optim(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->optim();
 }
@@ -619,7 +629,7 @@ std::string kriging_optim(Rcpp::List k) {
 std::string kriging_objective(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->objective();
 }
@@ -628,16 +638,54 @@ std::string kriging_objective(Rcpp::List k) {
 int kriging_nystrom_rank(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return static_cast<int>(impl_ptr->nystrom_rank());
+}
+
+// [[Rcpp::export]]
+int kriging_vecchia_neighbors(Rcpp::List k) {
+  if (!k.inherits("Kriging"))
+    Rcpp::stop("Input must be a Kriging object.");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<Kriging> impl_ptr(impl);
+  return static_cast<int>(impl_ptr->vecchia_neighbors());
+}
+
+// [[Rcpp::export]]
+std::string kriging_method(Rcpp::List k) {
+  if (!k.inherits("Kriging"))
+    Rcpp::stop("Input must be a Kriging object.");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<Kriging> impl_ptr(impl);
+  return impl_ptr->method();
+}
+
+// Diagonal jitter of the fit (logLikelihood) and of the committed model
+// (predict / simulate / update), docs/dev/CholJitter.md
+// [[Rcpp::export]]
+double kriging_chol_jitter(Rcpp::List k) {
+  if (!k.inherits("Kriging"))
+    Rcpp::stop("Input must be a Kriging object.");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<Kriging> impl_ptr(impl);
+  return impl_ptr->chol_jitter();
+}
+
+// [[Rcpp::export]]
+double kriging_model_chol_jitter(Rcpp::List k) {
+  if (!k.inherits("Kriging"))
+    Rcpp::stop("Input must be a Kriging object.");
+  SEXP impl = lk_xptr(k.attr("object"));
+  Rcpp::XPtr<Kriging> impl_ptr(impl);
+  return impl_ptr->model_chol_jitter();
 }
 
 // [[Rcpp::export]]
 arma::mat kriging_X(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->X();
 }
@@ -646,25 +694,25 @@ arma::mat kriging_X(Rcpp::List k) {
 arma::vec kriging_centerX(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
-  return impl_ptr->centerX();
+  return arma::vec(impl_ptr->centerX().t());  // a row vector: no direct conversion to arma::vec
 }
 
 // [[Rcpp::export]]
 arma::vec kriging_scaleX(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
-  return impl_ptr->scaleX();
+  return arma::vec(impl_ptr->scaleX().t());
 }
 
 // [[Rcpp::export]]
 arma::vec kriging_y(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->y();
 }
@@ -673,7 +721,7 @@ arma::vec kriging_y(Rcpp::List k) {
 double kriging_centerY(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->centerY();
 }
@@ -682,7 +730,7 @@ double kriging_centerY(Rcpp::List k) {
 double kriging_scaleY(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->scaleY();
 }
@@ -691,7 +739,7 @@ double kriging_scaleY(Rcpp::List k) {
 bool kriging_normalize(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->normalize();
 }
@@ -700,7 +748,7 @@ bool kriging_normalize(Rcpp::List k) {
 std::string kriging_regmodel(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return Trend::toString(impl_ptr->regmodel());
 }
@@ -709,7 +757,7 @@ std::string kriging_regmodel(Rcpp::List k) {
 arma::mat kriging_F(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->F();
 }
@@ -718,7 +766,7 @@ arma::mat kriging_F(Rcpp::List k) {
 arma::mat kriging_T(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->T();
 }
@@ -727,7 +775,7 @@ arma::mat kriging_T(Rcpp::List k) {
 arma::mat kriging_M(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->M();
 }
@@ -736,7 +784,7 @@ arma::mat kriging_M(Rcpp::List k) {
 arma::vec kriging_z(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->z();
 }
@@ -745,7 +793,7 @@ arma::vec kriging_z(Rcpp::List k) {
 arma::vec kriging_beta(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->beta();
 }
@@ -754,7 +802,7 @@ arma::vec kriging_beta(Rcpp::List k) {
 bool kriging_is_beta_estim(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->is_beta_estim();
 }
@@ -763,7 +811,7 @@ bool kriging_is_beta_estim(Rcpp::List k) {
 arma::vec kriging_theta(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->theta();
 }
@@ -772,7 +820,7 @@ arma::vec kriging_theta(Rcpp::List k) {
 bool kriging_is_theta_estim(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->is_theta_estim();
 }
@@ -781,7 +829,7 @@ bool kriging_is_theta_estim(Rcpp::List k) {
 double kriging_sigma2(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->sigma2();
 }
@@ -790,7 +838,7 @@ double kriging_sigma2(Rcpp::List k) {
 bool kriging_is_sigma2_estim(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->is_sigma2_estim();
 }
@@ -799,7 +847,7 @@ bool kriging_is_sigma2_estim(Rcpp::List k) {
 std::string kriging_noise_model(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   switch (impl_ptr->noise_model()) {
     case Kriging::NoiseModel::Nugget:
@@ -815,7 +863,7 @@ std::string kriging_noise_model(Rcpp::List k) {
 double kriging_nugget(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->nugget();
 }
@@ -824,7 +872,7 @@ double kriging_nugget(Rcpp::List k) {
 bool kriging_is_nugget_estim(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->is_nugget_estim();
 }
@@ -833,7 +881,7 @@ bool kriging_is_nugget_estim(Rcpp::List k) {
 arma::vec kriging_noise(Rcpp::List k) {
   if (!k.inherits("Kriging"))
     Rcpp::stop("Input must be a Kriging object.");
-  SEXP impl = k.attr("object");
+  SEXP impl = lk_xptr(k.attr("object"));
   Rcpp::XPtr<Kriging> impl_ptr(impl);
   return impl_ptr->noise();
 }

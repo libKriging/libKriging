@@ -53,7 +53,11 @@ TEST_CASE("NestedKriging with one group reduces to plain Kriging", "[nested][kri
     auto [m1, s1] = nk1.predict(Xt, true);
     auto [mk, sk, c1, d1, e1] = const_cast<Kriging&>(nk1.submodel(0)).predict(Xt, true, false, false);
     INFO("aggregation = " << NestedKriging::aggregationToString(agg));
-    CHECK(arma::abs(m1 - mk).max() < 1e-8);
+    // the expert's and the aggregate's solves factorize R separately, and the
+    // committed R (exact, LinearAlgebra::model_chol_jitter) is
+    // conditioned ~1e13 at the fitted theta: rounding-level gaps of ~1e-6
+    // (1.8e-6 measured for rBCM)
+    CHECK(arma::abs(m1 - mk).max() < 1e-5);
     if (agg != NestedKriging::Aggregation::rBCM)
       CHECK(arma::abs(s1 - sk).max() < 1e-6);
   }
@@ -151,6 +155,57 @@ TEST_CASE("NestedKriging aggregation variances are sane", "[nested][kriging]") {
   auto [m_far, s_far] = nk.predict(Xfar, true);
   CHECK(arma::square(s_far).min() > 0.5 * nk.sigma2());
   CHECK(arma::abs(m_far - nk.beta0()).max() < 1e-3 * std::max(1.0, std::abs(nk.beta0())) + 1e-6);
+}
+
+// The jitter of the NK system was also added to the covariances k_M: the variance was too small by
+// ~ jitter * sigma2, and clamped to 0 where the prediction is more accurate than that.
+TEST_CASE("NestedKriging/NK stdev is not 0 on accurate models", "[nested][kriging]") {
+  // OTL circuit function on [0, 1]^6: smooth, noise-free, input 5 almost inactive (long range)
+  const auto otl = [](const arma::rowvec& u) {
+    const double Rb1 = 50 + 100 * u(0), Rb2 = 25 + 45 * u(1), Rf = 0.5 + 2.5 * u(2);
+    const double Rc1 = 1.2 + 1.3 * u(3), Rc2 = 0.25 + 0.95 * u(4), beta = 50 + 250 * u(5);
+    const double Vb1 = 12 * Rb2 / (Rb1 + Rb2), b = beta * (Rc2 + 9), den = b + Rf;
+    return (Vb1 + 0.74) * b / den + 11.35 * Rf / den + 0.74 * Rf * b / (den * Rc1);
+  };
+  const auto sample = [&](arma::uword n, arma::mat& X, arma::vec& y) {
+    X = arma::mat(n, 6, arma::fill::randu);
+    y = arma::vec(n);
+    for (arma::uword i = 0; i < n; ++i)
+      y(i) = otl(X.row(i));
+  };
+  arma::arma_rng::set_seed(123);
+  arma::mat X, Xt;
+  arma::vec y, yt;
+  sample(1200, X, y);
+  sample(100, Xt, yt);
+
+  Kriging::Parameters parameters;
+  parameters.theta = arma::mat{{8.0, 8.0, 14.0, 9.0, 760.0, 30.0}};
+  parameters.is_theta_estim = false;
+  NestedKriging nk(y,
+                   X,
+                   "matern5_2",
+                   /*nb_groups=*/6,
+                   NestedKriging::Aggregation::NK,
+                   NestedKriging::Partition::KMeans,
+                   123,
+                   Trend::RegressionModel::Constant,
+                   "none",
+                   "LL",
+                   parameters);
+
+  const auto [mean, stdev] = nk.predict(Xt, true);
+  const arma::vec z = arma::abs(yt - mean) / stdev;
+  INFO("min stdev = " << stdev.min() << ", max |z| = " << z.max() << ", sigma2 = " << nk.sigma2());
+  CHECK(arma::abs(yt - mean).max() < 1e-2 * arma::stddev(y));
+  CHECK(stdev.min() > 0.0);
+  CHECK(arma::mean(arma::conv_to<arma::vec>::from(z < 5.0)) > 0.95);
+
+  // at the design points: small, but not 0
+  const auto [mean_X, stdev_X] = nk.predict(X.rows(0, 99), true);
+  INFO("design points: min stdev = " << stdev_X.min() << ", max stdev = " << stdev_X.max());
+  CHECK(stdev_X.min() > 0.0);
+  CHECK(stdev_X.max() < 1e-4 * std::sqrt(nk.sigma2()));
 }
 
 TEST_CASE("NestedKriging is reproducible given a seed", "[nested][kriging]") {
@@ -319,7 +374,11 @@ TEST_CASE("NestedKriging warped with one group reduces to full WarpKriging", "[n
   auto [m_nk, s_nk] = nk.predict(Xt, true);
   auto [m_wk, s_wk, cov, dm, ds] = nk.wsubmodel(0).predict(Xt, true, false, false);
 
-  CHECK(arma::abs(m_nk - m_wk).max() < 1e-6);
+  // the submodel's committed model is exact (#496), NK keeps the factorization
+  // with the rcond test of the retry for its aggregation (with exact factors
+  // the NK interpolation of the design varied from 4.5e-6 to 1.1e-3 across
+  // BLAS builds): the two differ by the retry nugget (2.8e-4 measured, gauss)
+  CHECK(arma::abs(m_nk - m_wk).max() < 1e-3);
   CHECK(arma::abs(s_nk - s_wk).max() < 1e-2);
 
   // covMat consistency: corr(x,x) == 1 => covMat diag == sigma2
@@ -346,8 +405,10 @@ TEST_CASE("NestedKriging warped hyperparameters come from a subsample fit", "[ne
 
   // NK interpolation is a property of the aggregation, not of the
   // hyperparameters: it must hold even with subsampled hyperparameters
+  // (up to the gauss fixed Cholesky jitter 1e-9, which smooths the training
+  // values by about sqrt(jitter) of the process scale: 1.03e-3 measured)
   auto [mean, stdev] = nk.predict(X, true);
-  CHECK(arma::abs(mean - y).max() < 1e-3);
+  CHECK(arma::abs(mean - y).max() < 2e-3);
   CHECK(stdev.max() < 1e-2);
 
   // subsample larger than n must degrade gracefully to a full-data fit
@@ -358,12 +419,22 @@ TEST_CASE("NestedKriging warped hyperparameters come from a subsample fit", "[ne
   CHECK(arma::abs(m2 - y).max() < 1e-3);
 }
 
-TEST_CASE("NestedKriging with a LLVecchia objective: globally unified prior", "[nested][vecchia]") {
+TEST_CASE("NestedKriging with an approximate method: globally unified prior", "[nested][vecchia]") {
   arma::mat X;
   arma::vec y;
   make_data(600, 2, X, y);
 
-  // the common prior comes from ONE global light Vecchia fit
+  arma::mat Xt;
+  arma::vec yt;
+  make_data(150, 2, Xt, yt, 456);
+  NestedKriging nk_ll(y, X, "matern5_2", 3, NestedKriging::Aggregation::NK);
+  auto [m_l, s_l] = nk_ll.predict(Xt, true);
+  const double rmse_l = std::sqrt(arma::mean(arma::square(m_l - yt)));
+  CHECK(nk_ll.method() == "exact");
+
+  // the common prior comes from ONE global Vecchia or Nystrom fit
+  const std::string method = GENERATE(as<std::string>{}, "vecchia(20)", "nystrom(60)");
+  CAPTURE(method);
   NestedKriging nk(y,
                    X,
                    "matern5_2",
@@ -373,7 +444,12 @@ TEST_CASE("NestedKriging with a LLVecchia objective: globally unified prior", "[
                    123,
                    Trend::RegressionModel::Constant,
                    "BFGS",
-                   "LLVecchia(20)");
+                   "LL",
+                   Kriging::Parameters{},
+                   std::vector<std::string>{},
+                   method);
+  CHECK(nk.objective() == "LL");
+  CHECK(nk.method() == method);
 
   // all submodels carry the globally estimated prior
   for (arma::uword g = 0; g < nk.nb_groups(); ++g) {
@@ -387,18 +463,12 @@ TEST_CASE("NestedKriging with a LLVecchia objective: globally unified prior", "[
   CHECK(arma::abs(mean - y.head(100)).max() < 1e-3);
 
   // accuracy comparable to the LL-unified path
-  arma::mat Xt;
-  arma::vec yt;
-  make_data(150, 2, Xt, yt, 456);
-  NestedKriging nk_ll(y, X, "matern5_2", 3, NestedKriging::Aggregation::NK);
   auto [m_v, s_v] = nk.predict(Xt, true);
-  auto [m_l, s_l] = nk_ll.predict(Xt, true);
   const double rmse_v = std::sqrt(arma::mean(arma::square(m_v - yt)));
-  const double rmse_l = std::sqrt(arma::mean(arma::square(m_l - yt)));
-  INFO("rmse LLVecchia-unified = " << rmse_v << " vs LL-unified = " << rmse_l);
+  INFO("rmse " << method << "-unified = " << rmse_v << " vs LL-unified = " << rmse_l);
   CHECK(rmse_v < 2.0 * rmse_l + 0.05 * arma::stddev(y));
 
-  // LLVecchia + warping is not supported
+  // an approximate method + warping is not supported
   CHECK_THROWS_AS(NestedKriging(y,
                                 X,
                                 "gauss",
@@ -408,8 +478,143 @@ TEST_CASE("NestedKriging with a LLVecchia objective: globally unified prior", "[
                                 123,
                                 Trend::RegressionModel::Constant,
                                 "BFGS",
-                                "LLVecchia(20)",
+                                "LL",
                                 Kriging::Parameters{},
-                                std::vector<std::string>{"kumaraswamy", "kumaraswamy"}),
+                                std::vector<std::string>{"kumaraswamy", "kumaraswamy"},
+                                method),
                   std::invalid_argument);
+}
+
+TEST_CASE("NestedKriging: removed LLVecchia objective raises, method vecchia replaces it", "[nested][vecchia]") {
+  arma::mat X;
+  arma::vec y;
+  make_data(300, 2, X, y);
+  // objective "LLVecchia(m)" (alias removed in 2.0): an error naming the replacement
+  std::string what;
+  try {
+    NestedKriging(y,
+                  X,
+                  "matern5_2",
+                  3,
+                  NestedKriging::Aggregation::NK,
+                  NestedKriging::Partition::KMeans,
+                  123,
+                  Trend::RegressionModel::Constant,
+                  "BFGS",
+                  "LLVecchia(20)");
+  } catch (const std::invalid_argument& e) {
+    what = e.what();
+  }
+  CHECK(what.find("use objective=\"LL\", method=\"vecchia(20)\"") != std::string::npos);
+  NestedKriging nk(y,
+                   X,
+                   "matern5_2",
+                   3,
+                   NestedKriging::Aggregation::NK,
+                   NestedKriging::Partition::KMeans,
+                   123,
+                   Trend::RegressionModel::Constant,
+                   "BFGS",
+                   "LL",
+                   Kriging::Parameters{},
+                   std::vector<std::string>{},
+                   "vecchia(20)");
+  CHECK(nk.objective() == "LL");
+  CHECK(nk.method() == "vecchia(20)");
+  // approximate methods exist for the LOO / LMP objectives too: the common
+  // prior then comes from one global approximate LOO / LMP fit
+  NestedKriging nk_loo(y,
+                       X,
+                       "matern5_2",
+                       3,
+                       NestedKriging::Aggregation::NK,
+                       NestedKriging::Partition::KMeans,
+                       123,
+                       Trend::RegressionModel::Constant,
+                       "BFGS",
+                       "LOO",
+                       Kriging::Parameters{},
+                       std::vector<std::string>{},
+                       "vecchia");
+  CHECK(nk_loo.objective() == "LOO");
+  CHECK(nk_loo.method() == "vecchia(30)");
+}
+
+#include "libKriging/KrigingLoader.hpp"
+
+TEST_CASE("NestedKriging save & load", "[nested][kriging][save]") {
+  arma::mat X;
+  arma::vec y;
+  make_data(120, 2, X, y);
+  arma::mat Xt(25, 2, arma::fill::randu);
+
+  auto check_roundtrip = [&](NestedKriging& nk, const std::string& filename) {
+    nk.save(filename);
+    CHECK(KrigingLoader::describe(filename) == KrigingLoader::KrigingType::NestedKriging);
+    NestedKriging nk2 = NestedKriging::load(filename);
+    CHECK(nk2.kernel() == nk.kernel());
+    CHECK(nk2.aggregation() == nk.aggregation());
+    CHECK(nk2.nb_groups() == nk.nb_groups());
+    CHECK(nk2.warping() == nk.warping());
+    CHECK(arma::approx_equal(nk2.theta(), nk.theta(), "absdiff", 0.0));
+    CHECK(nk2.sigma2() == nk.sigma2());
+    CHECK(nk2.beta0() == nk.beta0());
+    CHECK(arma::approx_equal(nk2.X(), nk.X(), "absdiff", 0.0));
+    CHECK(arma::approx_equal(nk2.y(), nk.y(), "absdiff", 0.0));
+    for (arma::uword g = 0; g < nk.nb_groups(); ++g)
+      CHECK(arma::all(nk2.groups()[g] == nk.groups()[g]));
+    auto [m1, s1] = nk.predict(Xt, true);
+    auto [m2, s2] = nk2.predict(Xt, true);
+    CHECK(arma::abs(m1 - m2).max() < 1e-10);
+    CHECK(arma::abs(s1 - s2).max() < 1e-10);
+  };
+
+  SECTION("plain submodels, every aggregation") {
+    for (auto agg : {NestedKriging::Aggregation::NK,
+                     NestedKriging::Aggregation::PoE,
+                     NestedKriging::Aggregation::gPoE,
+                     NestedKriging::Aggregation::BCM,
+                     NestedKriging::Aggregation::rBCM}) {
+      INFO("aggregation = " << NestedKriging::aggregationToString(agg));
+      NestedKriging nk(y, X, "matern5_2", /*nb_groups=*/3, agg);
+      check_roundtrip(nk, "nested_dump.json");
+    }
+  }
+
+  SECTION("plain submodels, linear trend (PoE family)") {
+    NestedKriging nk(y,
+                     X,
+                     "matern3_2",
+                     3,
+                     NestedKriging::Aggregation::gPoE,
+                     NestedKriging::Partition::Random,
+                     7,
+                     Trend::RegressionModel::Linear);
+    check_roundtrip(nk, "nested_dump_linear.json");
+  }
+
+  SECTION("warped submodels") {
+    const std::vector<std::string> warping{"kumaraswamy", "kumaraswamy"};
+    NestedKriging nk(y,
+                     X,
+                     "gauss",
+                     /*nb_groups=*/3,
+                     NestedKriging::Aggregation::NK,
+                     NestedKriging::Partition::KMeans,
+                     123,
+                     Trend::RegressionModel::Constant,
+                     "BFGS",
+                     "LL",
+                     {},
+                     warping);
+    check_roundtrip(nk, "nested_dump_warp.json");
+  }
+
+  SECTION("not fitted / wrong content") {
+    NestedKriging empty("gauss");
+    CHECK_THROWS_AS(empty.save("nested_dump_empty.json"), std::runtime_error);
+    Kriging k(y, X, "gauss");
+    k.save("kriging_dump_for_nested.json");
+    CHECK_THROWS_AS(NestedKriging::load("kriging_dump_for_nested.json"), std::runtime_error);
+  }
 }

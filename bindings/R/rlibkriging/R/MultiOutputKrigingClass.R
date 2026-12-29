@@ -82,8 +82,8 @@ classMultiOutputKriging <- function(mo) {
 #' @param normalize Logical. If \code{TRUE}, inputs and outputs are
 #'     normalized (\code{"pca"}: each output scaled by its standard
 #'     deviation before the PCA).
-#' @param optim Character: \code{"BFGS"}, \code{"BFGS<k>"} (k random
-#'     starts) or \code{"none"}.
+#' @param optim Character: \code{"BFGS<k>"} (k starts, default
+#'     \code{"BFGS4"}), \code{"BFGS"} (one start) or \code{"none"}.
 #' @param objective Character: \code{"LL"} (default) or \code{"LOO"};
 #'     \code{"pca"} forwards it to each latent \code{Kriging} (so any
 #'     \code{Kriging} objective is allowed there).
@@ -115,7 +115,7 @@ MultiOutputKriging <- function(Y = NULL,
                                output_model = "pca",
                                regmodel = "constant",
                                normalize = FALSE,
-                               optim = "BFGS",
+                               optim = "BFGS4",
                                objective = "LL",
                                parameters = NULL,
                                output_coordinates = NULL) {
@@ -149,7 +149,7 @@ MultiOutputKriging <- function(Y = NULL,
 #' @method fit MultiOutputKriging
 #' @export
 fit.MultiOutputKriging <- function(object, Y, X, regmodel = "constant", normalize = FALSE,
-                                   optim = "BFGS", objective = "LL", parameters = NULL, ...) {
+                                   optim = "BFGS4", objective = "LL", parameters = NULL, ...) {
     if (length(L <- list(...)) > 0) warnOnDots(L)
     if (is.data.frame(X)) X <- data.matrix(X)
     if (!is.matrix(X)) X <- matrix(X, ncol = 1)
@@ -346,6 +346,19 @@ multioutputkriging_predictCovFactors_R <- function(object, x) {
 print.MultiOutputKriging <- function(x, ...) {
     cat(multioutputkriging_summary(x))
     invisible(x)
+}
+
+#' Summary of a \code{MultiOutputKriging} model, as printed by \code{print}.
+#'
+#' @param object S3 MultiOutputKriging object.
+#' @param ... Ignored.
+#'
+#' @return The description of the model, a character string.
+#'
+#' @method summary MultiOutputKriging
+#' @export
+summary.MultiOutputKriging <- function(object, ...) {
+    multioutputkriging_summary(object)
 }
 
 #' @title Accessors of a \code{MultiOutputKriging} object

@@ -7,14 +7,18 @@ add_library(Kriging
         demo/DemoArmadilloClass.cpp include/libKriging/demo/DemoArmadilloClass.hpp
         Trend.cpp include/libKriging/Trend.hpp
         Optim.cpp include/libKriging/Optim.hpp
+        Parallel.cpp include/libKriging/Parallel.hpp
         Random.cpp include/libKriging/Random.hpp
         LinearAlgebra.cpp include/libKriging/LinearAlgebra.hpp
+        LinearAlgebraCheck.cpp
         Covariance.cpp include/libKriging/Covariance.hpp
         KrigingImpl.cpp include/libKriging/KrigingImpl.hpp
         Kriging.cpp include/libKriging/Kriging.hpp
         NestedKriging.cpp include/libKriging/NestedKriging.hpp
         MultiOutputKriging.cpp include/libKriging/MultiOutputKriging.hpp
         WarpKriging.cpp include/libKriging/WarpKriging.hpp
+        TaskPool.cpp TaskPool.hpp
+        ThreadBudget.cpp ThreadBudget.hpp
         MLPKriging.cpp include/libKriging/MLPKriging.hpp
         KrigingLoader.cpp include/libKriging/KrigingLoader.hpp
         include/libKriging/KrigingException.hpp
@@ -35,8 +39,10 @@ if (CXX_CLANG_TIDY)
 endif ()
 
 target_link_libraries(Kriging PUBLIC armadillo lbfgsb_cpp::lbfgsb_cpp) # maybe PRIVATE
+# dlsym / dladdr of LinearAlgebra::check (backend identification)
+target_link_libraries(Kriging PRIVATE ${CMAKE_DL_LIBS})
 
-# Link OpenMP if found (required for omp_set_num_threads calls in Kriging.cpp, etc.)
+# Link OpenMP if found (OpenMP loops, fork handlers in Kriging.cpp)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(Kriging PUBLIC OpenMP::OpenMP_CXX)
 endif()
@@ -101,6 +107,18 @@ target_include_directories(Kriging
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+# ABI of the Armadillo objects of the API (CMakeLists.txt: add_definitions):
+# a program built against the installed library (find_package(libKriging))
+# must see the same definitions, else arma::mat has another size (32 / 64-bit
+# words) or another allocator and the calls crash. INTERFACE: exported with
+# the target, for its users only (the library itself has them already).
+target_compile_definitions(Kriging
+        INTERFACE
+        ARMA_32BIT_WORD
+        ARMA_ALIEN_MEM_ALLOC_FUNCTION=lkalloc::malloc
+        ARMA_ALIEN_MEM_FREE_FUNCTION=lkalloc::free
+)
+
 add_subdirectory(include)
 
 # Create install rule for your library. Use variables CMAKE_INSTALL_*DIR defined in GNUInstallDir
@@ -114,10 +132,34 @@ install(TARGETS Kriging
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
         PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT devel
 )
+
+# CMake package: allows `find_package(libKriging)` then `target_link_libraries(app PRIVATE libKriging::Kriging)`
+include(CMakePackageConfigHelpers)
+set(LIBKRIGING_CMAKE_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/libKriging)
+
 install(EXPORT libKriging-export
-        FILE libKriging.cmake
+        FILE libKrigingTargets.cmake
         NAMESPACE libKriging::
-        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake
+        DESTINATION ${LIBKRIGING_CMAKE_INSTALL_DIR}
+)
+
+# same namespaced name inside the build tree
+add_library(libKriging::Kriging ALIAS Kriging)
+
+configure_package_config_file(
+        ${PROJECT_SOURCE_DIR}/cmake/libKrigingConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/libKrigingConfig.cmake
+        INSTALL_DESTINATION ${LIBKRIGING_CMAKE_INSTALL_DIR}
+)
+write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/libKrigingConfigVersion.cmake
+        VERSION ${KRIGING_VERSION}
+        COMPATIBILITY SameMajorVersion
+)
+install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/libKrigingConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/libKrigingConfigVersion.cmake
+        DESTINATION ${LIBKRIGING_CMAKE_INSTALL_DIR}
 )
 install(FILES
         ${CMAKE_CURRENT_BINARY_DIR}/libKriging/libKriging_exports.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/libKriging

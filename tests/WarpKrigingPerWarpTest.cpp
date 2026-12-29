@@ -303,7 +303,7 @@ static void check_loglik_grad_vs_fd(const std::string& warp_spec) {
   REQUIRE(theta0.is_finite());
 
   // Compute analytical gradient
-  auto [ll0, grad, hess] = wk.logLikelihoodFun(theta0, /*return_grad=*/true, false);
+  auto [ll0, grad] = wk.logLikelihoodFun(theta0, /*return_grad=*/true);
   REQUIRE(grad.n_elem == theta0.n_elem);
   REQUIRE(grad.is_finite());
 
@@ -320,8 +320,8 @@ static void check_loglik_grad_vs_fd(const std::string& warp_spec) {
     tp(k) += h;
     tm(k) -= h;
 
-    double llp = std::get<0>(wk.logLikelihoodFun(tp, false, false));
-    double llm = std::get<0>(wk.logLikelihoodFun(tm, false, false));
+    double llp = std::get<0>(wk.logLikelihoodFun(tp, false));
+    double llm = std::get<0>(wk.logLikelihoodFun(tm, false));
     double fd = (llp - llm) / (2.0 * h);
 
     double tol = std::max(abs_floor, rel_tol * std::max(std::abs(fd), std::abs(grad(k))));
@@ -389,32 +389,39 @@ void check_warp_param_grad_vs_fd(const std::string& warp_spec) {
   arma::arma_rng::set_seed(2024);
   arma::vec wp0 = base_wp + 0.3 * arma::randn(base_wp.n_elem);
   wk.unpack_warp_params(wp0);
+  // the differentiated objective is the search's (fixed jitter); the committed model is exact
+  wk.m_cache_jitter = wk.m_chol_jitter;
   wk.refresh_cache();
 
   arma::vec grad_analytic = wk.warp_gradient();
   REQUIRE(grad_analytic.n_elem == wp0.n_elem);
   REQUIRE(grad_analytic.is_finite());
 
-  const double h = 1e-5;
+  // Step: the fitted warp can make R nearly singular (rcond ~ 1e-12 for
+  // mlp(8,1,tanh) since the Adam phase actually moves the warp), where LL
+  // round-off swamps a central difference with h = 1e-5. A larger step with
+  // Richardson extrapolation keeps the truncation error O(h^4) instead
+  // (max |err| / tol <= 0.11 over WARP_SPECS with h = 4e-3).
+  const double h = 4e-3;
   const double abs_floor = 1e-2;
   const double rel_tol = 0.02;  // 2 %
+
+  auto ll_at = [&wk](const arma::vec& wp) {
+    wk.unpack_warp_params(wp);
+    wk.refresh_cache();
+    return wk.concentrated_ll();
+  };
+  auto central = [&](arma::uword k, double step) {
+    arma::vec pp = wp0, pm = wp0;
+    pp(k) += step;
+    pm(k) -= step;
+    return (ll_at(pp) - ll_at(pm)) / (2.0 * step);
+  };
 
   int failures = 0;
   std::stringstream details;
   for (arma::uword k = 0; k < wp0.n_elem; ++k) {
-    arma::vec pp = wp0, pm = wp0;
-    pp(k) += h;
-    pm(k) -= h;
-
-    wk.unpack_warp_params(pp);
-    wk.refresh_cache();
-    double llp = wk.concentrated_ll();
-
-    wk.unpack_warp_params(pm);
-    wk.refresh_cache();
-    double llm = wk.concentrated_ll();
-
-    double fd = (llp - llm) / (2.0 * h);
+    double fd = (4.0 * central(k, h / 2.0) - central(k, h)) / 3.0;
     double tol = std::max(abs_floor, rel_tol * std::max(std::abs(fd), std::abs(grad_analytic(k))));
     double err = std::abs(grad_analytic(k) - fd);
     if (err > tol) {
@@ -437,4 +444,118 @@ TEST_CASE("WarpKrigingPerWarpTest - warp-parameter gradient vs FD (1D)",
   const std::string& warp = WARP_SPECS[static_cast<std::size_t>(idx)];
   INFO("warp=" << warp);
   check_warp_param_grad_vs_fd(warp);
+}
+
+// ==========================================================================
+//  Bounded warps beyond the training range
+//
+//  kumaraswamy, knots and boxcox map their inputs from the training range
+//  onto a reference interval. They clamped inputs beyond it onto the bound,
+//  so distinct inputs coincided in the warped space: update(refit=false) or
+//  predict at two such points made the covariance singular. They now extend
+//  linearly: strictly increasing, continuous at the bounds, with analytical
+//  input / parameter derivatives matching finite differences.
+// ==========================================================================
+TEST_CASE("WarpKrigingPerWarpTest - bounded warps extend beyond the training range", "[warpkriging][extrapolation]") {
+  struct Case {
+    std::string name;
+    std::unique_ptr<IWarp> warp;
+    arma::vec params;
+  };
+  std::vector<Case> cases;
+  cases.push_back({"kumaraswamy", std::make_unique<WarpKumaraswamy>(), {0.7, -0.6}});
+  cases.push_back({"kumaraswamy b>1", std::make_unique<WarpKumaraswamy>(), {-0.5, 0.9}});
+  cases.push_back({"knots(3)", std::make_unique<WarpKnots>(3), {0.4, -0.3, 0.8, -0.9}});
+  cases.push_back({"boxcox l>0", std::make_unique<WarpBoxCox>(), {0.4}});
+  cases.push_back({"boxcox l<0", std::make_unique<WarpBoxCox>(), {-0.5}});
+
+  const double lo = 0.01, hi = 0.79;
+  const arma::vec x = {-1.0, -0.2, 0.0, lo, 0.3, hi, 0.8, 0.85, 0.92, 2.0};
+  const std::vector<double> outside = {-1.0, -0.2, 0.0, 0.8, 0.85, 0.92, 2.0};
+
+  for (auto& c : cases) {
+    INFO("warp=" << c.name);
+    c.warp->set_params(c.params);
+    c.warp->set_input_range(lo, hi);
+    const arma::vec phi = c.warp->forward(x).col(0);
+    REQUIRE(phi.is_finite());
+    // strictly increasing: inputs beyond the range stay distinct
+    for (arma::uword i = 0; i + 1 < x.n_elem; ++i)
+      CHECK(phi(i + 1) > phi(i));
+    // continuous where the extension starts (below lo, above hi); inside,
+    // Box-Cox / Kumaraswamy may be steep near the bounds by construction
+    const arma::vec pl = c.warp->forward(arma::vec{lo - 1e-9, lo}).col(0);
+    const arma::vec ph = c.warp->forward(arma::vec{hi, hi + 1e-9}).col(0);
+    CHECK(std::abs(pl(0) - pl(1)) <= 1e-6 * std::max(1.0, std::abs(pl(1))));
+    CHECK(std::abs(ph(1) - ph(0)) <= 1e-6 * std::max(1.0, std::abs(ph(0))));
+    // input derivative vs finite differences, beyond the range
+    for (double xo : outside) {
+      const double h = 1e-6;
+      const arma::vec xp = {xo + h}, xm = {xo - h};
+      const double fd = (c.warp->forward(xp)(0, 0) - c.warp->forward(xm)(0, 0)) / (2 * h);
+      const double an = c.warp->deriv_input(xo)(0);
+      INFO("x=" << xo << " deriv analytic=" << an << " fd=" << fd);
+      CHECK(an > 0.0);
+      CHECK(std::abs(an - fd) <= 1e-5 * std::max(1.0, std::abs(fd)));
+    }
+    // parameter gradient vs finite differences, beyond the range
+    const arma::vec xo(outside);
+    const arma::vec grad = c.warp->backward(xo, arma::ones<arma::mat>(xo.n_elem, 1));
+    for (arma::uword k = 0; k < c.params.n_elem; ++k) {
+      const double h = 1e-6;
+      arma::vec pp = c.params, pm = c.params;
+      pp(k) += h;
+      pm(k) -= h;
+      c.warp->set_params(pp);
+      const double fp = arma::accu(c.warp->forward(xo));
+      c.warp->set_params(pm);
+      const double fm = arma::accu(c.warp->forward(xo));
+      c.warp->set_params(c.params);
+      const double fd = (fp - fm) / (2 * h);
+      INFO("param " << k << " grad analytic=" << grad(k) << " fd=" << fd);
+      CHECK(std::abs(grad(k) - fd) <= 1e-5 * std::max(1.0, std::abs(fd)));
+    }
+  }
+}
+
+TEST_CASE("WarpKrigingPerWarpTest - update(refit=false) and predict beyond the training range",
+          "[warpkriging][extrapolation][update]") {
+  const auto f = [](const arma::vec& v) {
+    return arma::vec(1.0 - 0.5 * (arma::sin(12.0 * v) / (1.0 + v) + 2.0 * arma::cos(7.0 * v) % arma::pow(v, 5) + 0.7));
+  };
+  const std::string warp = GENERATE(std::string("kumaraswamy"), std::string("knots(2)"), std::string("boxcox"));
+  INFO("warp=" << warp);
+  arma::mat X(8, 1);
+  X.col(0) = arma::linspace(0.01, 0.79, 8);
+  const arma::vec y = f(X.col(0));
+  WarpKriging wk({warp}, "gauss");
+  wk.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL");
+  const double s0 = wk.sigma2();
+
+  // beyond the range, a prediction is no longer the one at the bound (a
+  // training point, stdev ~ 0): the uncertainty grows away from the data
+  arma::mat Xn(7, 1);
+  Xn.col(0) = arma::vec{-0.3, -0.1, 0.01, 0.5, 0.79, 0.85, 0.92};
+  auto [m, s, c_, md, sd] = wk.predict(Xn, true, false, false);
+  INFO("mean=" << m.t() << "stdev=" << s.t());
+  CHECK(m.is_finite());
+  CHECK(s.is_finite());
+  CHECK(m(1) != m(2));
+  CHECK(m(5) != m(4));
+  CHECK(s(1) > s(2) + 1e-3 * std::sqrt(s0));
+  CHECK(s(5) > s(4) + 1e-3 * std::sqrt(s0));
+  CHECK(s(0) >= s(1) * (1 - 1e-12));
+  CHECK(s(6) >= s(5) * (1 - 1e-12));
+
+  // update without refit by two points beyond the range: they used to
+  // coincide in the warped space (singular covariance, sigma2 ~ 1e12)
+  arma::mat Xu(2, 1);
+  Xu.col(0) = arma::vec{0.85, 0.92};
+  wk.update(f(Xu.col(0)), Xu, false);
+  INFO("sigma2 fit=" << s0 << " after update=" << wk.sigma2());
+  CHECK(std::isfinite(wk.sigma2()));
+  CHECK(wk.sigma2() < 100.0 * s0);
+  CHECK(std::isfinite(wk.logLikelihood()));
+  auto [mu, su, cu, mdu, sdu] = wk.predict(Xu, true, false, false);
+  CHECK(arma::approx_equal(mu, f(Xu.col(0)), "absdiff", 1e-6));  // interpolates the new points
 }

@@ -27,7 +27,7 @@ f_test(x) = 1.0 - 0.5 * (sin(12.0 * x) / (1.0 + x) + 2.0 * cos(7.0 * x) * x^5 + 
     @testset "Construction with data (vector noise)" begin
         nk = Kriging(y_train, X_train, "matern5_2"; noise=noise_vec)
         @test kernel(nk) == "matern5_2"
-        @test optim(nk) == "BFGS"
+        @test optim(nk) == "BFGS4"  # default optimizer of Kriging (T3)
         @test objective(nk) == "LL"
         @test regmodel(nk) == "constant"
         @test noise_model(nk) == "heterogeneous"
@@ -92,6 +92,52 @@ f_test(x) = 1.0 - 0.5 * (sin(12.0 * x) / (1.0 + x) + 2.0 * cos(7.0 * x) * x^5 + 
         @test p_before.mean != p_after.mean
     end
 
+    @testset "Update without noise_u raises" begin
+        nk = Kriging(y_train, X_train, "matern5_2"; noise=noise_vec)
+        X_new = reshape([0.35], :, 1)
+        y_new = [f_test(0.35)]
+        err = try
+            update!(nk, y_new, X_new; refit=false)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ErrorException
+        @test occursin("heterogeneous noise model: use update(y_u, noise_u, X_u)", err.msg)
+        @test size(X(nk)) == (n_train, 1)  # unchanged
+    end
+
+    @testset "Update_simulate without noise_u raises" begin
+        nk = Kriging(y_train, X_train, "matern5_2"; noise=noise_vec)
+        X_new = reshape([0.35], :, 1)
+        y_new = [f_test(0.35)]
+        simulate(nk, 10, 7, X_test; will_update=true)
+        err = try
+            update_simulate(nk, y_new, X_new)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ErrorException
+        @test occursin("heterogeneous noise model: use update_simulate(y_u, noise_u, X_u)", err.msg)
+        u1 = update_simulate(nk, y_new, X_new; noise_u=[noise_level^2])
+        @test size(u1) == (n_test, 10)
+        # fit / update drop the last simulate
+        update!(nk, y_new, X_new; noise_u=[noise_level^2], refit=false)
+        @test_throws ErrorException update_simulate(nk, y_new, X_new; noise_u=[noise_level^2])
+    end
+
+    @testset "Simulate with_noise holds variances" begin
+        nk = Kriging(y_train, X_train, "matern5_2"; noise=noise_vec)
+        var_n = collect(range(0.05, 0.5; length=n_test))
+        s_noisy = simulate(nk, 20000, 7, X_test; with_noise=var_n)
+        s_latent = simulate(nk, 20000, 7, X_test; with_noise=zeros(n_test))
+        d = s_noisy .- s_latent
+        m = sum(d; dims=2) ./ size(d, 2)
+        emp_var = vec(sum((d .- m) .^ 2; dims=2) ./ (size(d, 2) - 1))
+        @test all(abs.(emp_var ./ var_n .- 1) .< 0.05)
+    end
+
     @testset "Summary" begin
         nk = Kriging(y_train, X_train, "matern5_2"; noise=noise_vec)
         s = jlibkriging.summary(nk)
@@ -109,13 +155,13 @@ f_test(x) = 1.0 - 0.5 * (sin(12.0 * x) / (1.0 + x) + 2.0 * cos(7.0 * x) * x^5 + 
         @test length(noise(nk)) == n_train
         @test all(noise(nk) .>= 0.0)
         @test length(beta(nk)) > 0
-        @test isa(get_centerY(nk), Float64)
-        @test isa(get_scaleY(nk), Float64)
-        @test length(get_centerX(nk)) == 1
-        @test length(get_scaleX(nk)) == 1
-        @test size(get_F(nk), 1) == n_train
-        @test size(get_T(nk), 1) == n_train
-        @test length(get_z(nk)) == n_train
+        @test isa(jlibkriging.centerY(nk), Float64)
+        @test isa(jlibkriging.scaleY(nk), Float64)
+        @test length(jlibkriging.centerX(nk)) == 1
+        @test length(jlibkriging.scaleX(nk)) == 1
+        @test size(jlibkriging.F(nk), 1) == n_train
+        @test size(jlibkriging.T(nk), 1) == n_train
+        @test length(jlibkriging.z(nk)) == n_train
 
         @test isa(is_beta_estim(nk), Bool)
         @test isa(is_theta_estim(nk), Bool)

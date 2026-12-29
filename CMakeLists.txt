@@ -99,12 +99,15 @@ set(LIBKRIGING_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}")
 #option(BUILD_SHARED_LIBS "Build the shared library" ON) # BUILD_SHARED_LIBS config should be after armadillo config
 #option(BUILD_STATIC_LIBS "Build the static library" ON) # TODO not yet implemented; today, equivalent to BUILD_SHARED_LIBS=off 
 option(LIBKRIGING_BENCHMARK_TESTS "Enable benchmark tests while testing" OFF)
+# OFF when only the library / a binding is needed (e.g. the Python wheel or
+# sdist build of setup.py): no Catch2, C++ tests nor benchmarks
+option(LIBKRIGING_BUILD_TESTS "Build the C++ tests and benchmarks" ON)
 option(ENABLE_COVERAGE "Enable coverage target" OFF)
 option(ENABLE_MEMCHECK "Enable memcheck on tests" OFF)
 option(SANITIZE "Enable sanitize feature" OFF) # could be THREAD, ADDRESS or LEAK
 option(LBFGSB_SHOW_BUILD OFF)
 
-set(PYBIND11_PYTHON_VERSION 3.9)
+set(PYBIND11_PYTHON_VERSION 3.7)
 
 #------------------------------------------------------
 # Check options
@@ -275,6 +278,8 @@ if (ENABLE_COVERAGE)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -g --coverage")
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --coverage")
     set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} --coverage")
+    # instrumented build: wall-clock assertions of the tests are not meaningful
+    add_compile_definitions(LK_INSTRUMENTED_BUILD)
 endif()
 
 #------------------------------------------------------
@@ -309,6 +314,61 @@ add_definitions(-DCARMA_DO_NOT_EXPORT_ALIEN_MEM_FUNCTIONS)
 #------------------------------------------------------
 
 string(TOUPPER "${SANITIZE}" SANITIZE)
+
+# ThreadSanitizer with LLVM libomp: its Archer tool (libarcher, next to libomp)
+# reports the OpenMP synchronization to TSan, so the OpenMP loops stay in and
+# are checked (LK_TSAN_OPENMP, src/lib/OmpLoops.hpp; #420). tools/linux-macos/test.sh
+# loads it with OMP_TOOL_LIBRARIES when LIBKRIGING_TSAN_OPENMP is ON. Archer must
+# be checked at run time: up to LLVM 16 it does not detect TSan and stops
+# ("Archer detected OpenMP application without TSan stopping operation"), so the
+# fork / join of every parallel region is reported as a race. Otherwise (GCC /
+# libgomp, no working Archer) the loops are compiled out under TSan.
+option(LIBKRIGING_REQUIRE_ARCHER "SANITIZE=THREAD: fail if Archer cannot check the OpenMP loops" OFF)
+set(LIBKRIGING_TSAN_OPENMP OFF CACHE INTERNAL "TSan build with a working Archer (LK_TSAN_OPENMP)")
+if (SANITIZE STREQUAL "THREAD" AND OpenMP_CXX_FOUND AND OpenMP_omp_LIBRARY)
+    get_filename_component(LIBKRIGING_OMP_LIBDIR "${OpenMP_omp_LIBRARY}" REALPATH)
+    get_filename_component(LIBKRIGING_OMP_LIBDIR "${LIBKRIGING_OMP_LIBDIR}" DIRECTORY)
+    find_library(LIBKRIGING_ARCHER_LIBRARY NAMES archer HINTS "${LIBKRIGING_OMP_LIBDIR}" NO_DEFAULT_PATH)
+    set(LIBKRIGING_ARCHER_STATUS "no libarcher next to ${OpenMP_omp_LIBRARY}")
+    if (LIBKRIGING_ARCHER_LIBRARY)
+        set(_archer_dir "${CMAKE_BINARY_DIR}/archer_check")
+        file(WRITE "${_archer_dir}/archer_check.cpp"
+             "#include <cstdio>\nint main() {\n  int s = 0;\n#pragma omp parallel reduction(+ : s)\n  s += 1;\n  std::printf(\"%d\\n\", s);\n  return 0;\n}\n")
+        try_compile(_archer_built "${_archer_dir}/build" SOURCES "${_archer_dir}/archer_check.cpp"
+                    COMPILE_DEFINITIONS -fsanitize=thread ${OpenMP_CXX_FLAGS}
+                    LINK_LIBRARIES -fsanitize=thread ${OpenMP_CXX_LIBRARIES}
+                    OUTPUT_VARIABLE _archer_build_log
+                    COPY_FILE "${_archer_dir}/archer_check")
+        if (_archer_built)
+            execute_process(COMMAND ${CMAKE_COMMAND} -E env OMP_NUM_THREADS=2
+                                    "OMP_TOOL_LIBRARIES=${LIBKRIGING_ARCHER_LIBRARY}" ARCHER_OPTIONS=verbose=1
+                                    "${_archer_dir}/archer_check"
+                            OUTPUT_VARIABLE _archer_out ERROR_VARIABLE _archer_err RESULT_VARIABLE _archer_rc)
+            if ("${_archer_out}${_archer_err}" MATCHES "with TSan")
+                set(LIBKRIGING_TSAN_OPENMP ON CACHE INTERNAL "TSan build with a working Archer (LK_TSAN_OPENMP)")
+            else ()
+                string(STRIP "${_archer_out}${_archer_err}" _archer_msg)
+                set(LIBKRIGING_ARCHER_STATUS "${LIBKRIGING_ARCHER_LIBRARY} inactive: ${_archer_msg}")
+            endif ()
+        else ()
+            set(LIBKRIGING_ARCHER_STATUS "TSan + OpenMP check program did not build")
+        endif ()
+    endif ()
+    if (LIBKRIGING_TSAN_OPENMP)
+        add_compile_definitions(LK_TSAN_OPENMP)
+        message(STATUS "ThreadSanitizer + Archer (${LIBKRIGING_ARCHER_LIBRARY}): OpenMP loops checked")
+    elseif (LIBKRIGING_REQUIRE_ARCHER)
+        message(FATAL_ERROR "LIBKRIGING_REQUIRE_ARCHER: ${LIBKRIGING_ARCHER_STATUS}")
+    else ()
+        message(STATUS "ThreadSanitizer without a working Archer (${LIBKRIGING_ARCHER_STATUS}): OpenMP loops compiled out")
+    endif ()
+elseif (LIBKRIGING_REQUIRE_ARCHER)
+    message(FATAL_ERROR "LIBKRIGING_REQUIRE_ARCHER needs SANITIZE=THREAD and LLVM libomp")
+endif ()
+if (NOT SANITIZE STREQUAL "OFF" AND NOT SANITIZE STREQUAL "")
+    # instrumented build: wall-clock assertions of the tests are not meaningful
+    add_compile_definitions(LK_INSTRUMENTED_BUILD)
+endif()
 
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set(LIBKRIGING_CXX_FLAGS "${LIBKRIGING_CXX_FLAGS} -Wall -Wextra")
@@ -423,7 +483,13 @@ if (ENABLE_MEMCHECK)
     set(MEMORYCHECK_COMMAND_OPTIONS "${MEMORYCHECK_COMMAND_OPTIONS} -v") # verbose run with details
     # set(MEMORYCHECK_COMMAND_OPTIONS "${MEMORYCHECK_COMMAND_OPTIONS} -q") # for quiet runs
     # set(MEMORYCHECK_COMMAND_OPTIONS "${MEMORYCHECK_COMMAND_OPTIONS} --gen-suppressions=all --num-callers=8") # for setting up suppressions
-    set(MEMORYCHECK_SUPPRESSIONS_FILE "${PROJECT_SOURCE_DIR}/.valgrind-suppressions")
+    # A cache entry, not a normal variable: include(CTest) declares
+    # MEMORYCHECK_SUPPRESSIONS_FILE as an empty cache entry, which (policy
+    # CMP0126 OLD under cmake_minimum_required 3.13) removed the normal
+    # variable at the first configure: DartConfiguration.tcl had an empty
+    # MemoryCheckSuppressionFile and valgrind never read this file.
+    set(MEMORYCHECK_SUPPRESSIONS_FILE "${PROJECT_SOURCE_DIR}/.valgrind-suppressions" CACHE FILEPATH
+        "File that contains suppressions for the memory checker")
     MESSAGE(STATUS "Memcheck on tests enabled")
 endif()
 
@@ -481,6 +547,7 @@ if (ENABLE_OCTAVE_BINDING STREQUAL "ON")
         else ()
             set(OCTAVE_BINDING_MODE Octave)
             add_subdirectory(bindings/Octave/mlibkriging)
+            set(ENABLED_OCTAVE_BINDING ON)
             message(STATUS "Octave binding enabled")
         endif ()
     else()
@@ -561,7 +628,12 @@ if (PythonInterp_FOUND)
     set(HAS_PYTHON_REQUIREMENT true)
     set(PYTHON_REQUIREMENT_INFO "\tpython3 interpreter found: ${PYTHON_EXECUTABLE}")
     set(INDENTATION "   ")
-    execute_process(COMMAND ${PYTHON_EXECUTABLE} ${LIBKRIGING_SOURCE_DIR}/bindings/Python/pylibkriging/check_requirements.py --pretty --indent=${INDENTATION} requirements.txt dev-requirements.txt
+    # dev-requirements (pytest, ...) are only needed to run the Python tests
+    set(PYTHON_REQUIREMENT_FILES requirements.txt)
+    if (LIBKRIGING_BUILD_TESTS)
+        list(APPEND PYTHON_REQUIREMENT_FILES dev-requirements.txt)
+    endif ()
+    execute_process(COMMAND ${PYTHON_EXECUTABLE} ${LIBKRIGING_SOURCE_DIR}/bindings/Python/pylibkriging/check_requirements.py --pretty --indent=${INDENTATION} ${PYTHON_REQUIREMENT_FILES}
                 RESULT_VARIABLE PYTHON_IMPORT_RETCODE)
     if (NOT PYTHON_IMPORT_RETCODE EQUAL "0")
         set(HAS_PYTHON_REQUIREMENT false)
@@ -636,9 +708,11 @@ endif()
 if (POLICY CMP0110)
     cmake_policy(SET CMP0110 NEW) # supports arbitrary characters in test names (requires in CMake 3.19)
 endif()
-set(CATCH_MODULE_PATH "${LIBKRIGING_SOURCE_DIR}/dependencies/Catch2")
-add_subdirectory("${CATCH_MODULE_PATH}")
-list(APPEND CMAKE_MODULE_PATH ${CATCH_MODULE_PATH}/contrib)
+if (LIBKRIGING_BUILD_TESTS)
+    set(CATCH_MODULE_PATH "${LIBKRIGING_SOURCE_DIR}/dependencies/Catch2")
+    add_subdirectory("${CATCH_MODULE_PATH}")
+    list(APPEND CMAKE_MODULE_PATH ${CATCH_MODULE_PATH}/contrib)
+endif ()
 
 # On Windows, ensure DLL files are in the same directory as test executables
 # This prevents "Exit code 0xc0000135" (STATUS_DLL_NOT_FOUND) errors
@@ -660,34 +734,36 @@ if(WIN32)
 endif()
 
 include(CTest)
-add_subdirectory(tests)
-add_subdirectory(bench)
+if (LIBKRIGING_BUILD_TESTS)
+    add_subdirectory(tests)
+    add_subdirectory(bench)
 
-# PROCESSOR_COUNT was previously used below without ever being set, silently
-# expanding to nothing and letting `ctest -j` fall back to CTest's own
-# "use every detected core" default -- full, unconstrained parallelism with no
-# --output-on-failure, unlike every other ctest invocation in this project
-# (tools/*/test.sh run ctest serially). On shared/resource-constrained CI
-# runners this oversubscribes (each test binary may itself spawn OpenMP
-# threads) and made tolerance/timing-sensitive tests (BFGS-within-budget,
-# gradient-vs-finite-differences, concurrent-access stress tests) intermittently
-# fail under contention -- reproduced identically across unrelated branches and
-# unrelated content changes. Detect a real core count (falling back to 1 if
-# detection fails) and cap it modestly.
-include(ProcessorCount)
-ProcessorCount(PROCESSOR_COUNT)
-if (PROCESSOR_COUNT EQUAL 0)
-    set(PROCESSOR_COUNT 1)
-endif ()
-if (PROCESSOR_COUNT GREATER 4)
-    set(PROCESSOR_COUNT 4)
-endif ()
+    # PROCESSOR_COUNT was previously used below without ever being set, silently
+    # expanding to nothing and letting `ctest -j` fall back to CTest's own
+    # "use every detected core" default -- full, unconstrained parallelism with no
+    # --output-on-failure, unlike every other ctest invocation in this project
+    # (tools/*/test.sh run ctest serially). On shared/resource-constrained CI
+    # runners this oversubscribes (each test binary may itself spawn OpenMP
+    # threads) and made tolerance/timing-sensitive tests (BFGS-within-budget,
+    # gradient-vs-finite-differences, concurrent-access stress tests) intermittently
+    # fail under contention -- reproduced identically across unrelated branches and
+    # unrelated content changes. Detect a real core count (falling back to 1 if
+    # detection fails) and cap it modestly.
+    include(ProcessorCount)
+    ProcessorCount(PROCESSOR_COUNT)
+    if (PROCESSOR_COUNT EQUAL 0)
+        set(PROCESSOR_COUNT 1)
+    endif ()
+    if (PROCESSOR_COUNT GREATER 4)
+        set(PROCESSOR_COUNT 4)
+    endif ()
 
-add_custom_target(run_unit_tests
-        COMMAND ${CMAKE_CTEST_COMMAND} -j ${PROCESSOR_COUNT} --output-on-failure
-        COMMENT "Executing unit tests."
-        DEPENDS all_test_binaries
-        )
+    add_custom_target(run_unit_tests
+            COMMAND ${CMAKE_CTEST_COMMAND} -j ${PROCESSOR_COUNT} --output-on-failure
+            COMMENT "Executing unit tests."
+            DEPENDS all_test_binaries
+            )
+endif ()
 
 #------------------------------------------------------
 
@@ -801,7 +877,7 @@ find_package(Doxygen
         QUIET
         COMPONENTS dot
         OPTIONAL_COMPONENTS mscgen dia)
-if (DOXYGEN_FOUND)
+if (DOXYGEN_FOUND AND EXISTS ${LIBKRIGING_SOURCE_DIR}/docs/Doxyfile.in)  # (not in the Python sdist)
     # set input and output files
     set(DOXYGEN_IN ${LIBKRIGING_SOURCE_DIR}/docs/Doxyfile.in)
     set(DOXYGEN_OUT ${CMAKE_BINARY_DIR}/Doxyfile)
