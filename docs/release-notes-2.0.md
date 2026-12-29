@@ -1,6 +1,6 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc6** (2026-12-22) and the final 2.0.0. The first candidate,
+Draft for the release candidate **2.0.0-rc7** (2026-12-29) and the final 2.0.0. The first candidate,
 2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
 rc2 (2026-12-03) is rc1 with that build fixed. rc3 (2026-12-08) is rc2 with:
 - three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
@@ -48,22 +48,30 @@ rc6 is rc5 with (fits on the training data do not change; draws and values beyon
   installed package is tested in Octave 6.4 to 11.1), and `NestedKriging.m` /
   `linearalgebra_check.m` installed and packaged (#555).
 
+rc7 is rc6 with:
+- macOS (Apple Silicon): the Python wheels, the R archive and the C++ archive work on macOS 11 and
+  later, on other machines than the one that built them. The wheels are tagged `macosx_11_0_arm64`
+  (no longer `universal2`), and the R archive holds all its libraries (#557, #560);
+- `NestedKriging`, `NK` aggregation: the predicted variance was too small by about 1e-10 sigma2,
+  and 0 at some points of very accurate models (#563; also in 1.2.2). The mean does not change; the
+  stdev at a design point is now about 1e-5 sqrt(sigma2), no longer 0.
+
 The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
 ## Packages of the release candidate
 
-| Package | Version of `2.0.0-rc6` | Where |
+| Package | Version of `2.0.0-rc7` | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc6"` | archives on the GitHub pre-release `v2.0.0-rc6` |
-| Python `pylibkriging` | `2.0.0rc6` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-6` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc6_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc6_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc6` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc7"` | archives on the GitHub pre-release `v2.0.0-rc7` |
+| Python `pylibkriging` | `2.0.0rc7` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
+| R `rlibkriging` | `1.99-7` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc7_*` | GitHub pre-release |
+| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc7_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
+| Julia | `2.0.0-rc7` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
 
 Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc6` once on an index. A release candidate is for testing: rebuild
+`pip install pylibkriging==2.0.0rc7` once on an index. A release candidate is for testing: rebuild
 and reinstall with the final 2.0.0.
 
 ## Breaking changes
