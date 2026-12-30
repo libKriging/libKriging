@@ -20,6 +20,16 @@ Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are m
   2.0.0-rc7) and to its ARPACK. It now links to neither, as the Linux one, and is built for macOS 11 and later (Apple
   Silicon); its name ends with `macOS11.0-arm64`. `macos-archives.yml` runs the tests of the binding on the archive, on
   macOS 15 with Octave 9.4, 10.3 and 11.3.
+- The page of a GitHub release shows its notes. It showed only "This is an automated release note." when another workflow
+  than `release-cpp.yml` created the release first, and the 2.0.0 section of this file is close to the size that GitHub
+  refuses: the five workflows now write the same notes, from `docs/release-notes-2.0.md`
+  (`tools/release/release_notes.py`).
+
+### Changed
+- `docs/release-notes-2.0.md`, known limitations: the accuracy on very smooth noise-free functions, and several fits at the
+  same time in separate processes.
+- `bench-comparison.yml`: columns for the published wheel of the release candidate and for the default optimizer
+  (`"BFGS4"`); every pylibkriging column runs on the same machine.
 
 ## [2.0.0] - unreleased
 

@@ -242,32 +242,6 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y hub
 
-      - name: Extract changelog section
-        id: changelog
-        shell: bash
-        run: |
-          set -eo pipefail
-          VERSION=${GIT_TAG#v}
-          # a release candidate (v2.0.0-rc1) has no section of its own: it uses the one of its target
-          if [[ "$VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-rc[0-9]+$ ]]; then
-            VERSION=${BASH_REMATCH[1]}
-          fi
-          awk -v ver="$VERSION" '
-            {
-              if ($0 ~ ("^## \\[" ver "\\]")) { capture=1; next }
-              else if (capture && $0 ~ /^## /) { capture=0 }
-              if (capture) print
-            }
-          ' CHANGELOG.md \
-            | sed -e '/./,$!d' \
-            > CHANGELOG_SECTION.md || true
-
-          if [ -s CHANGELOG_SECTION.md ] && [ -n "$(tr -d '[:space:]' < CHANGELOG_SECTION.md)" ]; then
-            echo "found=true" >> $GITHUB_OUTPUT
-          else
-            echo "found=false" >> $GITHUB_OUTPUT
-          fi
-
       - name: Create release
         env:
           GITHUB_TOKEN: ${{ secrets.ACCESS_TOKEN }}
@@ -275,29 +249,7 @@ jobs:
         run: |
           set -eo pipefail
 
-          if [ "${{ needs.check-release-consistency.outputs.draft-release }}" == "true" ]; then
-              QUALIFIER="Draft release"            
-          else
-              QUALIFIER="Release"  
-          fi
-
-          if [ "${{ steps.changelog.outputs.found }}" == "true" ]; then
-            {
-              echo "${QUALIFIER} ${GIT_TAG}"
-              echo ""
-              cat CHANGELOG_SECTION.md
-              echo ""
-              echo "_Full changelog: [CHANGELOG.md](https://github.com/libKriging/libKriging/blob/${GIT_TAG}/CHANGELOG.md)_"
-            } > RELEASE_NOTE.md
-          else
-            cat <<EOF > RELEASE_NOTE.md
-          ${QUALIFIER} ${GIT_TAG}
-
-          This is an automated release note. See CHANGELOG.md for details.
-          
-          EOF
-          fi
-
+          python3 tools/release/release_notes.py --tag "${GIT_TAG}" > RELEASE_NOTE.md
           if [ -z "${{ github.event.release.tag_name }}" ]; then
             if hub release show "$GIT_TAG" >/dev/null 2>&1; then
               echo "Release $GIT_TAG already exists, skipping creation"
@@ -365,9 +317,6 @@ jobs:
             fi
           done
           if [ ${#assets[@]} -gt 0 ]; then
-            if [ "${{ needs.check-release-consistency.outputs.draft-release }}" == "true" ]; then
-              hub release edit -m "Draft Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
-            else
-              hub release edit -m "Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
-            fi
+            # title only: the notes of the release are kept
+            hub release edit -m "$(python3 tools/release/release_notes.py --tag "$GIT_TAG" --title)" "${assets[@]}" "$GIT_TAG"
           fi

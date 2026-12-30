@@ -197,6 +197,15 @@ rlibkriging do not.
   kernels on the CPUs it does not know (FAQ, `linearalgebra_check()`). Set
   `OPENBLAS_CORETYPE=Haswell` before starting the process. This explains the intermittent failures
   of the `python-notebooks` CI job (#512).
+- **Very smooth noise-free functions**: the search jitter of `gauss` / `matern5_2` fits (§5, #415), which makes a fit
+  independent of the BLAS and its threads, limits their accuracy. On Branin (`matern5_2`, same designs) the test RMSE is
+  1.2 times the one of 1.2.2 at n = 50 and 2 times at n = 200, and the same at n = 1000; Q2 stays above 0.9999. The
+  default `"BFGS4"` does not change this. If it matters more than reproducibility, call
+  `LinearAlgebra.set_chol_jitter(0)` before the fit (R `linalg_set_chol_jitter(0)`, Julia `set_chol_jitter(0.0)`): the
+  accuracy of 1.2.2 is back. A better rule is planned after 2.0.0 (#529).
+- **Several fits at the same time in separate processes** (`multiprocessing`, job arrays): each process uses every
+  physical core by default, which can make all of them many times slower (1.2.2 too). Set `OMP_NUM_THREADS=1` in each
+  one, or see docs/dev/FAQ.md.
 - **Multistart optimum**: on some smooth functions `"BFGS10"` ends in a worse local optimum than
   1.2.2 found (six_hump_camel, n = 30, `matern5_2`: Q2 0.834 vs 0.998; #533, measured in #537, the
   fits are not changed in 2.0). More starts (`"BFGS50"`) reach it.

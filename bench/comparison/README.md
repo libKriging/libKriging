@@ -10,11 +10,18 @@ shared across all packages and languages.
 | R | rlibkriging, DiceKriging, RobustGaSP |
 | Octave | [STK](https://github.com/stk-kriging/stk) |
 
-In CI, `pylibkriging` is the published package (PyPI; the `baseline` input of a manual run pins a
-version, e.g. `1.2.2`) and `pylibkriging-ref` the package built from the checked-out commit, so
-that a release candidate is compared with a release on the same designs. `rlibkriging` is the CRAN
-package only. Note that the `pylibkriging` adapter passes `optim = "BFGS"` explicitly, so the
-default-optimizer change of 2.0 (`"BFGS4"`) is not what this benchmark measures.
+In CI, pylibkriging has several columns, run one after the other in the same job because the times
+of two runners differ by 30 % or more:
+
+| Column | Package | `optim` |
+|---|---|---|
+| `pylibkriging` | PyPI (`baseline` input of a manual run: a version, e.g. `1.2.2`) | `"BFGS"` |
+| `pylibkriging-rc` | wheel of the last GitHub release, candidates included (`candidate` input: a tag); absent if it is the one of PyPI | `"BFGS"` |
+| `pylibkriging-ref` | built from the checked-out commit, with the OpenBLAS of Ubuntu | `"BFGS"` |
+| `pylibkriging-ref-default` | the same | default (`"BFGS4"` since 2.0) |
+
+Compare `pylibkriging-rc` with `pylibkriging` for the times: both are wheels with their own OpenBLAS.
+`rlibkriging` is the CRAN package only.
 
 ## Protocol
 
@@ -54,9 +61,9 @@ e.g. `python run_python.py --packages GPyTorch` or
 ## CI
 
 `.github/workflows/bench-comparison.yml` — manual `workflow_dispatch`
-(inputs: `repeats`, `quick`, `budget`) plus a monthly schedule. It never runs
-on push/PR (too heavy). Python is pinned to 3.11 and `numpy<2` for GPy
-compatibility. Each Python and R package, plus STK, runs in its own parallel
+(inputs: `repeats`, `quick`, `budget`, `baseline`, `candidate`), a monthly schedule and
+every push to master. It never runs on a pull request (too heavy). Python is pinned to 3.11 and `numpy<2` for GPy
+compatibility. Each Python and R package (pylibkriging: all its columns), plus STK, runs in its own parallel
 job (one process per package) rather than one sequential job per language —
 the full func x n x rep sweep for a single heavy package already pushes
 against CI job timeouts, let alone all of them one after another.

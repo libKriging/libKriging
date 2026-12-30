@@ -87,6 +87,10 @@ jobs:
         shell: bash
         run: python3 tools/release/check_versions.py
 
+      - name: Check the notes of the release page
+        shell: bash
+        run: python3 tools/release/release_notes.py --check
+
   build:
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout_minutes || 60 }}
