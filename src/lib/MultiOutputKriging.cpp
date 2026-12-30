@@ -205,7 +205,8 @@ class MultiOutputKriging::SharedModel : public KrigingImpl {
 
   KModel make_committed_model(const arma::vec& theta) const {
     KModel m = allocate_KModel();
-    populate_committed(m, /*check_residual=*/true, [&]() { populate(m, theta, m_model_chol_jitter); }, &Y);
+    const auto repopulate = [&]() { populate(m, theta, m_model_chol_jitter); };
+    populate_committed(m, /*check_residual=*/true, repopulate, &Y);
     return m;
   }
 
