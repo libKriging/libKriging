@@ -5548,7 +5548,8 @@ void Kriging::fit_impl(const arma::vec& y,
           // multiplied by 10 (up to theta_upper_limit_factor / theta_upper_factor
           // times theta_upper) and BFGS continues from the best point, with a
           // new iteration budget; a run with no range at the bound is unchanged.
-          if (build_dX && Optim::theta_upper_limit_factor > Optim::theta_upper_factor
+          // Exact and iterative fits (not Vecchia / Nystrom).
+          if ((build_dX || iterative_method) && Optim::theta_upper_limit_factor > Optim::theta_upper_factor
               && Optim::theta_upper_factor > 0.0) {
             const arma::vec theta_limit = theta_upper * (Optim::theta_upper_limit_factor / Optim::theta_upper_factor);
             arma::vec theta_up = theta_upper;

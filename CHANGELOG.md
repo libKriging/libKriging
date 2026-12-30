@@ -30,7 +30,8 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   result independent of the number of threads. The fit is preconditioned (Nystrom, rank
   `min(n, 100)` unless `precond_rank` is given, 0: none) and the trace of the gradient is
   estimated in the preconditioner's coordinates: within a few percent of the exact gradient up to
-  cond(R) ~ 1/eps.
+  cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
+  (`Optim::set_theta_upper_limit_factor`).
 - **GPU backends of the iterative method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
   CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_ITERATIVE` (`ON` / `OFF` / `AUTO`, default `OFF`:
   CPU-only default build and packages) and `ENABLE_GPU_ITERATIVE` (`AUTO` / `OFF` for the four),
