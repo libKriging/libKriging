@@ -1367,7 +1367,7 @@ Not visible to users of the library; summarized, see the pull requests for detai
   next ones (#512).
 - CI: the R, Octave and Julia notebooks of `bindings/` are executed on pull requests, and those of
   `docs/comparisons` weekly (`notebooks.yml`): only the Python ones were. The results stored in these
-  notebooks, computed before 2.0.0-rc1, are now those of 2.0.0-rc6; the Octave ones show their figures.
+  notebooks, computed before 2.0.0-rc1, are now those of 2.0.0-rc7; the Octave ones show their figures.
 - `binding-api.yml` compares what the bindings compute, not only their method names: each
   binding and a C++ program built against the installed library compute the same values on a
   fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
