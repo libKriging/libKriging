@@ -7,7 +7,7 @@
 #include "libKriging/Gpu.hpp"
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
-#include "IterativeTestAccess.hpp"
+#include "CGTestAccess.hpp"
 // clang-format on
 
 #ifdef _OPENMP
@@ -51,7 +51,7 @@ static void make_data(arma::uword n, arma::mat& X, arma::vec& y, unsigned seed =
 
 // A CG solve over `nprobe` right-hand sides (each up to max_iter=2n Krylov
 // iterations, each an O(n^2) matvec) is the expensive part of every
-// iterative gradient evaluation. Free BFGS optimization on top of that
+// CG gradient evaluation. Free BFGS optimization on top of that
 // multiplies it by however many iterations BFGS needs, which explodes fast.
 // Every test below therefore fits with optim="none" and a fixed theta
 // (isolating the objective/gradient's own correctness from Optim.cpp's
@@ -73,18 +73,18 @@ static Kriging make_fixed_theta_cg(const arma::vec& y,
                                    const Kriging::CGSpec& spec,
                                    double theta_val = 0.3) {
   Kriging k = make_fixed_theta_cg(y, X, Kriging::cg_method_string(spec), theta_val);
-  IterativeTestAccess::set(k, spec);
+  CGTestAccess::set(k, spec);
   return k;
 }
 
 template <class... Args>
 static Kriging::CGSpec spec(Args... args) {
-  return IterativeTestAccess::spec(args...);
+  return CGTestAccess::spec(args...);
 }
 
 // -----------------------------------------------------------------------------
 
-TEST_CASE("CG objective spec parsing and validation", "[iterative][kriging]") {
+TEST_CASE("CG objective spec parsing and validation", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(25, X, y);
@@ -132,7 +132,7 @@ TEST_CASE("CG objective spec parsing and validation", "[iterative][kriging]") {
   CHECK(make_fixed_theta_cg(y, X, "cg( 8 )").method() == "cg(8)");
 }
 
-TEST_CASE("iterative: a looser CG tolerance costs no accuracy", "[iterative][kriging]") {
+TEST_CASE("CG: a looser CG tolerance costs no accuracy", "[cg][kriging]") {
   // The default CG tolerance is 1e-4, not 1e-8, because the log-determinant
   // it is paired with is a stochastic SLQ estimate whose bias dominates: the
   // linear solves are NOT the accuracy-limiting step, so tightening them
@@ -152,8 +152,7 @@ TEST_CASE("iterative: a looser CG tolerance costs no accuracy", "[iterative][kri
   CHECK(std::abs(ll_default - ll_tight) <= 1e-3 * std::abs(ll_tight) + 1e-6);
 }
 
-TEST_CASE("iterative: the CG tolerance of the probes defaults to cg_tol and can be loosened on its own",
-          "[iterative][kriging]") {
+TEST_CASE("CG: the CG tolerance of the probes defaults to cg_tol and can be loosened on its own", "[cg][kriging]") {
   // probes_cg_tol only governs the gradient's Hutchinson-probe
   // CG solve (W = R^-1*probes); the [F|y] solve always uses cg_tol. Two properties to guard:
   //  1. the default (0) must behave EXACTLY as probes_cg_tol == cg_tol;
@@ -195,7 +194,7 @@ TEST_CASE("iterative: the CG tolerance of the probes defaults to cg_tol and can 
   CHECK(g_err <= 1e-3 * g_norm + 1e-6);
 }
 
-TEST_CASE("iterative: more SLQ Lanczos steps tighten the log-det estimate", "[iterative][kriging]") {
+TEST_CASE("CG: more SLQ Lanczos steps tighten the log-det estimate", "[cg][kriging]") {
   // On an ill-conditioned R, without preconditioner, a 20-step Lanczos quadrature
   // under-resolves the spectrum and the concentrated log-likelihood is
   // biased; raising lanczos_steps must move it toward the exact value
@@ -218,7 +217,7 @@ TEST_CASE("iterative: more SLQ Lanczos steps tighten the log-det estimate", "[it
     CHECK(err_more < 0.75 * err_20);  // and materially better when 20 steps are biased
 }
 
-TEST_CASE("iterative approximates the exact concentrated log-likelihood", "[iterative][kriging]") {
+TEST_CASE("CG approximates the exact concentrated log-likelihood", "[cg][kriging]") {
   // A moderate probe count keeps the SLQ/Hutchinson estimators' inherent
   // stochastic error small enough for a meaningful (not exact -- there is
   // no finite-m exact limit here, unlike LLNystrom's k=n case) comparison.
@@ -238,7 +237,7 @@ TEST_CASE("iterative approximates the exact concentrated log-likelihood", "[iter
   }
 }
 
-TEST_CASE("iterative analytic gradient points in an ascending direction", "[iterative][kriging]") {
+TEST_CASE("CG analytic gradient points in an ascending direction", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(30, X, y);
@@ -257,7 +256,7 @@ TEST_CASE("iterative analytic gradient points in an ascending direction", "[iter
   }
 }
 
-TEST_CASE("iterative analytic gradient approximately matches finite differences", "[iterative][kriging]") {
+TEST_CASE("CG analytic gradient approximately matches finite differences", "[cg][kriging]") {
   // Unlike LLNystrom's exact Woodbury identities, the analytic gradient here
   // is an *independent* stochastic estimator from the log-det it accompanies:
   // stochasticLogDet approximates z^T log(A) z via a *truncated* Lanczos
@@ -292,8 +291,7 @@ TEST_CASE("iterative analytic gradient approximately matches finite differences"
   }
 }
 
-TEST_CASE("cg(rank) Nystrom-preconditioned CG matches the unpreconditioned objective/gradient",
-          "[iterative][kriging]") {
+TEST_CASE("cg(rank) Nystrom-preconditioned CG matches the unpreconditioned objective/gradient", "[cg][kriging]") {
   // The preconditioner changes both stochastic estimators: the log-determinant
   // is logdetP_pc + SLQ(Rtilde) instead of SLQ(R), and the trace of the gradient
   // is estimated on probes drawn in the whitened coordinates. Same expectations,
@@ -367,7 +365,7 @@ TEST_CASE("cg(rank) Nystrom-preconditioned CG matches the unpreconditioned objec
   CHECK(arma::norm(grad_many - grad_exact) < 0.02 * arma::norm(grad_exact));
 }
 
-TEST_CASE("cg(rank): the Nystrom preconditioner is applied to the SLQ log-determinant", "[iterative][kriging]") {
+TEST_CASE("cg(rank): the Nystrom preconditioner is applied to the SLQ log-determinant", "[cg][kriging]") {
   // With method "cg(rank)" the SLQ Lanczos runs on the
   // whitened Rtilde = L^-1 R L^-T (L L' = P = D + U U', LinearAlgebra::
   // WoodburyFactorization::whitenL/whitenLt), and log|P| is added back
@@ -395,7 +393,7 @@ TEST_CASE("cg(rank): the Nystrom preconditioner is applied to the SLQ log-determ
   CHECK(err_pc <= err_plain + 0.02 * std::abs(ll_exact) + 1.0);  // never materially worse
 }
 
-TEST_CASE("iterative: the dense fast path matches the matrix-free path", "[iterative][kriging][intensive]") {
+TEST_CASE("CG: the dense fast path matches the matrix-free path", "[cg][kriging][intensive]") {
   // For a separable kernel and small enough n, _logLikelihoodCG
   // materializes R (and the dR/dtheta_k blocks) once and runs every matvec
   // as a BLAS-3 R*V. LinearAlgebra::set_cg_dense_max_mb(0) forces the strictly
@@ -449,14 +447,14 @@ TEST_CASE("iterative: the dense fast path matches the matrix-free path", "[itera
 // The "light fit" flag (and everything gated behind it: predict method "cg" routing,
 // blocking simulate/update/save) is set on BOTH the multistart-BFGS commit
 // path and the optim="none" fixed-theta commit path -- exactly like
-// m_nystrom_light (iterative has no exact-commit toggle, unlike
+// m_nystrom_light (method cg has no exact-commit toggle, unlike
 // m_vecchia_light, so it is unconditional either way; see
-// "iterative honors optim=none/BFGS identically" below for the dedicated
+// "CG honors optim=none/BFGS identically" below for the dedicated
 // cross-optim regression test). This test specifically exercises the real
 // BFGS path. n and nprobe are kept deliberately tiny (each gradient
 // evaluation does a CG solve over `nprobe` right-hand sides, and BFGS calls
 // it many times) to keep runtime bounded.
-TEST_CASE("CG fit is a permanent light fit: no exact factorization", "[iterative][kriging]") {
+TEST_CASE("CG fit is a permanent light fit: no exact factorization", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(15, X, y);
@@ -483,7 +481,7 @@ TEST_CASE("CG fit is a permanent light fit: no exact factorization", "[iterative
   CHECK_THROWS_AS(k.predict(Xt, true, false, true, "cg"), std::invalid_argument);  // return_deriv
 }
 
-TEST_CASE("CG fit: simulate / update_simulate / LOO / LMP raise, save / load round trip", "[iterative][kriging]") {
+TEST_CASE("CG fit: simulate / update_simulate / LOO / LMP raise, save / load round trip", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(15, X, y);
@@ -498,7 +496,7 @@ TEST_CASE("CG fit: simulate / update_simulate / LOO / LMP raise, save / load rou
   CHECK_THROWS_AS(k.logMargPost("cg"), std::invalid_argument);
 
   // the method spec is stored: probes and preconditioner landmarks are rebuilt identically
-  const std::string file = "KrigingIterativeTest_save.json";
+  const std::string file = "KrigingCGTest_save.json";
   k.save(file);
   Kriging kl = Kriging::load(file);
   std::remove(file.c_str());
@@ -514,7 +512,7 @@ TEST_CASE("CG fit: simulate / update_simulate / LOO / LMP raise, save / load rou
   CHECK(arma::approx_equal(s1, s2, "absdiff", 1e-6));
 }
 
-TEST_CASE("predict method cg on an exact fit matches the exact predictor", "[iterative][kriging]") {
+TEST_CASE("predict method cg on an exact fit matches the exact predictor", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(30, X, y);
@@ -534,9 +532,9 @@ TEST_CASE("predict method cg on an exact fit matches the exact predictor", "[ite
 // and re-profiles beta/sigma2 (optionally after a warm-restart single BFGS)
 // via the same matrix-free CG machinery as the original fit. Mirrors
 // update_nystrom's test pattern in KrigingNystromTest.cpp.
-TEST_CASE("CG update() extends the fit without a full re-fit", "[iterative][kriging]") {
+TEST_CASE("CG update() extends the fit without a full re-fit", "[cg][kriging]") {
   // Small n on purpose -- this is the one test in this file that exercises a
-  // real free BFGS fit (every other iterative test uses optim="none" and a
+  // real free BFGS fit (every other CG test uses optim="none" and a
   // fixed theta specifically to avoid this cost, see the file-level comment
   // above make_fixed_theta_cg). Catch2 SECTIONs re-run the shared
   // TEST_CASE body from scratch for each leaf section, so this free-BFGS
@@ -605,7 +603,7 @@ TEST_CASE("CG update() extends the fit without a full re-fit", "[iterative][krig
 // updates chained in a row (each one reusing the cache the previous one
 // left behind) should land on the same beta/sigma2 -- to CG tolerance -- as
 // a single fresh fit on the fully combined data.
-TEST_CASE("CG update() warm start does not change the converged answer", "[iterative][kriging]") {
+TEST_CASE("CG update() warm start does not change the converged answer", "[cg][kriging]") {
   arma::mat X0, X1, X2, X3;
   arma::vec y0, y1, y2, y3;
   make_data(15, X0, y0, 111);
@@ -636,13 +634,12 @@ TEST_CASE("CG update() warm start does not change the converged answer", "[itera
   CHECK(arma::approx_equal(m_seq, m_direct, "absdiff", 1e-3));
 }
 
-TEST_CASE("iterative at a fixed theta: predict method cg is broadly consistent with the exact MLE",
-          "[iterative][kriging]") {
+TEST_CASE("CG at a fixed theta: predict method cg is broadly consistent with the exact MLE", "[cg][kriging]") {
   // Fixed theta, optim="none" (which now also sets the light flag -- see the
   // cross-optim regression test below -- so k.predict() would work here too;
   // predict method "cg" is called directly anyway to isolate the CG-based
   // beta/sigma2 estimation + predict method "cg"'s own accuracy, already covered
-  // in isolation by KrigingPredictIterativeTest, from Optim.cpp's free-fit
+  // in isolation by KrigingPredictCGTest, from Optim.cpp's free-fit
   // convergence behaviour, which on this deterministic test function is
   // prone to the well-documented GP-MLE degeneracy (see docs/math/Nystrom.md's
   // limitations section).
@@ -669,14 +666,14 @@ TEST_CASE("iterative at a fixed theta: predict method cg is broadly consistent w
 }
 
 // Regression test for a real bug: optim="none" used to silently fall through
-// to a plain exact factorization for iterative, ignoring the objective
+// to a plain exact factorization for method cg, ignoring the objective
 // requested at construction (fixed alongside the identical LLVecchia bug --
-// see "LLVecchia honors optim=none identically to LLNystrom/iterative" in
+// see "LLVecchia honors optim=none identically to LLNystrom/CG" in
 // KrigingVecchiaTest.cpp). The contract under test: whatever objective is
 // given at fit time is what predict()/etc actually use afterwards, for EVERY
 // supported value of optim, not just the free-fit "BFGS" path exercised by
 // the "permanent light fit" test above.
-TEST_CASE("iterative honors optim=none identically to optim=BFGS", "[iterative][kriging]") {
+TEST_CASE("CG honors optim=none identically to optim=BFGS", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(15, X, y);
@@ -702,8 +699,8 @@ TEST_CASE("iterative honors optim=none identically to optim=BFGS", "[iterative][
   CHECK_THROWS_AS(k.simulate(3, 123, Xt.rows(0, 2), false), std::runtime_error);
 }
 
-TEST_CASE("Gpu settings: CPU-only build reports no backend, settings validated", "[iterative][gpu]") {
-  // the default build compiles no GPU backend (ENABLE_*_ITERATIVE=OFF)
+TEST_CASE("Gpu settings: CPU-only build reports no backend, settings validated", "[cg][gpu]") {
+  // the default build compiles no GPU backend (ENABLE_*_CG=OFF)
   if (Gpu::compiled_backends().empty()) {
     CHECK_FALSE(Gpu::available());
     CHECK(Gpu::active_backend() == "none");
@@ -732,8 +729,7 @@ TEST_CASE("Gpu settings: CPU-only build reports no backend, settings validated",
   CHECK(LinearAlgebra::get_cg_dense_max_mb() == host_mb);
 }
 
-TEST_CASE("iterative: the default gradient follows the exact one on ill-conditioned covariances",
-          "[iterative][kriging]") {
+TEST_CASE("CG: the default gradient follows the exact one on ill-conditioned covariances", "[cg][kriging]") {
   // cond(R) from 1e9 to 1/eps: an estimate on z' R^-1 dR z is off by orders of
   // magnitude there (variance growing with cond(R), CG not converging)
   LinearAlgebra::set_cg_warning(false);
@@ -767,7 +763,7 @@ TEST_CASE("iterative: the default gradient follows the exact one on ill-conditio
   LinearAlgebra::set_cg_warning(true);
 }
 
-TEST_CASE("fit raises when the objective is not finite, instead of leaving theta empty", "[iterative][kriging]") {
+TEST_CASE("fit raises when the objective is not finite, instead of leaving theta empty", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(30, X, y);

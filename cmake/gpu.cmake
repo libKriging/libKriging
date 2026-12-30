@@ -1,12 +1,12 @@
 # Resolves the GPU backend options (see the root CMakeLists.txt) into the
-# internal LIBKRIGING_{CUDA,HIP,SYCL,METAL}_ITERATIVE (ON/OFF) cache entries
+# internal LIBKRIGING_{CUDA,HIP,SYCL,METAL}_CG (ON/OFF) cache entries
 # read by src/lib, bench and the bindings. AUTO never fails: a backend whose
 # toolchain is missing is turned OFF with a one-line reason. ON keeps its
 # historical meaning (required; src/lib fails loudly if unusable).
 
-string(TOUPPER "${ENABLE_GPU_ITERATIVE}" _lk_gpu_all)
+string(TOUPPER "${ENABLE_GPU_CG}" _lk_gpu_all)
 if (NOT _lk_gpu_all STREQUAL "" AND NOT _lk_gpu_all MATCHES "^(AUTO|OFF)$")
-    logFatalError("Invalid ENABLE_GPU_ITERATIVE option '${ENABLE_GPU_ITERATIVE}'; choose between AUTO, OFF or empty.")
+    logFatalError("Invalid ENABLE_GPU_CG option '${ENABLE_GPU_CG}'; choose between AUTO, OFF or empty.")
 endif ()
 
 # _lk_gpu_mode(<BACKEND> <out-var>): effective mode ON / OFF / AUTO
@@ -14,9 +14,9 @@ function(_lk_gpu_mode backend out)
     if (_lk_gpu_all STREQUAL "AUTO" OR _lk_gpu_all STREQUAL "OFF")
         set(mode "${_lk_gpu_all}")
     else ()
-        string(TOUPPER "${ENABLE_${backend}_ITERATIVE}" mode)
+        string(TOUPPER "${ENABLE_${backend}_CG}" mode)
         if (mode STREQUAL "AUTO")
-        elseif (ENABLE_${backend}_ITERATIVE)  # ON/TRUE/1/YES...
+        elseif (ENABLE_${backend}_CG)  # ON/TRUE/1/YES...
             set(mode "ON")
         else ()
             set(mode "OFF")
@@ -27,7 +27,7 @@ endfunction()
 
 # _lk_gpu_result(<BACKEND> <ON|OFF> <reason>)
 macro(_lk_gpu_result backend value reason)
-    set(LIBKRIGING_${backend}_ITERATIVE ${value} CACHE INTERNAL "Resolved ENABLE_${backend}_ITERATIVE (ON/OFF)" FORCE)
+    set(LIBKRIGING_${backend}_CG ${value} CACHE INTERNAL "Resolved ENABLE_${backend}_CG (ON/OFF)" FORCE)
     message(STATUS "${backend} CG backend: ${reason}")
 endmacro()
 

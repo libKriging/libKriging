@@ -69,7 +69,7 @@ class LinearAlgebra {
   LIBKRIGING_EXPORT static void set_cg_auto_precond_min_captured(double fraction);
   LIBKRIGING_EXPORT static double get_cg_auto_precond_min_captured();
 
-  // Host-memory budget, in MiB, of the dense fast path of the iterative
+  // Host-memory budget, in MiB, of the dense fast path of the CG
   // method on the CPU: below it, the n x n correlation matrix (and its d
   // theta-derivatives for a gradient) is built once per evaluation and every
   // CG / Lanczos product is a BLAS-3 R*V; above it (or 0), the products are
@@ -321,8 +321,8 @@ class LinearAlgebra {
   // conjugateGradient (each column an independent Krylov solve, no block-CG
   // subspace sharing), but every active column is advanced in lockstep so
   // `AmulBatched` / `PinvBatched` are called once per iteration on the whole
-  // n x ncols block -- one covariance sweep instead of ncols for iterative's
-  // matrix-free R*V. Used for iterative's [F|y] and probe solves.
+  // n x ncols block -- one covariance sweep instead of ncols for method cg's
+  // matrix-free R*V. Used for method cg's [F|y] and probe solves.
   // n_unconverged_out, when non-null, receives the number of B's columns
   // that still hadn't reached tol when the loop hit max_iter (0 = every
   // column converged). A [WARNING] is also printed via

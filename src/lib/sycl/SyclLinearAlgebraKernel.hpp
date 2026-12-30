@@ -14,7 +14,7 @@
 // the rest of libKriging, and only ever calls these lk_sycl_* functions --
 // the SYCL headers stay confined to SyclLinearAlgebraKernel.cpp, compiled
 // by the SYCL compiler. Same ABI-safety rule as the CUDA backend.
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
 
 extern "C" {
 
@@ -107,6 +107,6 @@ void lk_sycl_cg_restart_precond_launch(const double* d_rr,
 
 }  // extern "C"
 
-#endif  // LIBKRIGING_USE_SYCL_ITERATIVE
+#endif  // LIBKRIGING_USE_SYCL_CG
 
 #endif  // LIBKRIGING_SRC_LIB_SYCL_SYCLLINEARALGEBRAKERNEL_HPP

@@ -2,11 +2,11 @@
 #define LIBKRIGING_SRC_LIB_CUDA_CUDALINEARALGEBRA_CUH
 
 // Only compiled/declared when the project is configured with
-// -DENABLE_CUDA_ITERATIVE=ON (see root CMakeLists.txt). Kept behind this
+// -DENABLE_CUDA_CG=ON (see root CMakeLists.txt). Kept behind this
 // macro so a default (non-CUDA) build never sees CUDA types/symbols, and
-// LIBKRIGING_USE_CUDA_ITERATIVE is only ever defined by CMake, never
+// LIBKRIGING_USE_CUDA_CG is only ever defined by CMake, never
 // auto-detected at configure time.
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
@@ -141,7 +141,7 @@ constexpr int kMaxDimX = 32;
 // via arma::eig_sym -- O(nprobe*lanczos_steps^2), not worth porting).
 // Same estimator, same fixed-seed probes, same full-reorthogonalization
 // numerics as the CPU/ping-pong version -- this is a performance-only
-// rewrite, not an algorithm change (see tests/KrigingIterativeTest.cpp for
+// rewrite, not an algorithm change (see tests/KrigingCGTest.cpp for
 // the cross-check against the ping-pong path).
 //
 // UNPRECONDITIONED ONLY: does not accept a Woodbury-whitened operator.
@@ -160,6 +160,6 @@ LIBKRIGING_EXPORT double stochasticLogDetBatched(const arma::mat& Xt,
 
 }  // namespace LinearAlgebraCuda
 
-#endif  // LIBKRIGING_USE_CUDA_ITERATIVE
+#endif  // LIBKRIGING_USE_CUDA_CG
 
 #endif  // LIBKRIGING_SRC_LIB_CUDA_CUDALINEARALGEBRA_CUH

@@ -222,7 +222,7 @@ jobs:
 
   build-sdist-gpu:
     # pylibkriging-gpu: source distribution only, compiled on the installing
-    # machine with every GPU backend found there (ENABLE_GPU_ITERATIVE=AUTO);
+    # machine with every GPU backend found there (ENABLE_GPU_CG=AUTO);
     # the pylibkriging wheels stay CPU only. Checked by installing it in a
     # fresh venv on a runner without GPU (CPU fallback).
     name: pylibkriging-gpu source distribution

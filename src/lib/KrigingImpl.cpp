@@ -17,16 +17,16 @@
 #include "libKriging/utils/nlohmann/json.hpp"
 
 #include "BlasThreads.hpp"
-#include "IterativeMatvec.hpp"
+#include "CGMatvec.hpp"
 #include "OmpLoops.hpp"
 #include "ParallelFor.hpp"
 #include "SeparableDln.hpp"
 #include "ThreadBudget.hpp"
 
-#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_ITERATIVE=ON
-#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_ITERATIVE=ON
-#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_ITERATIVE=ON
-#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_ITERATIVE=ON
+#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_CG=ON
+#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_CG=ON
+#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_CG=ON
+#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_CG=ON
 
 #include <array>
 #include <cstdlib>
@@ -634,8 +634,8 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
     }
   }
 
-  // GPU-accelerated CG solve when built with -DENABLE_CUDA_ITERATIVE=ON or
-  // -DENABLE_HIP_ITERATIVE=ON, a device is available at runtime, and the
+  // GPU-accelerated CG solve when built with -DENABLE_CUDA_CG=ON or
+  // -DENABLE_HIP_CG=ON, a device is available at runtime, and the
   // kernel has a device-side implementation (see CudaLinearAlgebraKernel.cu
   // / HipLinearAlgebraKernel.hip.cpp). CUDA is tried first when both are
   // compiled in. Falls back to the CPU RmulBatched-based
@@ -652,19 +652,19 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
     };                                                                                                       \
     gpuRmul = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                  \
   } while (0)
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
   if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraCuda);
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
   if (!gpuCgSolve && LinearAlgebraHip::enabled() && LinearAlgebraHip::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraHip);
 #endif
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
   if (!gpuCgSolve && LinearAlgebraSycl::enabled() && LinearAlgebraSycl::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraSycl);
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
   // single precision: not with the preconditioner (see Kriging::_logLikelihoodCG)
   if (!gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraMetal);

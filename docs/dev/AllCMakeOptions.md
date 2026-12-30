@@ -20,11 +20,11 @@ They should be used as `-D<option>=<value>` in `cmake` command line.
 | `ENABLE_MATLAB_BINDING`      |           `AUTO`            | `ON`, `OFF`, `AUTO` (if available)                  | Exclusive with `ENABLE_OCTAVE_BINDING=on`         |
 | `ENABLE_PYTHON_BINDING`      |           `AUTO`            | `ON`, `OFF`, `AUTO` (if available)                  |                                                   |
 | `ENABLE_JULIA_BINDING`       |            `OFF`            | `ON`, `OFF`                                         | Requires Julia ≥ 1.10                             |
-| `ENABLE_GPU_ITERATIVE`       |        &lt;empty&gt;        | `AUTO`, `OFF`, empty                                | Overrides the four options below at once: `AUTO` detects every GPU backend, `OFF` = CPU only; see below |
-| `ENABLE_CUDA_ITERATIVE`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if a CUDA toolkit is found)    | GPU (CUDA) backend of method `"cg(rank)"`, see below |
-| `ENABLE_HIP_ITERATIVE`       |            `OFF`            | `ON`, `OFF`, `AUTO` (if ROCm and an AMD GPU are found) | GPU (AMD ROCm/HIP) backend; CMake ≥ 3.21 |
-| `ENABLE_SYCL_ITERATIVE`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if the compiler accepts `-fsycl`) | GPU (Intel oneAPI/SYCL) backend, unverified |
-| `ENABLE_METAL_ITERATIVE`     |            `OFF`            | `ON`, `OFF`, `AUTO` (macOS with metal-cpp headers)  | GPU (Apple Metal) backend; `METAL_CPP_DIR` |
+| `ENABLE_GPU_CG`       |        &lt;empty&gt;        | `AUTO`, `OFF`, empty                                | Overrides the four options below at once: `AUTO` detects every GPU backend, `OFF` = CPU only; see below |
+| `ENABLE_CUDA_CG`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if a CUDA toolkit is found)    | GPU (CUDA) backend of method `"cg(rank)"`, see below |
+| `ENABLE_HIP_CG`       |            `OFF`            | `ON`, `OFF`, `AUTO` (if ROCm and an AMD GPU are found) | GPU (AMD ROCm/HIP) backend; CMake ≥ 3.21 |
+| `ENABLE_SYCL_CG`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if the compiler accepts `-fsycl`) | GPU (Intel oneAPI/SYCL) backend, unverified |
+| `ENABLE_METAL_CG`     |            `OFF`            | `ON`, `OFF`, `AUTO` (macOS with metal-cpp headers)  | GPU (Apple Metal) backend; `METAL_CPP_DIR` |
 | `USE_COMPILER_CACHE`         |        &lt;empty&gt;        | &lt;string&gt;                                      | name of a compiler cache program                  |
 | `BUILD_SHARED_LIBS`          |            `ON`             | `ON`, `OFF`                                         |                                                   |
 | `PYTHON_PREFIX_PATH`         |        &lt;empty&gt;        | &lt;string&gt;                                      | overrides default python path detection           |
@@ -44,14 +44,14 @@ Only the CG method (`method = "cg(rank)"` at `fit`, `predict`,
 The default build and every published binary package are **CPU only** (the
 four backend options default to `OFF`). The GPU variant is a separate
 `-gpu` package, built from source on the installing machine with
-`ENABLE_GPU_ITERATIVE=AUTO` (every backend whose toolchain is found there;
+`ENABLE_GPU_CG=AUTO` (every backend whose toolchain is found there;
 a plain CPU build when there is none).
 
 ### Options
 
-- `ENABLE_GPU_ITERATIVE`: empty (default) lets each `ENABLE_<BACKEND>_ITERATIVE`
+- `ENABLE_GPU_CG`: empty (default) lets each `ENABLE_<BACKEND>_CG`
   decide; `AUTO` sets all four to `AUTO`; `OFF` sets all four to `OFF`.
-- `ENABLE_<BACKEND>_ITERATIVE` = `ON` (required, configuring fails without
+- `ENABLE_<BACKEND>_CG` = `ON` (required, configuring fails without
   it), `OFF` (default), or `AUTO` (enabled iff detected; never fails). The
   configure log prints one line per backend, e.g.
   `CUDA CG backend: AUTO -> ON (CUDA 12.0.140, architectures: all-major)`.

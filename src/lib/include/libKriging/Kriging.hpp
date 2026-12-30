@@ -403,7 +403,7 @@ class Kriging : public KrigingImpl {
   LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodCGFun(const arma::vec& theta, bool return_grad);
 
   /// Settings of method "cg". The method string "cg" / "cg(rank)" only sets the
-  /// preconditioner rank; the other ones are fixed (varied by the tests and benchmarks, IterativeTestAccess).
+  /// preconditioner rank; the other ones are fixed (varied by the tests and benchmarks, CGTestAccess).
   struct CGSpec {
     static constexpr arma::uword max_auto_rank = 200;
     bool auto_rank = true;             ///< rank not given: max_auto_rank, at most n (fit) or n/2 (predict)
@@ -742,7 +742,7 @@ class Kriging : public KrigingImpl {
   // CG solves + SLQ log-determinant + Hutchinson gradient on probes drawn once
   // per fit (fixed seed): the objective stays smooth in theta. No exact
   // factorization is ever built (see docs/math/CG.md).
-  friend struct IterativeTestAccess;  // tests, bench: settings the method string does not give
+  friend struct CGTestAccess;  // tests, bench: settings the method string does not give
   LIBKRIGING_EXPORT void set_cg_spec(const CGSpec& spec);
   void make_cg_probes();
   void make_cg_precond_landmarks();

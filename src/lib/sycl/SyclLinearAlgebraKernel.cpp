@@ -19,7 +19,7 @@
 
 #include "SyclLinearAlgebraKernel.hpp"
 
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
 
 #include <sycl/sycl.hpp>
 
@@ -429,4 +429,4 @@ extern "C" void lk_sycl_precond_apply_launch(const double* U,
       .wait();
 }
 
-#endif  // LIBKRIGING_USE_SYCL_ITERATIVE
+#endif  // LIBKRIGING_USE_SYCL_CG

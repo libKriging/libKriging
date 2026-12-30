@@ -7,7 +7,7 @@
 #include <catch2/catch.hpp>
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
-#include "IterativeTestAccess.hpp"
+#include "CGTestAccess.hpp"
 // clang-format on
 
 #include <string>
@@ -45,7 +45,7 @@ static Kriging make_fixed_theta_model(const arma::vec& y,
   return Kriging(y, X, cov, regmodel, false, "none", "LL", params);
 }
 
-// predict(..., method) with an iterative spec: (mean, stdev)
+// predict(..., method) with a CG spec: (mean, stdev)
 static std::tuple<arma::vec, arma::vec> pit(Kriging& k,
                                             const arma::mat& Xt,
                                             bool return_stdev,
@@ -56,14 +56,14 @@ static std::tuple<arma::vec, arma::vec> pit(Kriging& k,
 
 // Same, preconditioner rank (0: none), CG budget mult * n and tolerance
 static std::tuple<arma::vec, arma::vec> pit(Kriging& k, const arma::mat& Xt, int rank, arma::uword mult, double tol) {
-  Kriging::CGSpec spec = IterativeTestAccess::spec(30, rank, 60, mult);
+  Kriging::CGSpec spec = CGTestAccess::spec(30, rank, 60, mult);
   spec.predict_cg_tol = tol;
-  return IterativeTestAccess::predict(k, Xt, true, spec);
+  return CGTestAccess::predict(k, Xt, true, spec);
 }
 
 // -----------------------------------------------------------------------------
 
-TEST_CASE("predict method cg mean/stdev match exact predict at a moderate theta", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg mean/stdev match exact predict at a moderate theta", "[predictcg][kriging]") {
   // n/n_n kept small on purpose: predict method "cg"'s return_stdev path runs one CG
   // solve PER prediction point (O(n^2 * iters * n_n), see predict method "cg"'s own
   // comment in Kriging.cpp), which is fine at these sizes natively but adds
@@ -91,7 +91,7 @@ TEST_CASE("predict method cg mean/stdev match exact predict at a moderate theta"
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method cg: the dense fast path matches the matrix-free path", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg: the dense fast path matches the matrix-free path", "[predictcg][kriging]") {
   // For a separable kernel and small enough n, predictCG_impl
   // materializes R once (KrigingImpl::build_separable_cov, shared with
   // Kriging::_logLikelihoodCG) and solves via BLAS-3 R*V instead of
@@ -143,7 +143,7 @@ TEST_CASE("predict method cg: the dense fast path matches the matrix-free path",
   CHECK(arma::abs(s_mf_pc - s_de_pc).max() < 1e-6 * arma::stddev(y));
 }
 
-TEST_CASE("predict method cg defaults to mean only (stdev empty)", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg defaults to mean only (stdev empty)", "[predictcg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(60, X, y);
@@ -155,7 +155,7 @@ TEST_CASE("predict method cg defaults to mean only (stdev empty)", "[predictiter
   CHECK(stdev.n_elem == 0);
 }
 
-TEST_CASE("predict method cg interpolates the training data", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg interpolates the training data", "[predictcg][kriging]") {
   // Small n on purpose -- see the sizing comment on the first predict method "cg" test
   // case above (predicts at X itself here, so n_n = n too).
   arma::mat X;
@@ -168,7 +168,7 @@ TEST_CASE("predict method cg interpolates the training data", "[predictiterative
   CHECK(stdev.max() < 0.05 * arma::stddev(y));
 }
 
-TEST_CASE("predict method cg matches predict for a different kernel/trend", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg matches predict for a different kernel/trend", "[predictcg][kriging]") {
   // Small n/n_n on purpose -- see the sizing comment on the first predict method "cg"
   // test case above.
   arma::mat X;
@@ -193,7 +193,7 @@ TEST_CASE("predict method cg matches predict for a different kernel/trend", "[pr
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method cg rejects wrong dimension and Nugget models", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg rejects wrong dimension and Nugget models", "[predictcg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(50, X, y);
@@ -208,7 +208,7 @@ TEST_CASE("predict method cg rejects wrong dimension and Nugget models", "[predi
   CHECK_THROWS_AS(pit(knug, Xt, false), std::invalid_argument);
 }
 
-TEST_CASE("predict method cg with Nystrom preconditioning matches exact predict", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg with Nystrom preconditioning matches exact predict", "[predictcg][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(40, X, y);
@@ -229,8 +229,7 @@ TEST_CASE("predict method cg with Nystrom preconditioning matches exact predict"
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method cg with a CG fit matches exact predict (cache warm start)",
-          "[predictiterative][kriging][iterative]") {
+TEST_CASE("predict method cg with a CG fit matches exact predict (cache warm start)", "[predictcg][kriging][cg]") {
   arma::mat X;
   arma::vec y;
   make_data(40, X, y);
@@ -267,7 +266,7 @@ TEST_CASE("predict method cg with a CG fit matches exact predict (cache warm sta
 }
 
 TEST_CASE("predict method cg: neither the mean nor the stdev depends on the preconditioner rank",
-          "[predictiterative][kriging]") {
+          "[predictcg][kriging]") {
   // Smooth data, long ranges: relative variances about 1e-10. A preconditioner
   // close to R (high rank) stopped the solves early (round-off floor of the
   // CG tolerance), and the round-off of 1 - quad gave intervals of zero width.
@@ -284,7 +283,7 @@ TEST_CASE("predict method cg: neither the mean nor the stdev depends on the prec
     const arma::vec y = f(X);
     const arma::vec yt = f(Xt);
     Kriging k = make_fixed_theta_model(y, X, "matern5_2", Trend::RegressionModel::Constant, d == 2 ? 2.0 : 5.0);
-    const double sd_floor = std::sqrt(LinearAlgebra::num_nugget * k.sigma2());
+    const double sd_floor = std::sqrt(LinearAlgebra::get_num_nugget() * k.sigma2());
 
     arma::vec m_ref, s_ref;
     for (const char* method : {"cg(100)", "cg(200)", "cg(280)"}) {

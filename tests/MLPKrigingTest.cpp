@@ -160,7 +160,7 @@ static void check_deriv_vs_fd(const MLPKriging& model,
 //  predict(..., method "cg(rank)") matches the exact predict
 //  (matrix-free CG on the warped inputs vs Cholesky)
 // ==========================================================================
-static void test_predict_iterative() {
+static void test_predict_cg() {
   std::cout << "=== MLPKriging: predict method cg matches predict() ===" << std::endl;
 
   arma::vec X_train = arma::linspace(0.01, 0.99, 10);
@@ -187,7 +187,7 @@ static void test_predict_iterative() {
 
   double mean_err = arma::abs(mean_cg - mean_ex).max();
   double stdev_err = arma::abs(stdev_cg - stdev_ex).max();
-  // The iterative stdev solves run at sqrt(tol) (predictCG_impl), so the
+  // The CG stdev solves run at sqrt(tol) (predictCG_impl), so the
   // VARIANCE is what is accurate to that level: near a training point the
   // variance is close to 0 and its square root amplifies an error d into
   // sqrt(d) (stdev diff 6e-5 on macOS arm64, 1.2e-6 on Linux). The variance
@@ -456,7 +456,7 @@ static void test_default_optim_branin() {
 int main() {
   try {
     test_mlp_kriging_basic();
-    test_predict_iterative();
+    test_predict_cg();
     test_predict_derivative();
     test_save_load_dispatch();
     test_save_load_unfitted();

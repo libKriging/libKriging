@@ -33,7 +33,7 @@ def main():
     # Distribution variant. "" (default): the `pylibkriging` package, CPU only
     # (published binary wheels). "gpu": the `pylibkriging-gpu` source
     # distribution, compiled at install time with every GPU backend found on the
-    # installing machine (ENABLE_GPU_ITERATIVE=AUTO). Selected by
+    # installing machine (ENABLE_GPU_CG=AUTO). Selected by
     # LIBKRIGING_PY_VARIANT, or by a VARIANT file next to this setup.py:
     # tools/release/python-sdist-gpu.sh writes that file only for the time of
     # the sdist build, so that it ships inside the pylibkriging-gpu sdist (which
@@ -175,15 +175,15 @@ class CMakeBuild(build_ext):
 
         # GPU backends of the CG method: the CMake defaults are OFF (CPU
         # only, the published wheels); the "gpu" variant detects every backend
-        # of the building machine (ENABLE_GPU_ITERATIVE=AUTO). The environment
-        # variables ENABLE_GPU_ITERATIVE / ENABLE_<BACKEND>_ITERATIVE override.
-        gpu_mode = os.environ.get('ENABLE_GPU_ITERATIVE', 'AUTO' if variant == 'gpu' else '')
+        # of the building machine (ENABLE_GPU_CG=AUTO). The environment
+        # variables ENABLE_GPU_CG / ENABLE_<BACKEND>_CG override.
+        gpu_mode = os.environ.get('ENABLE_GPU_CG', 'AUTO' if variant == 'gpu' else '')
         if gpu_mode:
-            cmake_args += ['-DENABLE_GPU_ITERATIVE=' + gpu_mode]
+            cmake_args += ['-DENABLE_GPU_CG=' + gpu_mode]
         for backend in ('CUDA', 'HIP', 'SYCL', 'METAL'):
-            value = os.environ.get(f'ENABLE_{backend}_ITERATIVE')
+            value = os.environ.get(f'ENABLE_{backend}_CG')
             if value:
-                cmake_args += [f'-DENABLE_{backend}_ITERATIVE={value}']
+                cmake_args += [f'-DENABLE_{backend}_CG={value}']
         # further CMake options, e.g. LIBKRIGING_CMAKE_ARGS="-DCMAKE_CUDA_ARCHITECTURES=90"
         cmake_args += shlex.split(os.environ.get('LIBKRIGING_CMAKE_ARGS', ''))
 

@@ -979,7 +979,7 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::conjugateGradientBatched(
   // (column of B) is still an independent Krylov solve -- no block-CG
   // subspace sharing -- but all still-active columns are advanced in lockstep
   // so AmulBatched / PinvBatched are each invoked ONCE per iteration on the
-  // whole n x ncols block instead of once per column. For iterative's
+  // whole n x ncols block instead of once per column. For method cg's
   // matrix-free R*V (which recomputes every transcendental-heavy R_ij on the
   // fly) that turns ncols redundant covariance sweeps per iteration into one.
   // Convergence contract matches LinearAlgebra::conjugateGradient: per

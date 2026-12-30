@@ -1,7 +1,7 @@
 #ifndef LIBKRIGING_SRC_LIB_CUDA_CUDALINEARALGEBRAKERNEL_CUH
 #define LIBKRIGING_SRC_LIB_CUDA_CUDALINEARALGEBRAKERNEL_CUH
 
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
 
 // Plain-C, pointer-only surface between the nvcc-compiled kernels
 // (CudaLinearAlgebraKernel.cu) and the host-compiler-compiled orchestration
@@ -199,6 +199,6 @@ void lk_cuda_cast_f2d_launch(const float* d_in, long long count, double* d_out);
 
 }  // extern "C"
 
-#endif  // LIBKRIGING_USE_CUDA_ITERATIVE
+#endif  // LIBKRIGING_USE_CUDA_CG
 
 #endif  // LIBKRIGING_SRC_LIB_CUDA_CUDALINEARALGEBRAKERNEL_CUH

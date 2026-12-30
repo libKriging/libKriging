@@ -32,8 +32,8 @@ Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are m
   cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
   (`Optim::set_theta_upper_limit_factor`).
 - **GPU backends of the CG method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
-  CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_ITERATIVE` (`ON` / `OFF` / `AUTO`, default `OFF`:
-  CPU-only default build and packages) and `ENABLE_GPU_ITERATIVE` (`AUTO` / `OFF` for the four),
+  CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_CG` (`ON` / `OFF` / `AUTO`, default `OFF`:
+  CPU-only default build and packages) and `ENABLE_GPU_CG` (`AUTO` / `OFF` for the four),
   resolved by `cmake/gpu.cmake`. `Gpu` settings on the model of `Parallel` (`libKriging/Gpu.hpp`):
   `set_enabled`, `set_dense_max_mb`, `set_mixed_precision`, `set_verbose`,
   `set_cublas_library`, read only `compiled_backends`, `available`, `active_backend`;
@@ -50,8 +50,8 @@ Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are m
 - **`-gpu` packages**: `pylibkriging-gpu` (source distribution, `LIBKRIGING_PY_VARIANT=gpu`,
   `tools/release/python-sdist-gpu.sh`) and the `libKriging-gpu_<version>_src.tar.gz` release asset
   (`tools/release/gpu-source-archive.sh`, installed by `tools/install-gpu.sh`), compiled on the
-  installing machine with `ENABLE_GPU_ITERATIVE=AUTO`; release jobs in `release-python.yml` /
-  `release-cpp.yml`. `setup.py` forwards `ENABLE_GPU_ITERATIVE`, `ENABLE_<BACKEND>_ITERATIVE` and
+  installing machine with `ENABLE_GPU_CG=AUTO`; release jobs in `release-python.yml` /
+  `release-cpp.yml`. `setup.py` forwards `ENABLE_GPU_CG`, `ENABLE_<BACKEND>_CG` and
   `LIBKRIGING_CMAKE_ARGS`.
 
 ### Fixed

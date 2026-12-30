@@ -26,7 +26,7 @@ def make_fixed_theta_model(y, X, method="exact", theta_val=0.3):
                       objective="LL", parameters=parameters, method=method)
 
 
-def test_predict_iterative_matches_exact_predict_on_an_exact_fit():
+def test_predict_cg_matches_exact_predict_on_an_exact_fit():
     # theta = 0.1: well conditioned, the default CG tolerance (1e-8) suffices
     X, y = make_data(60)
     k = make_fixed_theta_model(y, X, theta_val=0.1)
@@ -39,7 +39,7 @@ def test_predict_iterative_matches_exact_predict_on_an_exact_fit():
     assert np.max(np.abs(s_ex - s_cg)) < 1e-4 * sdy
 
 
-def test_predict_iterative_nystrom_preconditioner_spec():
+def test_predict_cg_nystrom_preconditioner_spec():
     X, y = make_data(60)
     k = make_fixed_theta_model(y, X, theta_val=0.1)
     Xt, _ = make_data(20, seed=456)
@@ -50,7 +50,7 @@ def test_predict_iterative_nystrom_preconditioner_spec():
     assert np.max(np.abs(s_ex - s_pc)) < 1e-4 * sdy
 
 
-def test_iterative_fit_light_and_explicit():
+def test_cg_fit_light_and_explicit():
     X, y = make_data(40)
     k = make_fixed_theta_model(y, X, method="cg(8)")
     assert k.method() == "cg(8)"
@@ -66,7 +66,7 @@ def test_iterative_fit_light_and_explicit():
     assert np.isfinite(k.logLikelihood("cg"))
 
 
-def test_iterative_restrictions_raise():
+def test_cg_restrictions_raise():
     X, y = make_data(20)
     with pytest.raises(Exception):
         lk.Kriging(y, X, "matern5_2", objective="LOO", method="cg")
@@ -76,17 +76,17 @@ def test_iterative_restrictions_raise():
         make_fixed_theta_model(y, X, method="cg(30,8)")  # the rank only
 
 
-def test_iterative_save_load_round_trip(tmp_path):
+def test_cg_save_load_round_trip(tmp_path):
     X, y = make_data(30)
     k = make_fixed_theta_model(y, X, method="cg(4)")
-    f = str(tmp_path / "iterative.json")
+    f = str(tmp_path / "cg.json")
     k.save(f)
     kl = lk.Kriging.load(f)
     assert kl.method() == k.method()
     assert kl.logLikelihood("cg") == pytest.approx(k.logLikelihood("cg"), rel=1e-10)
 
 
-def test_iterative_update():
+def test_cg_update():
     X, y = make_data(30)
     k = make_fixed_theta_model(y, X, method="cg(8)")
     Xu, yu = make_data(5, seed=11)
@@ -96,7 +96,7 @@ def test_iterative_update():
     assert np.all(np.isfinite(mean))
 
 
-def test_warp_mlp_predict_iterative_matches_exact():
+def test_warp_mlp_predict_cg_matches_exact():
     X = np.linspace(0.01, 0.99, 8).reshape(-1, 1)
     y = np.sin(6 * X[:, 0])
     xp = np.linspace(0.01, 0.99, 20).reshape(-1, 1)
@@ -108,7 +108,7 @@ def test_warp_mlp_predict_iterative_matches_exact():
     assert np.max(np.abs(s_ex - s_cg)) < 1e-4 * np.std(y)
 
 
-def test_linearalgebra_iterative_settings():
+def test_linearalgebra_cg_settings():
     LA = lk.LinearAlgebra
     orig = LA.get_cg_dense_max_mb()
     try:

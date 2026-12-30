@@ -48,7 +48,7 @@ model with a per-point noise channel (`m_noise` non-empty).
   why it's opt-in (default `false`): fine for a handful of points on a
   model without a resident factor, but scales worse than the exact
   predictor's O(n²) *total* cost (not per point) as q grows -- see
-  [KrigingPredictIterativeTest.cpp](../../tests/KrigingPredictIterativeTest.cpp) for the concrete crossover. Whenever the fit
+  [KrigingPredictCGTest.cpp](../../tests/KrigingPredictCGTest.cpp) for the concrete crossover. Whenever the fit
   has an estimated trend (any `regmodel != "none"`, including the default
   `"constant"`), the variance also needs the GLS correction term
   `u.t() * (F.t() R⁻¹ F)⁻¹ * u` (`u = F_n - R_on.t() * R⁻¹F`) that accounts

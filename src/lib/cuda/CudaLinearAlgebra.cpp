@@ -8,7 +8,7 @@
 // this file talks to is the plain-C, pointer-only lk_cuda_*_launch family.
 #include "CudaLinearAlgebra.cuh"
 
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
 
 #include "CudaLinearAlgebraKernel.cuh"
 
@@ -1433,4 +1433,4 @@ double stochasticLogDetBatched(const arma::mat& Xt,
 
 }  // namespace LinearAlgebraCuda
 
-#endif  // LIBKRIGING_USE_CUDA_ITERATIVE
+#endif  // LIBKRIGING_USE_CUDA_CG

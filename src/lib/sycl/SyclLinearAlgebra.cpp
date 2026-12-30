@@ -8,7 +8,7 @@
 // (lk_sycl_* instead of cuda*) and the availability probe.
 #include "SyclLinearAlgebra.hpp"
 
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
 
 #include "SyclLinearAlgebraKernel.hpp"
 
@@ -456,4 +456,4 @@ arma::mat dRmulBatched(const arma::mat& Xt, const arma::vec& theta, const std::s
 
 }  // namespace LinearAlgebraSycl
 
-#endif  // LIBKRIGING_USE_SYCL_ITERATIVE
+#endif  // LIBKRIGING_USE_SYCL_CG

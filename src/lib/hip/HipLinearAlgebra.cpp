@@ -13,7 +13,7 @@
 // this file talks to is the plain-C, pointer-only lk_hip_*_launch family.
 #include "HipLinearAlgebra.hpp"
 
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
 
 #include "HipLinearAlgebraKernel.hpp"
 
@@ -821,4 +821,4 @@ double stochasticLogDetBatched(const arma::mat& Xt,
 
 }  // namespace LinearAlgebraHip
 
-#endif  // LIBKRIGING_USE_HIP_ITERATIVE
+#endif  // LIBKRIGING_USE_HIP_CG

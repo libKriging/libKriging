@@ -10,7 +10,7 @@
 // no VS/MSBuild HIP toolset integration, and CMake 3.31's HIP-language ABI
 // detection has a real bug when the HIP compiler is clang-cl (no
 // CMAKE_HIP_SIMULATE_VERSION branch in Windows-MSVC.cmake). All of
-// LinearAlgebraTest, KrigingIterativeTest and KrigingPredictIterativeTest
+// LinearAlgebraTest, KrigingCGTest and KrigingPredictCGTest
 // pass. This run also found and fixed a real bug (now fixed here and in the
 // identical CUDA original, CudaLinearAlgebraKernel.cu): rmul_batched_tiled_kernel
 // could leave a trailing d_partial slice unwritten when j_tile*j_blocks
@@ -43,11 +43,11 @@
 #define LIBKRIGING_SRC_LIB_HIP_HIPLINEARALGEBRA_HPP
 
 // Only compiled/declared when the project is configured with
-// -DENABLE_CUDA_ITERATIVE=ON (see root CMakeLists.txt). Kept behind this
+// -DENABLE_CUDA_CG=ON (see root CMakeLists.txt). Kept behind this
 // macro so a default (non-CUDA) build never sees CUDA types/symbols, and
-// LIBKRIGING_USE_HIP_ITERATIVE is only ever defined by CMake, never
+// LIBKRIGING_USE_HIP_CG is only ever defined by CMake, never
 // auto-detected at configure time.
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
@@ -185,7 +185,7 @@ constexpr int kMaxDimX = 32;
 // worth porting). Same estimator, same fixed-seed probes, same
 // full-reorthogonalization numerics as the CPU/ping-pong version -- this is
 // a performance-only rewrite, not an algorithm change (see
-// tests/KrigingIterativeTest.cpp for the cross-check against the ping-pong
+// tests/KrigingCGTest.cpp for the cross-check against the ping-pong
 // path). Ported from LinearAlgebraCuda::stochasticLogDetBatched, with one
 // deliberate difference: CUDA's reorthogonalization uses two
 // cublasDgemmStridedBatched calls, but this backend has no BLAS dependency
@@ -209,6 +209,6 @@ LIBKRIGING_EXPORT double stochasticLogDetBatched(const arma::mat& Xt,
 
 }  // namespace LinearAlgebraHip
 
-#endif  // LIBKRIGING_USE_HIP_ITERATIVE
+#endif  // LIBKRIGING_USE_HIP_CG
 
 #endif  // LIBKRIGING_SRC_LIB_HIP_HIPLINEARALGEBRA_HPP

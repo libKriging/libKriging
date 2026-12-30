@@ -6,7 +6,7 @@
 #ifndef LIBKRIGING_SRC_LIB_HIP_HIPLINEARALGEBRAKERNEL_HPP
 #define LIBKRIGING_SRC_LIB_HIP_HIPLINEARALGEBRAKERNEL_HPP
 
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
 
 // Plain-C, pointer-only surface between the hipcc-compiled kernels
 // (HipLinearAlgebraKernel.hip.cpp) and the host-compiler-compiled orchestration
@@ -280,6 +280,6 @@ void lk_hip_lanczos_reorth_sub_launch(const double* d_V, const double* d_t, int 
 
 }  // extern "C"
 
-#endif  // LIBKRIGING_USE_HIP_ITERATIVE
+#endif  // LIBKRIGING_USE_HIP_CG
 
 #endif  // LIBKRIGING_SRC_LIB_HIP_HIPLINEARALGEBRAKERNEL_HPP

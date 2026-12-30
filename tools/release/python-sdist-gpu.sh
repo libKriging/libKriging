@@ -2,7 +2,7 @@
 # Build the `pylibkriging-gpu` source distribution (dist/pylibkriging_gpu-<version>.tar.gz).
 # Installing it (`pip install pylibkriging-gpu`) compiles libKriging on the
 # installing machine with every GPU backend found there (CUDA, HIP, SYCL,
-# Metal: ENABLE_GPU_ITERATIVE=AUTO), falling back to CPU when there is none.
+# Metal: ENABLE_GPU_CG=AUTO), falling back to CPU when there is none.
 # The default `pylibkriging` package stays the CPU-only binary wheels.
 set -eo pipefail
 

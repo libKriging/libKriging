@@ -1,12 +1,12 @@
-#ifndef LIBKRIGING_TESTS_ITERATIVETESTACCESS_HPP
-#define LIBKRIGING_TESTS_ITERATIVETESTACCESS_HPP
+#ifndef LIBKRIGING_TESTS_CGTESTACCESS_HPP
+#define LIBKRIGING_TESTS_CGTESTACCESS_HPP
 
 #include "libKriging/Kriging.hpp"
 
 #include <tuple>
 
 // Settings of method "cg" that the method string does not give (friend of Kriging)
-struct IterativeTestAccess {
+struct CGTestAccess {
   // rank < 0: automatic
   static Kriging::CGSpec spec(arma::uword nprobe,
                               int rank = -1,
@@ -39,4 +39,4 @@ struct IterativeTestAccess {
   }
 };
 
-#endif  // LIBKRIGING_TESTS_ITERATIVETESTACCESS_HPP
+#endif  // LIBKRIGING_TESTS_CGTESTACCESS_HPP

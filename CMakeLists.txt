@@ -110,10 +110,10 @@ option(LBFGSB_SHOW_BUILD OFF)
 # option per backend, each ON / OFF / AUTO (AUTO: enabled iff its toolchain --
 # and, for HIP, an AMD GPU -- is found at configure time). Default OFF for
 # every backend: the default build and the published packages are CPU only;
-# the separate "-gpu" packages build from source with ENABLE_GPU_ITERATIVE=AUTO.
-# ENABLE_GPU_ITERATIVE, when set, overrides the four at once (AUTO: detect
+# the separate "-gpu" packages build from source with ENABLE_GPU_CG=AUTO.
+# ENABLE_GPU_CG, when set, overrides the four at once (AUTO: detect
 # every backend, OFF: CPU only). Resolved by cmake/gpu.cmake into the internal
-# LIBKRIGING_<BACKEND>_ITERATIVE (ON/OFF). See docs/dev/AllCMakeOptions.md.
+# LIBKRIGING_<BACKEND>_CG (ON/OFF). See docs/dev/AllCMakeOptions.md.
 #
 # CUDA: no load-time dependency on the toolkit (static CUDA runtime, cuBLAS
 # loaded on first use): a CUDA build runs the CPU path without a GPU.
@@ -121,15 +121,15 @@ option(LBFGSB_SHOW_BUILD OFF)
 # CMake >= 3.21 and a ROCm install providing hip-config.cmake.
 # SYCL: UNVERIFIED; needs a C++ compiler accepting -fsycl (icpx, oneAPI clang++).
 # Metal: macOS only, needs the metal-cpp headers (METAL_CPP_DIR).
-set(ENABLE_GPU_ITERATIVE "" CACHE STRING
-        "Override every GPU backend option: AUTO (detect all), OFF (CPU only), or empty (use ENABLE_<BACKEND>_ITERATIVE)")
-set(ENABLE_CUDA_ITERATIVE "OFF" CACHE STRING
+set(ENABLE_GPU_CG "" CACHE STRING
+        "Override every GPU backend option: AUTO (detect all), OFF (CPU only), or empty (use ENABLE_<BACKEND>_CG)")
+set(ENABLE_CUDA_CG "OFF" CACHE STRING
         "CUDA backend of the CG method: ON, OFF or AUTO (if a CUDA toolkit is found)")
-set(ENABLE_HIP_ITERATIVE "OFF" CACHE STRING
+set(ENABLE_HIP_CG "OFF" CACHE STRING
         "HIP/ROCm backend of the CG method: ON, OFF or AUTO (if ROCm and an AMD GPU are found)")
-set(ENABLE_SYCL_ITERATIVE "OFF" CACHE STRING
+set(ENABLE_SYCL_CG "OFF" CACHE STRING
         "SYCL/oneAPI backend of the CG method (UNVERIFIED): ON, OFF or AUTO (if the compiler accepts -fsycl)")
-set(ENABLE_METAL_ITERATIVE "OFF" CACHE STRING
+set(ENABLE_METAL_CG "OFF" CACHE STRING
         "Apple Metal backend of the CG method: ON, OFF or AUTO (macOS with metal-cpp headers)")
 
 set(PYBIND11_PYTHON_VERSION 3.7)

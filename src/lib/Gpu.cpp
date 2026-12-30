@@ -1,9 +1,9 @@
 #include "libKriging/Gpu.hpp"
 
-#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_ITERATIVE=ON
-#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_ITERATIVE=ON
-#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_ITERATIVE=ON
-#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_ITERATIVE=ON
+#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_CG=ON
+#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_CG=ON
+#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_CG=ON
+#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_CG=ON
 
 #include <atomic>
 #include <mutex>
@@ -30,16 +30,16 @@ LIBKRIGING_EXPORT std::string Gpu::compiled_backends() {
       out += ",";
     out += name;
   };
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
   add("cuda");
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
   add("hip");
 #endif
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
   add("sycl");
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
   add("metal");
 #endif
   (void)add;
@@ -47,19 +47,19 @@ LIBKRIGING_EXPORT std::string Gpu::compiled_backends() {
 }
 
 LIBKRIGING_EXPORT bool Gpu::available() {
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
   if (LinearAlgebraCuda::available())
     return true;
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
   if (LinearAlgebraHip::available())
     return true;
 #endif
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
   if (LinearAlgebraSycl::available())
     return true;
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
   if (LinearAlgebraMetal::available())
     return true;
 #endif
@@ -67,19 +67,19 @@ LIBKRIGING_EXPORT bool Gpu::available() {
 }
 
 LIBKRIGING_EXPORT std::string Gpu::active_backend() {
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
   if (LinearAlgebraCuda::enabled())
     return "cuda";
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
   if (LinearAlgebraHip::enabled())
     return "hip";
 #endif
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
   if (LinearAlgebraSycl::enabled())
     return "sycl";
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
   if (LinearAlgebraMetal::enabled())
     return "metal";
 #endif
@@ -88,16 +88,16 @@ LIBKRIGING_EXPORT std::string Gpu::active_backend() {
 
 LIBKRIGING_EXPORT void Gpu::set_enabled(bool enabled) {
   g_enabled.store(enabled, std::memory_order_relaxed);
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
   LinearAlgebraCuda::set_enabled(enabled && LinearAlgebraCuda::available());
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
   LinearAlgebraHip::set_enabled(enabled && LinearAlgebraHip::available());
 #endif
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
   LinearAlgebraSycl::set_enabled(enabled && LinearAlgebraSycl::available());
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
   LinearAlgebraMetal::set_enabled(enabled && LinearAlgebraMetal::available());
 #endif
 }

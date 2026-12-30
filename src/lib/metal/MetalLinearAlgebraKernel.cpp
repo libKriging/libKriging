@@ -18,7 +18,7 @@
 
 #include "MetalLinearAlgebraKernel.hpp"
 
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
 
 #define NS_PRIVATE_IMPLEMENTATION
 #define MTL_PRIVATE_IMPLEMENTATION
@@ -465,4 +465,4 @@ lk_metal_dense_matvec_launch(const void* R, int n, const void* V, int ncols, voi
   run("dense_matvec", {R, BufArg(V, static_cast<std::size_t>(v_byte_offset)), Out}, &p, sizeof(p), n, ncols);
 }
 
-#endif  // LIBKRIGING_USE_METAL_ITERATIVE
+#endif  // LIBKRIGING_USE_METAL_CG

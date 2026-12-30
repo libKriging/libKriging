@@ -24,16 +24,16 @@
 #include "libKriging/utils/utils.hpp"
 
 #include "BlasThreads.hpp"
-#include "IterativeMatvec.hpp"
+#include "CGMatvec.hpp"
 #include "ParallelFor.hpp"
 #include "RestartPolicy.hpp"
 #include "TaskPool.hpp"
 #include "ThreadBudget.hpp"
 
-#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_ITERATIVE=ON
-#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_ITERATIVE=ON
-#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_ITERATIVE=ON
-#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_ITERATIVE=ON
+#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_CG=ON
+#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_CG=ON
+#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_CG=ON
+#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_CG=ON
 
 #include <cassert>
 #include <cctype>
@@ -3664,7 +3664,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
     if (dense)
       return R_dense * V + nugget * V;  // BLAS-3, R materialized once below
     // diag of R is 1: V plus the off-diagonal terms, each R_ij evaluated once
-    // (IterativeMatvec.hpp: fixed strips, result independent of the threads)
+    // (CGMatvec.hpp: fixed strips, result independent of the threads)
     arma::mat out = libKriging::detail::symmetric_pair_sum(
         n, dimX, V.n_cols, [&](arma::uword i, arma::uword j, arma::vec& dx, arma::mat& acc) {
           libKriging::detail::pair_delta(Xt_mem, dimX, i, j, dx.memptr());
@@ -3713,8 +3713,8 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
     logdetP_pc = LinearAlgebra::woodbury_logdet(U_pc, D_pc);
   }
 
-  // GPU-accelerated CG solve when built with -DENABLE_CUDA_ITERATIVE=ON or
-  // -DENABLE_HIP_ITERATIVE=ON, a device is available at runtime, and the
+  // GPU-accelerated CG solve when built with -DENABLE_CUDA_CG=ON or
+  // -DENABLE_HIP_CG=ON, a device is available at runtime, and the
   // kernel has a device-side implementation (see CudaLinearAlgebraKernel.cu
   // / HipLinearAlgebraKernel.hip.cpp). The Nystrom/Woodbury CG
   // preconditioner (woodbury_pc above) DOES run on every GPU backend here
@@ -3756,50 +3756,50 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
   std::function<arma::mat(const arma::mat&, double, const arma::mat*)> gpuCgSolve;
   std::function<arma::mat(const arma::mat&)> rmulBatched;   // R * V
   std::function<arma::mat(const arma::mat&)> dRmulBatched;  // [dR/dtheta_k . V]_k, n x (d*ncols)
-#define LK_ITER_GPU_BIND(NS)                                                                                         \
-  do {                                                                                                               \
-    slq_on_gpu = true;                                                                                               \
-    gpu_max_dimx = static_cast<arma::uword>(NS::kMaxDimX);                                                           \
-    gpuCgSolve = [&](const arma::mat& B, double tol, const arma::mat* x0) {                                          \
-      arma::uword n_unconv = 0;                                                                                      \
-      arma::mat sol                                                                                                  \
-          = woodbury_pc                                                                                              \
-                ? NS::conjugateGradient(Xt,                                                                          \
-                                        theta,                                                                       \
-                                        m_covType,                                                                   \
-                                        B,                                                                           \
-                                        max_iter,                                                                    \
-                                        tol,                                                                         \
-                                        woodbury_pc->U(),                                                            \
-                                        woodbury_pc->Dinv(),                                                         \
-                                        woodbury_pc->McholLower(),                                                   \
-                                        &n_unconv,                                                                   \
-                                        x0)                                                                          \
-                : NS::conjugateGradient(                                                                             \
-                      Xt, theta, m_covType, B, max_iter, tol, arma::mat(), arma::vec(), arma::mat(), &n_unconv, x0); \
-      gpu_cg_n_unconverged += n_unconv;                                                                              \
-      return sol;                                                                                                    \
-    };                                                                                                               \
-    rmulBatched = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                      \
-    dRmulBatched = [&](const arma::mat& V) { return NS::dRmulBatched(Xt, theta, m_covType, V); };                    \
+#define LK_ITER_GPU_BIND(NS)                                                                                       \
+  do {                                                                                                             \
+    slq_on_gpu = true;                                                                                             \
+    gpu_max_dimx = static_cast<arma::uword>(NS::kMaxDimX);                                                         \
+    gpuCgSolve = [&](const arma::mat& B, double tol, const arma::mat* x0) {                                        \
+      arma::uword n_unconv = 0;                                                                                    \
+      arma::mat sol                                                                                                \
+          = woodbury_pc                                                                                            \
+                ? NS::conjugateGradient(Xt,                                                                        \
+                                        theta,                                                                     \
+                                        m_covType,                                                                 \
+                                        B,                                                                         \
+                                        max_iter,                                                                  \
+                                        tol,                                                                       \
+                                        woodbury_pc->U(),                                                          \
+                                        woodbury_pc->Dinv(),                                                       \
+                                        woodbury_pc->McholLower(),                                                 \
+                                        &n_unconv,                                                                 \
+                                        x0)                                                                        \
+                : NS::conjugateGradient(                                                                           \
+                    Xt, theta, m_covType, B, max_iter, tol, arma::mat(), arma::vec(), arma::mat(), &n_unconv, x0); \
+      gpu_cg_n_unconverged += n_unconv;                                                                            \
+      return sol;                                                                                                  \
+    };                                                                                                             \
+    rmulBatched = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                    \
+    dRmulBatched = [&](const arma::mat& V) { return NS::dRmulBatched(Xt, theta, m_covType, V); };                  \
   } while (0)
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
   if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(m_covType)) {
     LK_ITER_GPU_BIND(LinearAlgebraCuda);
     slq_on_cuda = true;
   }
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
   if (!slq_on_gpu && LinearAlgebraHip::enabled() && LinearAlgebraHip::supports(m_covType)) {
     LK_ITER_GPU_BIND(LinearAlgebraHip);
     slq_on_hip = true;
   }
 #endif
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
   if (!slq_on_gpu && LinearAlgebraSycl::enabled() && LinearAlgebraSycl::supports(m_covType))
     LK_ITER_GPU_BIND(LinearAlgebraSycl);
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
   // Metal is single precision: its rounding (1e-7) hides the num_nugget floor
   // (1e-10) the whitened operator needs to be positive definite -> CPU
   if (!slq_on_gpu && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType)) {
@@ -3898,7 +3898,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
       fused_probes_solved = true;
     }
   } else
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
       if (slq_on_cuda && grad_out != nullptr) {
     const arma::mat FYP = arma::join_rows(m_F, m_y, m_cg_probes);
     arma::vec tol_fused(FYP.n_cols);
@@ -3918,14 +3918,14 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
                                                      woodbury_pc->McholLower(),
                                                      &n_unconv)
               : LinearAlgebraCuda::conjugateGradient(
-                    Xt, theta, m_covType, FYP, max_iter, tol_fused, arma::mat(), arma::vec(), arma::mat(), &n_unconv);
+                  Xt, theta, m_covType, FYP, max_iter, tol_fused, arma::mat(), arma::vec(), arma::mat(), &n_unconv);
     gpu_cg_n_unconverged += n_unconv;
     RinvFY = sol.head_cols(m_F.n_cols + 1);
     W = sol.tail_cols(nprobe);
     fused_probes_solved = true;
   } else
 #endif
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
       if (slq_on_hip && grad_out != nullptr) {
     const arma::mat FYP = arma::join_rows(m_F, m_y, m_cg_probes);
     arma::vec tol_fused(FYP.n_cols);
@@ -3945,14 +3945,14 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
                                                     woodbury_pc->McholLower(),
                                                     &n_unconv)
               : LinearAlgebraHip::conjugateGradient(
-                    Xt, theta, m_covType, FYP, max_iter, tol_fused, arma::mat(), arma::vec(), arma::mat(), &n_unconv);
+                  Xt, theta, m_covType, FYP, max_iter, tol_fused, arma::mat(), arma::vec(), arma::mat(), &n_unconv);
     gpu_cg_n_unconverged += n_unconv;
     RinvFY = sol.head_cols(m_F.n_cols + 1);
     W = sol.tail_cols(nprobe);
     fused_probes_solved = true;
   } else
 #endif
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
       if (slq_on_metal && grad_out != nullptr) {
     // Same mBCG [F|y|probes] fusion as the CUDA/HIP branches above, now
     // that LinearAlgebraMetal::conjugateGradient also takes a per-column
@@ -3976,7 +3976,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
                                                       woodbury_pc->McholLower(),
                                                       &n_unconv)
               : LinearAlgebraMetal::conjugateGradient(
-                    Xt, theta, m_covType, FYP, max_iter, tol_fused, arma::mat(), arma::vec(), arma::mat(), &n_unconv);
+                  Xt, theta, m_covType, FYP, max_iter, tol_fused, arma::mat(), arma::vec(), arma::mat(), &n_unconv);
     gpu_cg_n_unconverged += n_unconv;
     RinvFY = sol.head_cols(m_F.n_cols + 1);
     W = sol.tail_cols(nprobe);
@@ -4022,7 +4022,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
     // estimator/numerics as the branches below, just without the
     // host<->device ping-pong -- scoped to the unpreconditioned case for
     // now (see that function's doc comment for why).
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
     logdetR = LinearAlgebraCuda::stochasticLogDetBatched(Xt, theta, m_covType, m_cg_lanczos_steps, m_cg_probes);
 #else
     logdetR = 0.0;  // unreachable: slq_on_cuda is only ever set true inside a CUDA build
@@ -4031,7 +4031,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
     // Same device-resident Lanczos as the CUDA branch above, on the HIP
     // backend (LinearAlgebraHip::stochasticLogDetBatched) -- see that
     // function's doc comment.
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
     logdetR = LinearAlgebraHip::stochasticLogDetBatched(Xt, theta, m_covType, m_cg_lanczos_steps, m_cg_probes);
 #else
     logdetR = 0.0;  // unreachable: slq_on_hip is only ever set true inside a HIP build
@@ -4040,7 +4040,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
     // Same device-resident Lanczos as the CUDA/HIP branches above, on the
     // Metal backend (LinearAlgebraMetal::stochasticLogDetBatched) -- see
     // that function's doc comment.
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
     logdetR = LinearAlgebraMetal::stochasticLogDetBatched(Xt, theta, m_covType, m_cg_lanczos_steps, m_cg_probes);
 #else
     logdetR = 0.0;  // unreachable: slq_on_metal is only ever set true inside a Metal build

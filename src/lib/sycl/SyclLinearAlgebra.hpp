@@ -7,11 +7,11 @@
 #define LIBKRIGING_SRC_LIB_SYCL_SYCLLINEARALGEBRA_HPP
 
 // Only compiled/declared when the project is configured with
-// -DENABLE_SYCL_ITERATIVE=ON (see root CMakeLists.txt). Kept behind this
+// -DENABLE_SYCL_CG=ON (see root CMakeLists.txt). Kept behind this
 // macro so a default (non-CUDA) build never sees CUDA types/symbols, and
-// LIBKRIGING_USE_SYCL_ITERATIVE is only ever defined by CMake, never
+// LIBKRIGING_USE_SYCL_CG is only ever defined by CMake, never
 // auto-detected at configure time.
-#ifdef LIBKRIGING_USE_SYCL_ITERATIVE
+#ifdef LIBKRIGING_USE_SYCL_CG
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
@@ -114,6 +114,6 @@ constexpr int kMaxDimX = 32;
 
 }  // namespace LinearAlgebraSycl
 
-#endif  // LIBKRIGING_USE_SYCL_ITERATIVE
+#endif  // LIBKRIGING_USE_SYCL_CG
 
 #endif  // LIBKRIGING_SRC_LIB_SYCL_SYCLLINEARALGEBRA_HPP

@@ -1,5 +1,5 @@
-#ifndef LIBKRIGING_SRC_LIB_ITERATIVEMATVEC_HPP
-#define LIBKRIGING_SRC_LIB_ITERATIVEMATVEC_HPP
+#ifndef LIBKRIGING_SRC_LIB_CGMATVEC_HPP
+#define LIBKRIGING_SRC_LIB_CGMATVEC_HPP
 // Private (not installed): matrix-free products of the CG method
 // (method "cg": CG solves, SLQ log-determinant, Hutchinson gradient).
 //
@@ -25,7 +25,7 @@
 namespace libKriging {
 namespace detail {
 
-constexpr arma::uword kIterativeStrips = 16;
+constexpr arma::uword kCGStrips = 16;
 
 // dx = Xt.col(i) - Xt.col(j), Xt being d x n (observations in columns)
 inline void pair_delta(const double* Xt_mem, arma::uword dimX, arma::uword i, arma::uword j, double* dx_mem) {
@@ -35,7 +35,7 @@ inline void pair_delta(const double* Xt_mem, arma::uword dimX, arma::uword i, ar
 
 template <class PairBody>
 arma::mat symmetric_pair_sum(arma::uword n, arma::uword dimX, arma::uword ncols, PairBody&& body) {
-  const arma::uword nstrips = std::max<arma::uword>(1, std::min<arma::uword>(kIterativeStrips, n));
+  const arma::uword nstrips = std::max<arma::uword>(1, std::min<arma::uword>(kCGStrips, n));
   std::vector<arma::mat> acc(nstrips);
   const bool parallel = n >= static_cast<arma::uword>(omp_min_rows());
   parallel_for(0, static_cast<long>(nstrips), 1, omp_threads(), parallel, [&](long lo, long hi) {
@@ -57,4 +57,4 @@ arma::mat symmetric_pair_sum(arma::uword n, arma::uword dimX, arma::uword ncols,
 }  // namespace detail
 }  // namespace libKriging
 
-#endif  // LIBKRIGING_SRC_LIB_ITERATIVEMATVEC_HPP
+#endif  // LIBKRIGING_SRC_LIB_CGMATVEC_HPP

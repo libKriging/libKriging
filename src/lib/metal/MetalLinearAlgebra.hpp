@@ -19,10 +19,10 @@
 //   precision? Kahan sums? refuse ill-conditioned theta?) before use, not
 //   as a drop-in equal of the other backends.
 //
-// Only compiled/declared with -DENABLE_METAL_ITERATIVE=ON (macOS + Metal +
-// metal-cpp headers via -DMETAL_CPP_DIR). LIBKRIGING_USE_METAL_ITERATIVE is
+// Only compiled/declared with -DENABLE_METAL_CG=ON (macOS + Metal +
+// metal-cpp headers via -DMETAL_CPP_DIR). LIBKRIGING_USE_METAL_CG is
 // only ever defined by CMake.
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
 
 #include "libKriging/utils/lk_armadillo.hpp"
 
@@ -129,6 +129,6 @@ LIBKRIGING_EXPORT double stochasticLogDetBatched(const arma::mat& Xt,
 
 }  // namespace LinearAlgebraMetal
 
-#endif  // LIBKRIGING_USE_METAL_ITERATIVE
+#endif  // LIBKRIGING_USE_METAL_CG
 
 #endif  // LIBKRIGING_SRC_LIB_METAL_METALLINEARALGEBRA_HPP

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and install libKriging from source on THIS machine with every GPU
 # backend found here (CUDA, HIP/ROCm, SYCL/oneAPI, Apple Metal:
-# ENABLE_GPU_ITERATIVE=AUTO), for the requested bindings. This is the "-gpu"
+# ENABLE_GPU_CG=AUTO), for the requested bindings. This is the "-gpu"
 # variant of every binding; the published binary packages (PyPI wheels, CRAN,
 # release archives) are CPU-only. Without any usable GPU toolchain the result
 # is an ordinary CPU build.
@@ -41,7 +41,7 @@ done
 case "$(uname -s)" in
   Linux|Darwin) ;;
   *) echo "This script supports Linux and macOS. On Windows, configure with CMake directly:" >&2
-     echo "  cmake -DENABLE_GPU_ITERATIVE=AUTO -DCMAKE_GENERATOR_PLATFORM=x64 ..." >&2
+     echo "  cmake -DENABLE_GPU_CG=AUTO -DCMAKE_GENERATOR_PLATFORM=x64 ..." >&2
      exit 1 ;;
 esac
 
@@ -75,7 +75,7 @@ CMAKE_ARGS=(
   -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_INSTALL_PREFIX="${PREFIX}"
   -DCMAKE_INSTALL_LIBDIR=lib
-  -DENABLE_GPU_ITERATIVE=AUTO
+  -DENABLE_GPU_CG=AUTO
   -DENABLE_PYTHON_BINDING="$(onoff python)"
   -DENABLE_OCTAVE_BINDING="$(onoff octave)"
   -DENABLE_MATLAB_BINDING="$(onoff matlab)"

@@ -1,10 +1,10 @@
 # CUDA-accelerated matvec / CG of the CG method (method "cg(rank)")
-# (ENABLE_CUDA_ITERATIVE=ON/OFF/AUTO, resolved into LIBKRIGING_CUDA_ITERATIVE
+# (ENABLE_CUDA_CG=ON/OFF/AUTO, resolved into LIBKRIGING_CUDA_CG
 # by the root CMakeLists.txt) -- must be
 # enabled/found before the Kriging target below so its .cu source can be
 # listed directly in add_library().
 set(LIBKRIGING_CUDA_SOURCES "")
-if (LIBKRIGING_CUDA_ITERATIVE)
+if (LIBKRIGING_CUDA_CG)
     if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
         set(CMAKE_CUDA_ARCHITECTURES native)
     endif ()
@@ -23,13 +23,13 @@ if (LIBKRIGING_CUDA_ITERATIVE)
             cuda/CudaLinearAlgebra.cpp cuda/CudaLinearAlgebra.cuh)
 endif ()
 
-# Same feature, AMD/ROCm backend (ENABLE_HIP_ITERATIVE) -- UNVERIFIED, see
+# Same feature, AMD/ROCm backend (ENABLE_HIP_CG) -- UNVERIFIED, see
 # src/lib/hip/HipLinearAlgebra.hpp. Mirrors the CUDA wiring above exactly,
 # including the "kernel file stays pointer-only" rule and its reason.
 set(LIBKRIGING_HIP_SOURCES "")
-if (LIBKRIGING_HIP_ITERATIVE)
+if (LIBKRIGING_HIP_CG)
     if (${CMAKE_VERSION} VERSION_LESS "3.21")
-        message(FATAL_ERROR "ENABLE_HIP_ITERATIVE requires CMake >= 3.21 for native HIP language support "
+        message(FATAL_ERROR "ENABLE_HIP_CG requires CMake >= 3.21 for native HIP language support "
                 "(found ${CMAKE_VERSION}).")
     endif ()
     if (NOT DEFINED CMAKE_HIP_ARCHITECTURES)
@@ -57,23 +57,23 @@ if (LIBKRIGING_HIP_ITERATIVE)
             hip/HipLinearAlgebra.cpp hip/HipLinearAlgebra.hpp)
 endif ()
 
-# Intel oneAPI / SYCL backend (ENABLE_SYCL_ITERATIVE) -- UNVERIFIED, see
+# Intel oneAPI / SYCL backend (ENABLE_SYCL_CG) -- UNVERIFIED, see
 # src/lib/sycl/SyclLinearAlgebra.hpp. Single-source: only the *Kernel.cpp
 # gets -fsycl; SyclLinearAlgebra.cpp is host-only (armadillo, no SYCL
 # header) and compiled like the rest of the library, same rule as CUDA/HIP.
 set(LIBKRIGING_SYCL_SOURCES "")
-if (LIBKRIGING_SYCL_ITERATIVE)
+if (LIBKRIGING_SYCL_CG)
     set(LIBKRIGING_SYCL_SOURCES
             sycl/SyclLinearAlgebraKernel.cpp sycl/SyclLinearAlgebraKernel.hpp
             sycl/SyclLinearAlgebra.cpp sycl/SyclLinearAlgebra.hpp)
 endif ()
 
-# Apple Metal backend (ENABLE_METAL_ITERATIVE) -- UNVERIFIED, see
+# Apple Metal backend (ENABLE_METAL_CG) -- UNVERIFIED, see
 # src/lib/metal/MetalLinearAlgebra.hpp. MetalLinearAlgebra.cpp is host-only;
 # MetalLinearAlgebraKernel.cpp uses metal-cpp (METAL_CPP_DIR) and embeds the
 # .metal shader source as a string it compiles at runtime.
 set(LIBKRIGING_METAL_SOURCES "")
-if (LIBKRIGING_METAL_ITERATIVE)
+if (LIBKRIGING_METAL_CG)
     set(LIBKRIGING_METAL_SOURCES
             metal/MetalLinearAlgebraKernel.cpp metal/MetalLinearAlgebraKernel.hpp
             metal/MetalLinearAlgebra.cpp metal/MetalLinearAlgebra.hpp
@@ -95,7 +95,7 @@ add_library(Kriging
         Optim.cpp include/libKriging/Optim.hpp
         Parallel.cpp include/libKriging/Parallel.hpp
         Gpu.cpp include/libKriging/Gpu.hpp
-        IterativeMatvec.hpp
+        CGMatvec.hpp
         Random.cpp include/libKriging/Random.hpp
         LinearAlgebra.cpp include/libKriging/LinearAlgebra.hpp
         LinearAlgebraCheck.cpp
@@ -127,7 +127,7 @@ endif ()
 
 target_link_libraries(Kriging PUBLIC armadillo lbfgsb_cpp::lbfgsb_cpp) # maybe PRIVATE
 
-if (LIBKRIGING_CUDA_ITERATIVE)
+if (LIBKRIGING_CUDA_CG)
     # The batched CG scalar/vector kernels (CudaLinearAlgebraKernel.cu) stay
     # hand-written -- they replace what used to be per-column
     # cublasDdot/Daxpy/Dscal/Dnrm2 calls, which paid ncols separate launches.
@@ -141,7 +141,7 @@ if (LIBKRIGING_CUDA_ITERATIVE)
     # exports it as a link-only dependency for CMake consumers.
     target_link_libraries(Kriging PRIVATE CUDA::cudart_static ${CMAKE_DL_LIBS})
     target_include_directories(Kriging PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
-    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_CUDA_ITERATIVE)
+    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_CUDA_CG)
     # CUDA_RESOLVE_DEVICE_SYMBOLS: perform the device link inside libKriging
     # itself, so a static libKriging.a is self-contained and can be linked by
     # a non-CMake toolchain (the R package's Makevars) without an extra
@@ -166,22 +166,22 @@ else ()
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/libKriging_gpu_link_libs.txt "")
 endif ()
 
-if (LIBKRIGING_HIP_ITERATIVE)
+if (LIBKRIGING_HIP_CG)
     target_link_libraries(Kriging PUBLIC hip::host hip::device)
-    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_HIP_ITERATIVE)
+    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_HIP_CG)
 endif ()
 
-if (LIBKRIGING_SYCL_ITERATIVE)
+if (LIBKRIGING_SYCL_CG)
     # Only the kernel TU is a SYCL translation unit; SyclLinearAlgebra.cpp
     # is host-only (see its header). -fsycl must also be a link option.
     set_source_files_properties(sycl/SyclLinearAlgebraKernel.cpp PROPERTIES COMPILE_OPTIONS "-fsycl")
     target_link_options(Kriging PUBLIC -fsycl)
-    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_SYCL_ITERATIVE)
+    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_SYCL_CG)
 endif ()
 
-if (LIBKRIGING_METAL_ITERATIVE)
+if (LIBKRIGING_METAL_CG)
     if (NOT DEFINED METAL_CPP_DIR)
-        message(FATAL_ERROR "ENABLE_METAL_ITERATIVE requires -DMETAL_CPP_DIR=<path to metal-cpp headers>")
+        message(FATAL_ERROR "ENABLE_METAL_CG requires -DMETAL_CPP_DIR=<path to metal-cpp headers>")
     endif ()
     # Embed the .metal shader source as a string, compiled at runtime by
     # MTL::Device::newLibrary(source:) -- keeps lk_metal_kernels.metal the
@@ -204,7 +204,7 @@ if (LIBKRIGING_METAL_ITERATIVE)
             ${CMAKE_CURRENT_BINARY_DIR}/lk_metal_kernels_msl.hpp @ONLY)
     target_include_directories(Kriging PRIVATE ${METAL_CPP_DIR} ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(Kriging PUBLIC "-framework Metal" "-framework Foundation" "-framework QuartzCore")
-    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_METAL_ITERATIVE)
+    target_compile_definitions(Kriging PUBLIC LIBKRIGING_USE_METAL_CG)
     set_source_files_properties(metal/lk_metal_kernels.metal PROPERTIES HEADER_FILE_ONLY ON)
 endif ()
 # dlsym / dladdr of LinearAlgebra::check (backend identification)
@@ -318,11 +318,11 @@ add_library(libKriging::Kriging ALIAS Kriging)
 # the static CUDA runtime is a link-only dependency of a static libKriging.a
 # (a shared libKriging contains it); HIP is a public dependency.
 set(LIBKRIGING_CONFIG_NEEDS_CUDATOOLKIT OFF)
-if (LIBKRIGING_CUDA_ITERATIVE AND NOT BUILD_SHARED_LIBS)
+if (LIBKRIGING_CUDA_CG AND NOT BUILD_SHARED_LIBS)
     set(LIBKRIGING_CONFIG_NEEDS_CUDATOOLKIT ON)
 endif ()
 set(LIBKRIGING_CONFIG_NEEDS_HIP OFF)
-if (LIBKRIGING_HIP_ITERATIVE)
+if (LIBKRIGING_HIP_CG)
     set(LIBKRIGING_CONFIG_NEEDS_HIP ON)
 endif ()
 

@@ -6,7 +6,7 @@
 // identical algorithm, batching and preconditioner math.
 #include "HipLinearAlgebraKernel.hpp"
 
-#ifdef LIBKRIGING_USE_HIP_ITERATIVE
+#ifdef LIBKRIGING_USE_HIP_CG
 
 #include <hip/hip_runtime.h>
 
@@ -198,14 +198,14 @@ __global__ void build_cov_kernel(const double* __restrict__ Xt,
 // dR/dtheta_k block whose diagonal is EXACTLY 0 (d(cov(x,x))/dtheta_k =
 // d(1)/dtheta_k = 0, not 1) -- hard-coding "diag == 1" there silently
 // added Vc[i] where it shouldn't have, corrupting the analytic gradient
-// (caught by KrigingIterativeTest's finite-difference cross-check, which
+// (caught by KrigingCGTest's finite-difference cross-check, which
 // went from 105/105 to 98/105 with errors in the tens of thousands). The
 // plain sum here is correct for both R and dR; the resulting tiny
 // floating-point-reassociation difference against rmul_batched_kernel's
 // evaluation order (R's individual entries agree bit-for-bit -- see
 // HipLinearAlgebra.cpp's DenseCovCache doc comment -- only the summation
 // ORDER differs) is the same class of benign difference already documented
-// elsewhere in this codebase (see tests/KrigingIterativeTest.cpp's
+// elsewhere in this codebase (see tests/KrigingCGTest.cpp's
 // "dense fast path matches the matrix-free path" comment).
 __global__ void dense_matvec_kernel(const double* __restrict__ R,
                                     int n,
@@ -429,7 +429,7 @@ int smCount() {
 // enough work, and the tiled kernel's extra reduction pass + scratch
 // memory would be pure overhead). Capped at 8: each additional j-slice
 // adds a full n*ncols-sized scratch write/read pass (sum_partials_kernel),
-// and empirically (see tests/KrigingIterativeTest.cpp's Nystrom-precond
+// and empirically (see tests/KrigingCGTest.cpp's Nystrom-precond
 // comparison) a higher cap bought more parallelism than it was worth once
 // this project's own tests started noticing the added floating-point
 // reassociation from more slices.
@@ -999,4 +999,4 @@ lk_hip_lanczos_reorth_sub_launch(const double* d_V, const double* d_t, int n, in
   lanczos_reorth_sub_kernel<<<grid, block>>>(d_V, d_t, n, npr, ls, m, d_W);
 }
 
-#endif  // LIBKRIGING_USE_HIP_ITERATIVE
+#endif  // LIBKRIGING_USE_HIP_CG

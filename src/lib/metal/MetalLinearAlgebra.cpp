@@ -11,7 +11,7 @@
 
 #include "MetalLinearAlgebra.hpp"
 
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
 
 #include "MetalLinearAlgebraKernel.hpp"
 
@@ -584,4 +584,4 @@ double stochasticLogDetBatched(const arma::mat& Xt,
 
 }  // namespace LinearAlgebraMetal
 
-#endif  // LIBKRIGING_USE_METAL_ITERATIVE
+#endif  // LIBKRIGING_USE_METAL_CG

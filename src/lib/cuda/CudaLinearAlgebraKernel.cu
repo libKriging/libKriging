@@ -1,6 +1,6 @@
 #include "CudaLinearAlgebraKernel.cuh"
 
-#ifdef LIBKRIGING_USE_CUDA_ITERATIVE
+#ifdef LIBKRIGING_USE_CUDA_CG
 
 #include <cuda_runtime.h>
 
@@ -340,7 +340,7 @@ int smCount() {
 // enough work, and the tiled kernel's extra reduction pass + scratch
 // memory would be pure overhead). Capped at 8: each additional j-slice
 // adds a full n*ncols-sized scratch write/read pass (sum_partials_kernel),
-// and empirically (see tests/KrigingIterativeTest.cpp's Nystrom-precond
+// and empirically (see tests/KrigingCGTest.cpp's Nystrom-precond
 // comparison) a higher cap bought more parallelism than it was worth once
 // this project's own tests started noticing the added floating-point
 // reassociation from more slices.
@@ -889,4 +889,4 @@ extern "C" void lk_cuda_cast_f2d_launch(const float* d_in, long long count, doub
   cast_f2d_kernel<<<static_cast<unsigned int>(grid), block>>>(d_in, count, d_out);
 }
 
-#endif  // LIBKRIGING_USE_CUDA_ITERATIVE
+#endif  // LIBKRIGING_USE_CUDA_CG

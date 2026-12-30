@@ -14,7 +14,7 @@
 // Buffers hold FLOAT32 (or int32). The host file must convert: the
 // lk_metal_upload_/download_ helpers do the double<->float narrowing so the
 // truncation is explicit and localised, not a silent raw memcpy.
-#ifdef LIBKRIGING_USE_METAL_ITERATIVE
+#ifdef LIBKRIGING_USE_METAL_CG
 
 extern "C" {
 
@@ -160,6 +160,6 @@ void lk_metal_dense_matvec_launch(const void* d_R,
 
 }  // extern "C"
 
-#endif  // LIBKRIGING_USE_METAL_ITERATIVE
+#endif  // LIBKRIGING_USE_METAL_CG
 
 #endif  // LIBKRIGING_SRC_LIB_METAL_METALLINEARALGEBRAKERNEL_HPP
