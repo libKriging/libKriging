@@ -188,7 +188,7 @@ end
 % Test 9: save / load
 % -----------------------------------------------------------------------
 try
-    f = [tempname(), ".json"];
+    f = [tempname(), '.json'];  % char: with a string, MATLAB makes a 1 x 2 string array
     models = {"pca(0.999)", "shared", "separable(matern5_2)"};
     for i = 1:numel(models)
         k = MultiOutputKriging("matern5_2", models{i});
