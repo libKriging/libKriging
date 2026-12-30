@@ -106,7 +106,7 @@ option(ENABLE_COVERAGE "Enable coverage target" OFF)
 option(ENABLE_MEMCHECK "Enable memcheck on tests" OFF)
 option(SANITIZE "Enable sanitize feature" OFF) # could be THREAD, ADDRESS or LEAK
 option(LBFGSB_SHOW_BUILD OFF)
-# GPU acceleration of the iterative method (method "cg(...)"), one
+# GPU acceleration of the CG method (method "cg(...)"), one
 # option per backend, each ON / OFF / AUTO (AUTO: enabled iff its toolchain --
 # and, for HIP, an AMD GPU -- is found at configure time). Default OFF for
 # every backend: the default build and the published packages are CPU only;
@@ -124,13 +124,13 @@ option(LBFGSB_SHOW_BUILD OFF)
 set(ENABLE_GPU_ITERATIVE "" CACHE STRING
         "Override every GPU backend option: AUTO (detect all), OFF (CPU only), or empty (use ENABLE_<BACKEND>_ITERATIVE)")
 set(ENABLE_CUDA_ITERATIVE "OFF" CACHE STRING
-        "CUDA backend of the iterative method: ON, OFF or AUTO (if a CUDA toolkit is found)")
+        "CUDA backend of the CG method: ON, OFF or AUTO (if a CUDA toolkit is found)")
 set(ENABLE_HIP_ITERATIVE "OFF" CACHE STRING
-        "HIP/ROCm backend of the iterative method: ON, OFF or AUTO (if ROCm and an AMD GPU are found)")
+        "HIP/ROCm backend of the CG method: ON, OFF or AUTO (if ROCm and an AMD GPU are found)")
 set(ENABLE_SYCL_ITERATIVE "OFF" CACHE STRING
-        "SYCL/oneAPI backend of the iterative method (UNVERIFIED): ON, OFF or AUTO (if the compiler accepts -fsycl)")
+        "SYCL/oneAPI backend of the CG method (UNVERIFIED): ON, OFF or AUTO (if the compiler accepts -fsycl)")
 set(ENABLE_METAL_ITERATIVE "OFF" CACHE STRING
-        "Apple Metal backend of the iterative method: ON, OFF or AUTO (macOS with metal-cpp headers)")
+        "Apple Metal backend of the CG method: ON, OFF or AUTO (macOS with metal-cpp headers)")
 
 set(PYBIND11_PYTHON_VERSION 3.7)
 

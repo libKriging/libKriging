@@ -182,7 +182,7 @@ positional-argument-style API), following the same pattern as
 libKriging, then highlight one competitor-specific feature (e.g. DACE's
 regression/correlation model grid) against a matching libKriging option.
 
-## Iterative (matrix-free) method and GPU
+## CG (matrix-free) method and GPU
 
 ```matlab
 k = Kriging(y, X, "matern5_2", "constant", false, "BFGS", "LL", [], "none", [], "cg");
@@ -191,5 +191,5 @@ ll = k.logLikelihood("cg");
 % "cg(400)": rank of the preconditioner, the only argument (default min(n, 200)); raise it when n is large
 Gpu.active_backend()        % "none" in a CPU-only build
 Gpu.set_enabled(false)
-LinearAlgebra.set_iterative_dense_max_mb(0)   % CPU matrix-free products
+LinearAlgebra.set_cg_dense_max_mb(0)   % CPU matrix-free products
 ```

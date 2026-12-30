@@ -273,7 +273,7 @@ ValueError: use objective="LL" with method="vecchia(m)" / "nystrom(k)".)pbdoc")
 "vecchia" / "vecchia(m)" (local Vecchia predictor, usable after any fit), "nystrom" (needs a
 method="nystrom" fit) or "cg" / "cg(rank)" (matrix-free conjugate gradient, usable
 after any fit without noise); the approximate methods return mean / stdev only. Nothing is
-chosen implicitly: on a Vecchia, Nystrom or iterative fit, "exact" raises.)pbdoc")
+chosen implicitly: on a Vecchia, Nystrom or CG fit, "exact" raises.)pbdoc")
       .def_static("subsetOfData",
                   &PyKriging::subsetOfData,
                   py::arg("X"),
@@ -722,7 +722,7 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       .def_static("set_chol_warning", &LinearAlgebra::set_chol_warning, py::arg("warn"))
       .def_static("check_chol_rcond", &LinearAlgebra::check_chol_rcond, py::arg("check"))
       .def_static("chol_rcond_checked", &LinearAlgebra::chol_rcond_checked)
-      // iterative method: warning of a CG solve stopped before its tolerance,
+      // CG method: warning of a CG solve stopped before its tolerance,
       // automatic Nystrom preconditioner of predict, host-memory budget of the
       // dense correlation matrix (MiB, 0: matrix-free)
       .def_static("set_cg_warning", &LinearAlgebra::set_cg_warning, py::arg("warn"))
@@ -731,10 +731,10 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       .def_static(
           "set_cg_auto_precond_min_captured", &LinearAlgebra::set_cg_auto_precond_min_captured, py::arg("fraction"))
       .def_static("get_cg_auto_precond_min_captured", &LinearAlgebra::get_cg_auto_precond_min_captured)
-      .def_static("get_iterative_dense_max_mb", &LinearAlgebra::get_iterative_dense_max_mb)
-      .def_static("set_iterative_dense_max_mb", &LinearAlgebra::set_iterative_dense_max_mb, py::arg("mb"));
+      .def_static("get_cg_dense_max_mb", &LinearAlgebra::get_cg_dense_max_mb)
+      .def_static("set_cg_dense_max_mb", &LinearAlgebra::set_cg_dense_max_mb, py::arg("mb"));
 
-  // Gpu class - GPU backend of the iterative method (CPU-only build: no
+  // Gpu class - GPU backend of the CG method (CPU-only build: no
   // backend, settings without effect)
   py::class_<Gpu>(m, "Gpu")
       .def_static("compiled_backends", &Gpu::compiled_backends)

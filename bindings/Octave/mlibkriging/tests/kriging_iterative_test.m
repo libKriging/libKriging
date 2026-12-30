@@ -18,7 +18,7 @@ ke = Kriging(y, X, "matern5_2", "constant", false, "none", "LL", p);
 assert(max(abs(m_ex - m_cg)) < 1e-5 * std(y));
 assert(max(abs(s_ex - s_cg)) < 1e-4 * std(y));
 
-% iterative fit: no exact factorization, explicit method at every step
+% CG fit: no exact factorization, explicit method at every step
 k = Kriging(y, X, "matern5_2", "constant", false, "BFGS", "LL", [], "none", [], "cg(8)");
 assert(strcmp(k.method(), "cg(8)"));
 [m, s] = k.predict(Xn, true, false, false, "cg");
@@ -60,10 +60,10 @@ mb = Gpu.get_dense_max_mb();
 Gpu.set_dense_max_mb(0);
 assert(Gpu.get_dense_max_mb() == 0);
 Gpu.set_dense_max_mb(mb);
-hmb = LinearAlgebra.get_iterative_dense_max_mb();
-LinearAlgebra.set_iterative_dense_max_mb(0);
-assert(LinearAlgebra.get_iterative_dense_max_mb() == 0);
-LinearAlgebra.set_iterative_dense_max_mb(hmb);
+hmb = LinearAlgebra.get_cg_dense_max_mb();
+LinearAlgebra.set_cg_dense_max_mb(0);
+assert(LinearAlgebra.get_cg_dense_max_mb() == 0);
+LinearAlgebra.set_cg_dense_max_mb(hmb);
 LinearAlgebra.set_cg_warning(true);
 LinearAlgebra.set_cg_auto_precond(false);
 assert(! LinearAlgebra.get_cg_auto_precond());

@@ -113,15 +113,15 @@ double linalg_get_cg_auto_precond_min_captured() {
 //' @rdname linalg_settings
 //' @export
 // [[Rcpp::export]]
-int linalg_get_iterative_dense_max_mb() {
-  return LinearAlgebra::get_iterative_dense_max_mb();
+int linalg_get_cg_dense_max_mb() {
+  return LinearAlgebra::get_cg_dense_max_mb();
 }
 
 //' @rdname linalg_settings
 //' @export
 // [[Rcpp::export]]
-void linalg_set_iterative_dense_max_mb(int mb) {
-  LinearAlgebra::set_iterative_dense_max_mb(mb);
+void linalg_set_cg_dense_max_mb(int mb) {
+  LinearAlgebra::set_cg_dense_max_mb(mb);
 }
 
 // [[Rcpp::export]]

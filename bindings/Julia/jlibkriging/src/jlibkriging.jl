@@ -1772,9 +1772,9 @@ chol_rcond_checked() = ccall(dlsym(_lk(), :lk_linalg_chol_rcond_checked), Cint, 
     set_cg_warning(warn::Bool)
     get_cg_auto_precond() / set_cg_auto_precond(on::Bool)
     get_cg_auto_precond_min_captured() / set_cg_auto_precond_min_captured(fraction)
-    get_iterative_dense_max_mb() / set_iterative_dense_max_mb(mb)
+    get_cg_dense_max_mb() / set_cg_dense_max_mb(mb)
 
-Iterative method (`method = "cg(rank)"`): warning of a conjugate-gradient
+CG method (`method = "cg(rank)"`): warning of a conjugate-gradient
 solve stopped before its tolerance, automatic Nystrom preconditioner of its
 predictor (default true) and fraction of the trace of the correlation matrix it
 must capture to be kept (in [0, 1], default 0.5), host-memory budget (MiB) of the dense correlation matrix (0:
@@ -1785,8 +1785,8 @@ set_cg_auto_precond(on::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_c
 get_cg_auto_precond() = ccall(dlsym(_lk(), :lk_linalg_get_cg_auto_precond), Cint, ()) != 0
 set_cg_auto_precond_min_captured(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_auto_precond_min_captured), Cint, (Cdouble,), x))
 get_cg_auto_precond_min_captured() = ccall(dlsym(_lk(), :lk_linalg_get_cg_auto_precond_min_captured), Cdouble, ())
-get_iterative_dense_max_mb() = Int(ccall(dlsym(_lk(), :lk_linalg_get_iterative_dense_max_mb), Cint, ()))
-set_iterative_dense_max_mb(mb::Integer) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_iterative_dense_max_mb), Cint, (Cint,), mb))
+get_cg_dense_max_mb() = Int(ccall(dlsym(_lk(), :lk_linalg_get_cg_dense_max_mb), Cint, ()))
+set_cg_dense_max_mb(mb::Integer) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_dense_max_mb), Cint, (Cint,), mb))
 
 """
     jlibkriging.Optim
@@ -1861,7 +1861,7 @@ end # module Parallel
 """
     jlibkriging.Gpu
 
-GPU backend of the iterative method (`method = "cg(rank)"`), Gpu.hpp:
+GPU backend of the CG method (`method = "cg(rank)"`), Gpu.hpp:
 the same settings as the `Gpu` static methods of the other bindings. A
 CPU-only build (the default) reports no backend and its settings have no
 effect.
@@ -1899,7 +1899,7 @@ export get_chol_jitter, set_chol_jitter, get_num_nugget, set_num_nugget, lineara
 export set_chol_warning, check_chol_rcond, chol_rcond_checked
 export set_cg_warning, get_cg_auto_precond, set_cg_auto_precond
 export get_cg_auto_precond_min_captured, set_cg_auto_precond_min_captured
-export get_iterative_dense_max_mb, set_iterative_dense_max_mb
+export get_cg_dense_max_mb, set_cg_dense_max_mb
 export nb_groups, aggregation, beta0, groups, set_predict_chunk!, set_warp_subsample!
 export fit!, predict, subsetOfData, simulate, update!, update_simulate, save, summary
 export load, load_kriging, load_warp_kriging, load_mlp_kriging, load_nested_kriging

@@ -173,7 +173,7 @@ class CMakeBuild(build_ext):
                       f'-DKRIGING_VERSION={self.distribution.get_version()}'
                       ]
 
-        # GPU backends of the iterative method: the CMake defaults are OFF (CPU
+        # GPU backends of the CG method: the CMake defaults are OFF (CPU
         # only, the published wheels); the "gpu" variant detects every backend
         # of the building machine (ENABLE_GPU_ITERATIVE=AUTO). The environment
         # variables ENABLE_GPU_ITERATIVE / ENABLE_<BACKEND>_ITERATIVE override.

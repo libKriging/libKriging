@@ -105,7 +105,7 @@ if ! cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" "${CMAKE_ARGS[@]}" > "${BUILD_DIR}
   echo "CMake configuration failed (full log: ${BUILD_DIR}.configure.log)" >&2
   exit 1
 fi
-grep -E "iterative backend|binding (enabled|available)" "${BUILD_DIR}.configure.log" || true
+grep -E "CG backend|binding (enabled|available)" "${BUILD_DIR}.configure.log" || true
 echo "== Building and installing into ${PREFIX}"
 cmake --build "${BUILD_DIR}" --target install --parallel "${JOBS}"
 
@@ -120,7 +120,7 @@ fi
 
 echo
 echo "== Done. GPU backends:"
-grep -E "iterative backend" "${BUILD_DIR}.configure.log" | sed 's/^-- /   /'
+grep -E "CG backend" "${BUILD_DIR}.configure.log" | sed 's/^-- /   /'
 echo
 echo "Use it:"
 echo "  C++:    find_package(libKriging CONFIG) with CMAKE_PREFIX_PATH=${PREFIX}; link libKriging::Kriging"

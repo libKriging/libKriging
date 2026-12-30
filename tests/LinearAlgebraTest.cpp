@@ -28,10 +28,10 @@ arma::mat make_pd_matrix(arma::uword n, unsigned int seed) {
 TEST_CASE("LinearAlgebra::safe_chol_lower - single thread", "[LinearAlgebra]") {
   arma::mat M = make_pd_matrix(10, 42);
   arma::mat L = LinearAlgebra::safe_chol_lower(M);
-  
+
   REQUIRE(L.n_rows == 10);
   REQUIRE(L.n_cols == 10);
-  
+
   // Check that L*L' = M
   arma::mat reconstructed = L * L.t();
   REQUIRE(arma::approx_equal(reconstructed, M, "absdiff", 1e-10));
@@ -40,16 +40,16 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - single thread", "[LinearAlgebra]") {
 TEST_CASE("LinearAlgebra::safe_chol_lower - concurrent access", "[LinearAlgebra][threading]") {
   const int n_threads = 20;
   const int n_size = 50;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> inputs(n_threads);
-  
+
   // Create different matrices for each thread
   for (int i = 0; i < n_threads; i++) {
     inputs[i] = make_pd_matrix(n_size, 100 + i);
   }
-  
+
   // Launch threads
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &inputs, &results]() {
@@ -62,12 +62,12 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - concurrent access", "[LinearAlgebra]
       }
     });
   }
-  
+
   // Wait for all threads
   for (auto& t : threads) {
     t.join();
   }
-  
+
   // Check all succeeded
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
@@ -77,16 +77,16 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - concurrent access", "[LinearAlgebra]
 TEST_CASE("LinearAlgebra::safe_chol_lower - varying sizes", "[LinearAlgebra][threading]") {
   const int n_threads = 20;
   std::vector<int> sizes = {5, 10, 20, 30, 50, 100};
-  
+
   for (auto size : sizes) {
     std::vector<std::thread> threads;
     std::vector<int> results(n_threads, 0);
     std::vector<arma::mat> inputs(n_threads);
-    
+
     for (int i = 0; i < n_threads; i++) {
       inputs[i] = make_pd_matrix(size, 200 + i * n_threads + size);
     }
-    
+
     for (int i = 0; i < n_threads; i++) {
       threads.emplace_back([i, &inputs, &results]() {
         try {
@@ -98,11 +98,11 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - varying sizes", "[LinearAlgebra][thr
         }
       });
     }
-    
+
     for (auto& t : threads) {
       t.join();
     }
-    
+
     for (int i = 0; i < n_threads; i++) {
       REQUIRE(results[i]);
     }
@@ -112,18 +112,18 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - varying sizes", "[LinearAlgebra][thr
 TEST_CASE("LinearAlgebra::solve - concurrent access", "[LinearAlgebra][threading]") {
   const int n_threads = 20;
   const int n_size = 50;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> A_matrices(n_threads);
   std::vector<arma::mat> B_matrices(n_threads);
-  
+
   for (int i = 0; i < n_threads; i++) {
     A_matrices[i] = make_pd_matrix(n_size, 300 + i);
     arma::arma_rng::set_seed(400 + i);
     B_matrices[i] = arma::randn<arma::mat>(n_size, 5);
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &A_matrices, &B_matrices, &results]() {
       try {
@@ -135,11 +135,11 @@ TEST_CASE("LinearAlgebra::solve - concurrent access", "[LinearAlgebra][threading
       }
     });
   }
-  
+
   for (auto& t : threads) {
     t.join();
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
   }
@@ -148,18 +148,18 @@ TEST_CASE("LinearAlgebra::solve - concurrent access", "[LinearAlgebra][threading
 TEST_CASE("LinearAlgebra::rsolve - concurrent access", "[LinearAlgebra][threading]") {
   const int n_threads = 20;
   const int n_size = 50;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> A_matrices(n_threads);
   std::vector<arma::mat> B_matrices(n_threads);
-  
+
   for (int i = 0; i < n_threads; i++) {
     A_matrices[i] = make_pd_matrix(n_size, 500 + i);
     arma::arma_rng::set_seed(600 + i);
     B_matrices[i] = arma::randn<arma::mat>(5, n_size);
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &A_matrices, &B_matrices, &results]() {
       try {
@@ -171,11 +171,11 @@ TEST_CASE("LinearAlgebra::rsolve - concurrent access", "[LinearAlgebra][threadin
       }
     });
   }
-  
+
   for (auto& t : threads) {
     t.join();
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
   }
@@ -185,16 +185,16 @@ TEST_CASE("LinearAlgebra::crossprod - concurrent access", "[LinearAlgebra][threa
   const int n_threads = 20;
   const int n_rows = 100;
   const int n_cols = 50;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> matrices(n_threads);
-  
+
   for (int i = 0; i < n_threads; i++) {
     arma::arma_rng::set_seed(700 + i);
     matrices[i] = arma::randn<arma::mat>(n_rows, n_cols);
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &matrices, &results]() {
       try {
@@ -206,11 +206,11 @@ TEST_CASE("LinearAlgebra::crossprod - concurrent access", "[LinearAlgebra][threa
       }
     });
   }
-  
+
   for (auto& t : threads) {
     t.join();
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
   }
@@ -220,16 +220,16 @@ TEST_CASE("LinearAlgebra::tcrossprod - concurrent access", "[LinearAlgebra][thre
   const int n_threads = 20;
   const int n_rows = 50;
   const int n_cols = 100;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> matrices(n_threads);
-  
+
   for (int i = 0; i < n_threads; i++) {
     arma::arma_rng::set_seed(800 + i);
     matrices[i] = arma::randn<arma::mat>(n_rows, n_cols);
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &matrices, &results]() {
       try {
@@ -241,11 +241,11 @@ TEST_CASE("LinearAlgebra::tcrossprod - concurrent access", "[LinearAlgebra][thre
       }
     });
   }
-  
+
   for (auto& t : threads) {
     t.join();
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
   }
@@ -254,18 +254,18 @@ TEST_CASE("LinearAlgebra::tcrossprod - concurrent access", "[LinearAlgebra][thre
 TEST_CASE("LinearAlgebra::diagABA - concurrent access", "[LinearAlgebra][threading]") {
   const int n_threads = 20;
   const int n_size = 50;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> A_matrices(n_threads);
   std::vector<arma::mat> B_matrices(n_threads);
-  
+
   for (int i = 0; i < n_threads; i++) {
     arma::arma_rng::set_seed(900 + i);
     A_matrices[i] = arma::randn<arma::mat>(n_size, n_size);
     B_matrices[i] = make_pd_matrix(n_size, 1000 + i);
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &A_matrices, &B_matrices, &results]() {
       try {
@@ -278,11 +278,11 @@ TEST_CASE("LinearAlgebra::diagABA - concurrent access", "[LinearAlgebra][threadi
       }
     });
   }
-  
+
   for (auto& t : threads) {
     t.join();
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
   }
@@ -293,18 +293,18 @@ TEST_CASE("LinearAlgebra::chol_block - concurrent access", "[LinearAlgebra][thre
   const int n_old = 30;
   const int n_new = 20;
   const int n_total = n_old + n_new;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> C_matrices(n_threads);
   std::vector<arma::mat> Loo_matrices(n_threads);
-  
+
   for (int i = 0; i < n_threads; i++) {
     C_matrices[i] = make_pd_matrix(n_total, 1100 + i);
     arma::mat C_old = C_matrices[i].submat(0, 0, n_old - 1, n_old - 1);
     Loo_matrices[i] = arma::chol(C_old, "lower");
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, n_old, &C_matrices, &Loo_matrices, &results]() {
       try {
@@ -316,11 +316,11 @@ TEST_CASE("LinearAlgebra::chol_block - concurrent access", "[LinearAlgebra][thre
       }
     });
   }
-  
+
   for (auto& t : threads) {
     t.join();
   }
-  
+
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
   }
@@ -441,10 +441,10 @@ TEST_CASE("LinearAlgebra - rapid fire varying sizes", "[LinearAlgebra][threading
         arma::mat expected_cp = A.t() * A;
         arma::mat expected_tcp = A.t() * A;
 
-        results[i] = arma::approx_equal(reconstructed, M, "absdiff", 1e-8) &&
-                     arma::approx_equal(check_solve, B, "absdiff", 1e-8) &&
-                     arma::approx_equal(cp, expected_cp, "absdiff", 1e-10) &&
-                     arma::approx_equal(tcp, expected_tcp, "absdiff", 1e-10);
+        results[i] = arma::approx_equal(reconstructed, M, "absdiff", 1e-8)
+                     && arma::approx_equal(check_solve, B, "absdiff", 1e-8)
+                     && arma::approx_equal(cp, expected_cp, "absdiff", 1e-10)
+                     && arma::approx_equal(tcp, expected_tcp, "absdiff", 1e-10);
       } catch (...) {
         results[i] = 0;
       }
@@ -463,24 +463,24 @@ TEST_CASE("LinearAlgebra - rapid fire varying sizes", "[LinearAlgebra][threading
 TEST_CASE("LinearAlgebra::safe_chol_lower - nearly singular matrix", "[LinearAlgebra][chol][edge]") {
   // Create a matrix that is nearly singular (very small eigenvalue)
   arma::mat M = make_pd_matrix(10, 42);
-  
+
   // Make it nearly singular by reducing one eigenvalue
   arma::vec eigval;
   arma::mat eigvec;
   arma::eig_sym(eigval, eigvec, M);
-  
+
   // Set the smallest eigenvalue to a very small value
   eigval(0) = 1e-12;
-  
+
   // Reconstruct the matrix
   M = eigvec * arma::diagmat(eigval) * eigvec.t();
-  
+
   // This should trigger the numerical nugget addition
   arma::mat L = LinearAlgebra::safe_chol_lower(M);
-  
+
   REQUIRE(L.n_rows == 10);
   REQUIRE(L.n_cols == 10);
-  
+
   // The Cholesky decomposition should succeed (with added nugget)
   arma::mat reconstructed = L * L.t();
   // Due to nugget addition, this won't be exact but should be close
@@ -490,17 +490,17 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - nearly singular matrix", "[LinearAlg
 TEST_CASE("LinearAlgebra::safe_chol_lower - matrix with small negative eigenvalue", "[LinearAlgebra][chol][edge]") {
   // Create a matrix that should be PD but has a tiny negative eigenvalue due to numerical errors
   arma::mat M = make_pd_matrix(8, 123);
-  
+
   arma::vec eigval;
   arma::mat eigvec;
   arma::eig_sym(eigval, eigvec, M);
-  
+
   // Make one eigenvalue slightly negative (simulating numerical error)
   eigval(0) = -1e-14;
-  
+
   // Reconstruct
   M = eigvec * arma::diagmat(eigval) * eigvec.t();
-  
+
   // Should handle this gracefully with numerical nugget
   REQUIRE_NOTHROW([&]() {
     arma::mat L = LinearAlgebra::safe_chol_lower(M);
@@ -511,20 +511,20 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - matrix with small negative eigenvalu
 TEST_CASE("LinearAlgebra::safe_chol_lower - ill-conditioned matrix", "[LinearAlgebra][chol][edge]") {
   // Create an ill-conditioned matrix (large condition number)
   arma::mat M = make_pd_matrix(10, 456);
-  
+
   arma::vec eigval;
   arma::mat eigvec;
   arma::eig_sym(eigval, eigvec, M);
-  
+
   // Create large condition number: max/min eigenvalue ratio ~ 1e15
   eigval = arma::linspace<arma::vec>(1e-14, 1.0, 10);
-  
+
   // Reconstruct
   M = eigvec * arma::diagmat(eigval) * eigvec.t();
-  
+
   // Should handle with numerical nugget
   arma::mat L = LinearAlgebra::safe_chol_lower(M);
-  
+
   REQUIRE(L.n_rows == 10);
   REQUIRE(L.n_cols == 10);
 }
@@ -533,13 +533,13 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - rank deficient approximation", "[Lin
   // Create a nearly rank-deficient matrix
   arma::mat A = arma::randn<arma::mat>(10, 3);
   arma::mat M = A * A.t();  // Rank 3 matrix
-  
+
   // Add small diagonal to make it "almost" full rank
   M.diag() += 1e-13;
-  
+
   // This should require multiple nugget additions
   arma::mat L = LinearAlgebra::safe_chol_lower(M);
-  
+
   REQUIRE(L.n_rows == 10);
   REQUIRE(L.n_cols == 10);
 }
@@ -548,12 +548,12 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - correlation-like matrix near singula
   // Create a correlation-like matrix that's nearly singular (almost collinear data)
   const int n = 5;
   arma::mat M = arma::mat(n, n, arma::fill::ones);
-  
+
   // Set diagonal to 1 (correlation matrix)
   M.diag().ones();
-  
+
   // Make off-diagonal elements very close to 1 (almost collinear)
-  M.fill(1.0-1e-20);
+  M.fill(1.0 - 1e-20);
   M.diag().ones();
 
   // Enable warnings for nugget addition
@@ -577,27 +577,27 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - correlation-like matrix near singula
 TEST_CASE("LinearAlgebra::safe_chol_lower - near-singular concurrent", "[LinearAlgebra][chol][edge][threading]") {
   const int n_threads = 10;
   const int n_size = 15;
-  
+
   std::vector<std::thread> threads;
   std::vector<int> results(n_threads, 0);
   std::vector<arma::mat> inputs(n_threads);
-  
+
   // Create different near-singular matrices for each thread
   for (int i = 0; i < n_threads; i++) {
     arma::mat M = make_pd_matrix(n_size, 2000 + i);
-    
+
     // Make it near-singular
     arma::vec eigval;
     arma::mat eigvec;
     arma::eig_sym(eigval, eigvec, M);
-    
+
     // Set smallest eigenvalues to very small values
     eigval(0) = 1e-13;
     eigval(1) = 1e-12;
-    
+
     inputs[i] = eigvec * arma::diagmat(eigval) * eigvec.t();
   }
-  
+
   // Launch threads
   for (int i = 0; i < n_threads; i++) {
     threads.emplace_back([i, &inputs, &results]() {
@@ -609,12 +609,12 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - near-singular concurrent", "[LinearA
       }
     });
   }
-  
+
   // Wait for all threads
   for (auto& t : threads) {
     t.join();
   }
-  
+
   // Check all succeeded
   for (int i = 0; i < n_threads; i++) {
     REQUIRE(results[i]);
@@ -626,36 +626,34 @@ TEST_CASE("LinearAlgebra::safe_chol_lower - extremely small eigenvalues", "[Line
   const int n = 10;
   arma::arma_rng::set_seed(789);
   arma::mat eigvec = arma::orth(arma::randn<arma::mat>(n, n));
-  
+
   // Eigenvalues from 1e-16 to 1
   arma::vec eigval = arma::vec(n);
   for (int i = 0; i < n; i++) {
     eigval(i) = std::pow(10.0, -16.0 + i * 1.6);  // 1e-16 to 1
   }
-  
+
   arma::mat M = eigvec * arma::diagmat(eigval) * eigvec.t();
-  
+
   // Should handle with multiple nugget additions
   arma::mat L;
-  REQUIRE_NOTHROW([&]() {
-    L = LinearAlgebra::safe_chol_lower(M);
-  }());
-  
+  REQUIRE_NOTHROW([&]() { L = LinearAlgebra::safe_chol_lower(M); }());
+
   REQUIRE(L.n_rows == n);
 }
 
 TEST_CASE("LinearAlgebra::safe_chol_lower - asymmetric numerical errors", "[LinearAlgebra][chol][edge]") {
   // Create a matrix that should be symmetric but has small asymmetric errors
   arma::mat M = make_pd_matrix(8, 999);
-  
+
   // Add small asymmetric perturbation
   arma::arma_rng::set_seed(1111);
   arma::mat noise = arma::randn<arma::mat>(8, 8) * 1e-14;
   M += noise;
-  
+
   // Symmetrize it (as would happen in practice)
   M = (M + M.t()) / 2.0;
-  
+
   // Should still work
   arma::mat L = LinearAlgebra::safe_chol_lower(M);
 
@@ -897,7 +895,7 @@ TEST_CASE("LinearAlgebra::WoodburyFactorization::whitenL/whitenLt give a factor 
   // factor L of P = D + U U' with L L' == P. Two consequences must hold:
   //   whitenLt(whitenL(B)) == P^-1 B  (== WoodburyFactorization::solve(B))
   //   Rtilde = L^-1 R L^-T is symmetric with logdet(Rtilde) = logdet(R) - logdet(P)
-  // -- the identity Kriging::_logLikelihoodIterative relies on to run its SLQ
+  // -- the identity Kriging::_logLikelihoodCG relies on to run its SLQ
   // log-determinant on the well-conditioned whitened operator.
   const arma::uword n = 45;
   const arma::uword k = 7;

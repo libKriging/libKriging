@@ -31,7 +31,7 @@ test_that("predict method cg matches the exact predictor on an exact fit", {
   expect_lt(max(abs(p_ex$mean - p_pc$mean)), 1e-5 * sd(d$y))
 })
 
-test_that("iterative fit: no exact factorization, explicit method, save / load", {
+test_that("CG fit: no exact factorization, explicit method, save / load", {
   d <- make_data(40)
   k <- make_model(d$y, d$X, method = "cg(4)")
   expect_equal(k$method(), "cg(4)")
@@ -49,7 +49,7 @@ test_that("iterative fit: no exact factorization, explicit method, save / load",
   expect_equal(logLikelihood(kl, method = "cg"), ll, tolerance = 1e-10)
 })
 
-test_that("iterative restrictions raise", {
+test_that("CG restrictions raise", {
   d <- make_data(20)
   expect_error(Kriging(d$y, d$X, "matern5_2", objective = "LOO", method = "cg"))
   expect_error(Kriging(d$y, d$X, "matern5_2", noise = "nugget", method = "cg"))
@@ -67,7 +67,7 @@ test_that("WarpKriging predict method cg matches the exact predictor", {
   expect_lt(max(abs(p_ex$stdev - p_cg$stdev)), 1e-4 * sd(y))
 })
 
-test_that("Gpu and LinearAlgebra iterative settings", {
+test_that("Gpu and LinearAlgebra CG settings", {
   expect_true(is.character(gpu_compiled_backends()))
   expect_true(gpu_active_backend() %in% c("none", "cuda", "hip", "sycl", "metal"))
   enabled <- gpu_get_enabled()
@@ -80,10 +80,10 @@ test_that("Gpu and LinearAlgebra iterative settings", {
   expect_equal(gpu_get_dense_max_mb(), 0)
   expect_error(gpu_set_dense_max_mb(-1))
   gpu_set_dense_max_mb(mb)
-  host_mb <- linalg_get_iterative_dense_max_mb()
-  linalg_set_iterative_dense_max_mb(0)
-  expect_equal(linalg_get_iterative_dense_max_mb(), 0)
-  linalg_set_iterative_dense_max_mb(host_mb)
+  host_mb <- linalg_get_cg_dense_max_mb()
+  linalg_set_cg_dense_max_mb(0)
+  expect_equal(linalg_get_cg_dense_max_mb(), 0)
+  linalg_set_cg_dense_max_mb(host_mb)
   linalg_set_cg_warning(TRUE)
   linalg_set_cg_auto_precond(FALSE)
   expect_false(linalg_get_cg_auto_precond())

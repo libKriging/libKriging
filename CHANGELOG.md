@@ -24,28 +24,28 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   heterogeneous noise, `simulate` and `update_simulate` raise an explicit error. The spec is
   stored by `save` (probes and preconditioner landmarks rebuilt at `load`).
   `predict(..., method = "cg(rank)")` also applies to an exact fit and to `WarpKriging` /
-  `MLPKriging`. `Kriging::logLikelihoodIterativeFun`, `iterative_nprobe`, `is_iterative_light`,
-  `iterative_cg_converged`. The matrix-vector products run under the thread budget with a
+  `MLPKriging`. `Kriging::logLikelihoodCGFun`, `cg_nprobe`, `is_cg_light`,
+  `cg_converged`. The matrix-vector products run under the thread budget with a
   result independent of the number of threads. The fit is preconditioned (Nystrom, rank
   `min(n, 200)` unless given, 0: none) and the trace of the gradient is
   estimated in the preconditioner's coordinates: within a few percent of the exact gradient up to
   cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
   (`Optim::set_theta_upper_limit_factor`).
-- **GPU backends of the iterative method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
+- **GPU backends of the CG method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
   CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_ITERATIVE` (`ON` / `OFF` / `AUTO`, default `OFF`:
   CPU-only default build and packages) and `ENABLE_GPU_ITERATIVE` (`AUTO` / `OFF` for the four),
   resolved by `cmake/gpu.cmake`. `Gpu` settings on the model of `Parallel` (`libKriging/Gpu.hpp`):
   `set_enabled`, `set_dense_max_mb`, `set_mixed_precision`, `set_verbose`,
   `set_cublas_library`, read only `compiled_backends`, `available`, `active_backend`;
-  `LinearAlgebra::set_iterative_dense_max_mb` for the CPU dense fast path. No environment variable is
+  `LinearAlgebra::set_cg_dense_max_mb` for the CPU dense fast path. No environment variable is
   read (`docs/Settings.md`). `find_package(libKriging CONFIG)` finds the CUDA toolkit of a
   static CUDA build and the HIP runtime.
-- **Bindings of the iterative method and of `Gpu`**: `predict(..., method)` on `WarpKriging` /
+- **Bindings of the CG method and of `Gpu`**: `predict(..., method)` on `WarpKriging` /
   `MLPKriging` (`"exact"` or `"cg(rank)"`) in every binding; `Gpu` settings (Python / Octave
   `Gpu.*`, Julia `jlibkriging.Gpu.*`, R `gpu_*`); `LinearAlgebra` `set_cg_warning`,
   `set/get_cg_auto_precond`, `set/get_cg_auto_precond_min_captured`,
-  `set/get_iterative_dense_max_mb` (R `linalg_*`). Binding API check: `Gpu`
-  scope, smoke round trips of the new settings; the iterative accessors of `Kriging` are PENDING
+  `set/get_cg_dense_max_mb` (R `linalg_*`). Binding API check: `Gpu`
+  scope, smoke round trips of the new settings; the CG accessors of `Kriging` are PENDING
   (#435) like their Vecchia / Nystrom counterparts.
 - **`-gpu` packages**: `pylibkriging-gpu` (source distribution, `LIBKRIGING_PY_VARIANT=gpu`,
   `tools/release/python-sdist-gpu.sh`) and the `libKriging-gpu_<version>_src.tar.gz` release asset

@@ -93,13 +93,13 @@ Ask, in order:
      the preconditioner; raise it for large n (400 from n = 2000). On CPU,
      slower than exact at n ≤ 2000. `predict(..., method="cg")` also works
      on an exact fit and on `WarpKriging` / `MLPKriging`. See
-     [Iterative.md](../../docs/math/Iterative.md).
+     [CG.md](../../docs/math/CG.md).
    - The method is explicit at every later step, never inferred from the
      fit: `predict` / `simulate` / `logLikelihood` / `leaveOneOut` /
      `leaveOneOutVec` / `logMargPost` take
      `method="exact"` (default), `"vecchia"` / `"vecchia(m)"`,
      `"nystrom"` or `"cg"` (`predict` / `logLikelihood` only). A
-     Vecchia, Nystrom or iterative fit holds no exact factorization, so
+     Vecchia, Nystrom or CG fit holds no exact factorization, so
      pass `method="vecchia"` / `"nystrom"` / `"cg"` there (or `k.method()` as
      is) — `"exact"` raises; approximate methods give mean / stdev only.
      For the exact model at the fitted θ, make a separate exact fit with
@@ -265,7 +265,7 @@ competitor's specific features (DiceKriging's `knots` warp, RobustGaSP's
 LMP objective, SMT's KPLS reduction, OpenTURNS's joint conditional
 simulation, GPy's inducing points, scikit-learn's `WhiteKernel`, GPflow's
 HMC hyperparameters, GaussianProcesses.jl's composable kernels, GPyTorch's
-iterative/GPU scalability vs. `method="nystrom(k)"`) — see the
+CG/GPU scalability vs. `method="nystrom(k)"`) — see the
 notebooks under `docs/comparisons/libKriging_vs_*.ipynb`. Each ends with an
 argument-correspondence table between libKriging and the competitor's API,
 and is a good source to check exact option names against if this file and

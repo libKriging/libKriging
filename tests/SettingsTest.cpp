@@ -37,7 +37,7 @@ struct Restore {
   double jitter = LinearAlgebra::get_chol_jitter();
   bool auto_precond = LinearAlgebra::get_cg_auto_precond();
   double min_captured = LinearAlgebra::get_cg_auto_precond_min_captured();
-  int host_mb = LinearAlgebra::get_iterative_dense_max_mb();
+  int host_mb = LinearAlgebra::get_cg_dense_max_mb();
   bool gpu = Gpu::get_enabled();
   int gpu_mb = Gpu::get_dense_max_mb();
   bool gpu_mixed = Gpu::get_mixed_precision();
@@ -62,7 +62,7 @@ struct Restore {
     LinearAlgebra::set_chol_jitter(jitter);
     LinearAlgebra::set_cg_auto_precond(auto_precond);
     LinearAlgebra::set_cg_auto_precond_min_captured(min_captured);
-    LinearAlgebra::set_iterative_dense_max_mb(host_mb);
+    LinearAlgebra::set_cg_dense_max_mb(host_mb);
     Gpu::set_enabled(gpu);
     Gpu::set_dense_max_mb(gpu_mb);
     Gpu::set_mixed_precision(gpu_mixed);
@@ -93,7 +93,7 @@ void check_defaults() {
   CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
   CHECK(LinearAlgebra::get_cg_auto_precond());
   CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.5);
-  CHECK(LinearAlgebra::get_iterative_dense_max_mb() == 6144);
+  CHECK(LinearAlgebra::get_cg_dense_max_mb() == 6144);
   CHECK(Gpu::get_enabled());
   CHECK(Gpu::get_dense_max_mb() == 4096);
   CHECK_FALSE(Gpu::get_mixed_precision());
@@ -165,8 +165,8 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
   CHECK_THROWS_AS(LinearAlgebra::set_cg_auto_precond_min_captured(1.1), std::invalid_argument);
   CHECK_THROWS_AS(LinearAlgebra::set_cg_auto_precond_min_captured(arma::datum::nan), std::invalid_argument);
   CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.25);
-  LinearAlgebra::set_iterative_dense_max_mb(512);
-  CHECK(LinearAlgebra::get_iterative_dense_max_mb() == 512);
+  LinearAlgebra::set_cg_dense_max_mb(512);
+  CHECK(LinearAlgebra::get_cg_dense_max_mb() == 512);
   // before the first query of the GPU backend, which loads cuBLAS once
   Gpu::set_cublas_library("libcublas_test.so");
   CHECK(Gpu::get_cublas_library() == "libcublas_test.so");

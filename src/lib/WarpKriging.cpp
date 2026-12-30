@@ -3350,7 +3350,7 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> WarpKriging::p
     return predict(X_n, return_stdev, return_cov, return_deriv);
   if (method != "cg" && method.rfind("cg(", 0) != 0)
     throw std::invalid_argument("predict: unknown method '" + method + "': expected \"exact\", \"cg\" or \"cg(rank)\"");
-  const Kriging::IterativeSpec spec = Kriging::parse_iterative_method(method);
+  const Kriging::CGSpec spec = Kriging::parse_cg_method(method);
   libKriging::detail::BudgetScope budget_scope(m_y.n_elem);  // BLAS at the thread budget for the call
   if (!m_fitted)
     throw std::runtime_error("predict: model not fitted");
@@ -3361,13 +3361,13 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> WarpKriging::p
   validate_discrete_columns(X_n, "predict");
   // same feature map as the exact predict (no Jacobian: no derivatives)
   auto phi_fn = [this](const arma::mat& Xnorm) -> arma::mat { return apply_warping(Xnorm); };
-  auto [mean, stdev] = predictIterative_impl(X_n,
-                                             return_stdev,
-                                             spec.cg_max_iter_mult * m_X.n_rows,
-                                             spec.predict_cg_tol,
-                                             !spec.auto_rank && spec.precond_rank > 0,
-                                             spec.predict_rank(m_X.n_rows),
-                                             phi_fn);
+  auto [mean, stdev] = predictCG_impl(X_n,
+                                      return_stdev,
+                                      spec.cg_max_iter_mult * m_X.n_rows,
+                                      spec.predict_cg_tol,
+                                      !spec.auto_rank && spec.precond_rank > 0,
+                                      spec.predict_rank(m_X.n_rows),
+                                      phi_fn);
   // calibrated predictive variance (m_var_scale), as the exact predict
   if (return_stdev)
     stdev *= std::sqrt(m_var_scale);

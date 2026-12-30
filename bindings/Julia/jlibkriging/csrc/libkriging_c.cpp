@@ -2626,16 +2626,16 @@ double lk_linalg_get_cg_auto_precond_min_captured(void) {
   return LinearAlgebra::get_cg_auto_precond_min_captured();
 }
 
-int lk_linalg_set_iterative_dense_max_mb(int v) {
+int lk_linalg_set_cg_dense_max_mb(int v) {
   try {
-    LinearAlgebra::set_iterative_dense_max_mb(v);
+    LinearAlgebra::set_cg_dense_max_mb(v);
     return 0;
   }
   CATCH_RETURN
 }
 
-int lk_linalg_get_iterative_dense_max_mb(void) {
-  return LinearAlgebra::get_iterative_dense_max_mb();
+int lk_linalg_get_cg_dense_max_mb(void) {
+  return LinearAlgebra::get_cg_dense_max_mb();
 }
 
 const char* lk_gpu_compiled_backends(void) {

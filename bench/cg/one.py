@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One fit + predict of the iterative study: one.py <method> <n> <d> <seed>
+"""One fit + predict of the CG study: one.py <method> <n> <d> <seed>
 
 Prints one CSV line. Methods: any libKriging fit method ("exact",
 "cg", "cg(100)"...), or gpytorch-<chol|cg>-<noise>.

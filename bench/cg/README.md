@@ -51,7 +51,7 @@ exact log-likelihood at the theta found:
 
 `rank_probes.cpp`: one evaluation at 0.3, 1 and 3 times the exact optimum, 22 data
 sets (n 500-2000, d 2-20), 66 evaluations per row. Medians; 20 Lanczos steps.
-`dLL` is iterative - exact, the gradient error is on d(ll)/d(log theta). Runs
+`dLL` is CG - exact, the gradient error is on d(ll)/d(log theta). Runs
 shared 4 cores: read the times as orders of magnitude.
 
 | rank | abs(dLL), 30 probes | gradient error 5 / 10 / 30 / 100 probes | time (s) 5 / 10 / 30 / 100 probes | time / exact, 30 probes |
@@ -110,7 +110,7 @@ Fit time (s) at d = 5 / relative RMSE (`-`: over 120 s, or not run after a small
 | gpytorch chol 1e-6 | 2.5 / 6e-3 | 5.7 / 2e-3 | 23 / 8e-4 | 112 / 5e-4 | - |
 | gpytorch cg 1e-6 | 4.4 / 4e-2 | 19 / 4e-2 | 62 / 4e-2 | 74 / 5e-2 | - |
 
-- No (n, d) of the grid has an iterative fit completed within the limit that is more accurate than
+- No (n, d) of the grid has a CG fit completed within the limit that is more accurate than
   the exact fit.
 - `iterative(30,100)`, n=1000, d=2 **crashes** (SIGSEGV): the final objective is not finite, `fit`
   returns with an empty theta and `logLikelihood` reads it.

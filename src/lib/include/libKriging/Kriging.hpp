@@ -193,7 +193,7 @@ class Kriging : public KrigingImpl {
    *        solves, stochastic Lanczos log-determinant, O(n^2) per
    *        matrix-vector product, no O(n^3) factorization; rank of the
    *        Nystrom preconditioner, default min(n, 200), 0 = none; see
-   *        docs/math/Iterative.md).
+   *        docs/math/CG.md).
    *        An approximate fit keeps no exact factorization: predict /
    *        simulate / logLikelihood then need the same method, and the
    *        exact model at the fitted theta is a separate fit
@@ -399,12 +399,12 @@ class Kriging : public KrigingImpl {
    * "cg" or "cg(rank)"; noise model None only.
    * @return (ll, gradient) ; gradient empty if return_grad=false. Gradient via
    *         the envelope theorem and a Hutchinson trace estimate sharing the
-   *         SLQ probes (docs/math/Iterative.md). */
-  LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodIterativeFun(const arma::vec& theta, bool return_grad);
+   *         SLQ probes (docs/math/CG.md). */
+  LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodCGFun(const arma::vec& theta, bool return_grad);
 
   /// Settings of method "cg". The method string "cg" / "cg(rank)" only sets the
   /// preconditioner rank; the other ones are fixed (varied by the tests and benchmarks, IterativeTestAccess).
-  struct IterativeSpec {
+  struct CGSpec {
     static constexpr arma::uword max_auto_rank = 200;
     bool auto_rank = true;             ///< rank not given: max_auto_rank, at most n (fit) or n/2 (predict)
     arma::uword precond_rank = 0;      ///< Nystrom preconditioner rank if given (0 = none)
@@ -423,18 +423,18 @@ class Kriging : public KrigingImpl {
     }
   };
   /// Parse "cg" or "cg(rank)"; throws std::invalid_argument on a malformed spec
-  LIBKRIGING_EXPORT static IterativeSpec parse_iterative_method(const std::string& method);
+  LIBKRIGING_EXPORT static CGSpec parse_cg_method(const std::string& method);
   /// Canonical method string of a spec: "cg", or "cg(rank)" if the rank is given
-  LIBKRIGING_EXPORT static std::string iterative_method_string(const IterativeSpec& spec);
+  LIBKRIGING_EXPORT static std::string cg_method_string(const CGSpec& spec);
 
   /// Number of SLQ / Hutchinson probes of the fit (0 = not fitted with method "cg")
-  [[nodiscard]] arma::uword iterative_nprobe() const { return m_iterative_nprobe; }
-  /// True when the current fit is an iterative (no exact O(n^3) factorization) fit
-  [[nodiscard]] bool is_iterative_light() const { return m_iterative_light; }
-  /// True when every CG solve of the last iterative evaluation reached its tolerance
-  [[nodiscard]] bool iterative_cg_converged() const { return m_iterative_last_cg_unconverged == 0; }
+  [[nodiscard]] arma::uword cg_nprobe() const { return m_cg_nprobe; }
+  /// True when the current fit is a CG (no exact O(n^3) factorization) fit
+  [[nodiscard]] bool is_cg_light() const { return m_cg_light; }
+  /// True when every CG solve of the last CG evaluation reached its tolerance
+  [[nodiscard]] bool cg_converged() const { return m_cg_last_unconverged == 0; }
   /// Number of right-hand sides whose CG solve did not reach its tolerance in the last evaluation
-  [[nodiscard]] arma::uword iterative_cg_n_unconverged() const { return m_iterative_last_cg_unconverged; }
+  [[nodiscard]] arma::uword cg_n_unconverged() const { return m_cg_last_unconverged; }
 
   /** Nystrom (global low-rank) prediction: uses the committed rank-k factors
    * (U, D) from the method="nystrom(k)" fit via the Woodbury identity instead of the
@@ -738,48 +738,48 @@ class Kriging : public KrigingImpl {
   void commit_nystrom(const arma::vec& gamma);
   bool m_nystrom_light = false;  ///< true whenever m_nystrom_k > 0 (no exact factorization ever exists)
 
-  // --- Iterative (matrix-free) likelihood (method="cg(rank)") --------
+  // --- CG (matrix-free) likelihood (method="cg(rank)") --------
   // CG solves + SLQ log-determinant + Hutchinson gradient on probes drawn once
   // per fit (fixed seed): the objective stays smooth in theta. No exact
-  // factorization is ever built (see docs/math/Iterative.md).
+  // factorization is ever built (see docs/math/CG.md).
   friend struct IterativeTestAccess;  // tests, bench: settings the method string does not give
-  LIBKRIGING_EXPORT void set_iterative_spec(const IterativeSpec& spec);
-  void make_iterative_probes();
-  void make_iterative_precond_landmarks();
-  double _logLikelihoodIterative(const arma::vec& _theta,
-                                 arma::vec* grad_out = nullptr,
-                                 arma::vec* beta_out = nullptr,
-                                 double* sigma2_out = nullptr,
-                                 const arma::mat* RinvFY_x0 = nullptr,
-                                 arma::mat* RinvFY_out = nullptr,
-                                 const arma::mat* W_x0 = nullptr,
-                                 arma::mat* W_out = nullptr) const;
-  /// Commit beta / sigma2 at m_theta from the iterative likelihood (and the
+  LIBKRIGING_EXPORT void set_cg_spec(const CGSpec& spec);
+  void make_cg_probes();
+  void make_cg_precond_landmarks();
+  double _logLikelihoodCG(const arma::vec& _theta,
+                          arma::vec* grad_out = nullptr,
+                          arma::vec* beta_out = nullptr,
+                          double* sigma2_out = nullptr,
+                          const arma::mat* RinvFY_x0 = nullptr,
+                          arma::mat* RinvFY_out = nullptr,
+                          const arma::mat* W_x0 = nullptr,
+                          arma::mat* W_out = nullptr) const;
+  /// Commit beta / sigma2 at m_theta from the CG likelihood (and the
   /// R^-1 [F | y] warm-start cache of predict / update)
-  LIBKRIGING_EXPORT void commit_iterative();
+  LIBKRIGING_EXPORT void commit_cg();
   /// Matrix-free predict (method "cg"): CG budget / preconditioner from spec
-  LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> predictIterative(const arma::mat& X_n,
-                                                                      bool return_stdev,
-                                                                      const IterativeSpec& spec) const;
-  void updateIterative(const arma::vec& y_u, const arma::mat& X_u, bool refit);
-  bool iterative_cache_valid() const {
-    return m_iterative_RinvFY_cache.n_rows == m_X.n_rows && m_iterative_RinvFY_cache.n_cols == m_F.n_cols + 1
-           && m_iterative_RinvFY_cache_theta.n_elem == m_theta.n_elem
-           && arma::approx_equal(m_iterative_RinvFY_cache_theta, m_theta, "absdiff", 0.0);
+  LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> predictCG(const arma::mat& X_n,
+                                                               bool return_stdev,
+                                                               const CGSpec& spec) const;
+  void updateCG(const arma::vec& y_u, const arma::mat& X_u, bool refit);
+  bool cg_cache_valid() const {
+    return m_cg_RinvFY_cache.n_rows == m_X.n_rows && m_cg_RinvFY_cache.n_cols == m_F.n_cols + 1
+           && m_cg_RinvFY_cache_theta.n_elem == m_theta.n_elem
+           && arma::approx_equal(m_cg_RinvFY_cache_theta, m_theta, "absdiff", 0.0);
   }
-  arma::uword m_iterative_nprobe = 0;  ///< number of SLQ / Hutchinson probes (0 = mode off)
-  arma::mat m_iterative_probes;
-  arma::uword m_iterative_cg_max_iter_mult = 2;
-  double m_iterative_cg_tol = 1e-4;
-  double m_iterative_probes_cg_tol = 1e-4;
-  arma::uword m_iterative_lanczos_steps = 60;
-  arma::uword m_iterative_precond_rank = 0;
-  arma::uvec m_iterative_precond_landmarks;
-  mutable arma::uword m_iterative_last_cg_unconverged = 0;
-  /// R^-1 [F | y] at m_iterative_RinvFY_cache_theta (CG warm start, not saved)
-  arma::mat m_iterative_RinvFY_cache;
-  arma::vec m_iterative_RinvFY_cache_theta;
-  bool m_iterative_light = false;  ///< true whenever m_iterative_nprobe > 0 (no exact factorization ever exists)
+  arma::uword m_cg_nprobe = 0;  ///< number of SLQ / Hutchinson probes (0 = mode off)
+  arma::mat m_cg_probes;
+  arma::uword m_cg_max_iter_mult = 2;
+  double m_cg_tol = 1e-4;
+  double m_cg_probes_tol = 1e-4;
+  arma::uword m_cg_lanczos_steps = 60;
+  arma::uword m_cg_precond_rank = 0;
+  arma::uvec m_cg_precond_landmarks;
+  mutable arma::uword m_cg_last_unconverged = 0;
+  /// R^-1 [F | y] at m_cg_RinvFY_cache_theta (CG warm start, not saved)
+  arma::mat m_cg_RinvFY_cache;
+  arma::vec m_cg_RinvFY_cache_theta;
+  bool m_cg_light = false;  ///< true whenever m_cg_nprobe > 0 (no exact factorization ever exists)
 
   // --- LOO / LMP with an approximate method (see docs/math/LOO.md, LMP.md) ---
   /// Leave-one-out under the Vecchia (vecchia=true) or Nystrom joint law at

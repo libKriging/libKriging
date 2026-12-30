@@ -187,7 +187,7 @@ static void test_predict_iterative() {
 
   double mean_err = arma::abs(mean_cg - mean_ex).max();
   double stdev_err = arma::abs(stdev_cg - stdev_ex).max();
-  // The iterative stdev solves run at sqrt(tol) (predictIterative_impl), so the
+  // The iterative stdev solves run at sqrt(tol) (predictCG_impl), so the
   // VARIANCE is what is accurate to that level: near a training point the
   // variance is close to 0 and its square root amplifies an error d into
   // sqrt(d) (stdev diff 6e-5 on macOS arm64, 1.2e-6 on Linux). The variance

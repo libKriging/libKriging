@@ -1,5 +1,5 @@
 // Precision and time of ONE evaluation (log-likelihood + gradient) of the
-// iterative method against the exact one, by preconditioner rank, number of
+// CG method against the exact one, by preconditioner rank, number of
 // probes and Lanczos steps: rank_probes <n> <d> <seed>  -> CSV lines.
 // Same function as one.py; theta = {0.3, 1, 3} x the exact optimum. Gradient
 // errors in d(ll)/d(log theta), i.e. in log-likelihood units.
@@ -50,7 +50,7 @@ int main(int, char** v) {
           IterativeTestAccess::set(k, IterativeTestAccess::spec(m, rank, steps));
           double l;
           arma::vec g;
-          const double t = seconds([&] { std::tie(l, g) = k.logLikelihoodIterativeFun(theta, true); });
+          const double t = seconds([&] { std::tie(l, g) = k.logLikelihoodCGFun(theta, true); });
           std::printf("CSV:%d,%d,%d,%g,%d,%d,%d,%.4f,%.2f,%.3f,%.3f,%d\n",
                       n,
                       d,
@@ -63,7 +63,7 @@ int main(int, char** v) {
                       le,
                       l - le,
                       arma::norm((g - ge) % theta),
-                      static_cast<int>(k.iterative_cg_n_unconverged()));
+                      static_cast<int>(k.cg_n_unconverged()));
           std::fflush(stdout);
         }
   }

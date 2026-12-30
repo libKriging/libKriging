@@ -8,11 +8,11 @@
 //
 //   Metal Shading Language has NO double on Apple-Silicon GPUs (M1/M2/M3
 //   and later are float32 / float16 only). So this backend runs the entire
-//   iterative path -- the matrix-free R*v matvec, the CG recurrence, the
+//   CG path -- the matrix-free R*v matvec, the CG recurrence, the
 //   SLQ Lanczos, the Woodbury apply -- in FLOAT32. That is a genuine
 //   numerical difference from the double CUDA/HIP/SYCL backends, not a
 //   mechanical detail: CG on an ill-conditioned interpolation kernel loses
-//   digits fast in single precision, so predictIterative's `tol` floors
+//   digits fast in single precision, so predictCG's `tol` floors
 //   itself at ~1e-4 here (see MetalLinearAlgebra.cpp) and the SLQ
 //   log-determinant is correspondingly noisier. Treat this as a
 //   proof-of-portability skeleton that needs a real design review (mixed

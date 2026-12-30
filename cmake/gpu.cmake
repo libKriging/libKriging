@@ -28,7 +28,7 @@ endfunction()
 # _lk_gpu_result(<BACKEND> <ON|OFF> <reason>)
 macro(_lk_gpu_result backend value reason)
     set(LIBKRIGING_${backend}_ITERATIVE ${value} CACHE INTERNAL "Resolved ENABLE_${backend}_ITERATIVE (ON/OFF)" FORCE)
-    message(STATUS "${backend} iterative backend: ${reason}")
+    message(STATUS "${backend} CG backend: ${reason}")
 endmacro()
 
 include(CheckLanguage)

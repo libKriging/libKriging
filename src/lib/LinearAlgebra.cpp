@@ -118,17 +118,17 @@ LIBKRIGING_EXPORT double LinearAlgebra::get_cg_auto_precond_min_captured() {
 }
 
 namespace {
-std::atomic<int> g_iterative_dense_max_mb{6144};
+std::atomic<int> g_cg_dense_max_mb{6144};
 }  // namespace
 
-LIBKRIGING_EXPORT void LinearAlgebra::set_iterative_dense_max_mb(int mb) {
+LIBKRIGING_EXPORT void LinearAlgebra::set_cg_dense_max_mb(int mb) {
   if (mb < 0)
-    throw std::invalid_argument("set_iterative_dense_max_mb: expected mb >= 0");
-  g_iterative_dense_max_mb.store(mb, std::memory_order_relaxed);
+    throw std::invalid_argument("set_cg_dense_max_mb: expected mb >= 0");
+  g_cg_dense_max_mb.store(mb, std::memory_order_relaxed);
 }
 
-LIBKRIGING_EXPORT int LinearAlgebra::get_iterative_dense_max_mb() {
-  return g_iterative_dense_max_mb.load(std::memory_order_relaxed);
+LIBKRIGING_EXPORT int LinearAlgebra::get_cg_dense_max_mb() {
+  return g_cg_dense_max_mb.load(std::memory_order_relaxed);
 }
 
 LIBKRIGING_EXPORT void LinearAlgebra::set_cg_warning(bool warn) {

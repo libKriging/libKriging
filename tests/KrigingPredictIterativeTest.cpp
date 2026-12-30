@@ -56,7 +56,7 @@ static std::tuple<arma::vec, arma::vec> pit(Kriging& k,
 
 // Same, preconditioner rank (0: none), CG budget mult * n and tolerance
 static std::tuple<arma::vec, arma::vec> pit(Kriging& k, const arma::mat& Xt, int rank, arma::uword mult, double tol) {
-  Kriging::IterativeSpec spec = IterativeTestAccess::spec(30, rank, 60, mult);
+  Kriging::CGSpec spec = IterativeTestAccess::spec(30, rank, 60, mult);
   spec.predict_cg_tol = tol;
   return IterativeTestAccess::predict(k, Xt, true, spec);
 }
@@ -92,10 +92,10 @@ TEST_CASE("predict method cg mean/stdev match exact predict at a moderate theta"
 }
 
 TEST_CASE("predict method cg: the dense fast path matches the matrix-free path", "[predictiterative][kriging]") {
-  // For a separable kernel and small enough n, predictIterative_impl
+  // For a separable kernel and small enough n, predictCG_impl
   // materializes R once (KrigingImpl::build_separable_cov, shared with
-  // Kriging::_logLikelihoodIterative) and solves via BLAS-3 R*V instead of
-  // the matrix-free per-pair matvec. LinearAlgebra::set_iterative_dense_max_mb(0) forces the
+  // Kriging::_logLikelihoodCG) and solves via BLAS-3 R*V instead of
+  // the matrix-free per-pair matvec. LinearAlgebra::set_cg_dense_max_mb(0) forces the
   // matrix-free path. Same theta, same CG budget => the two must agree
   // tightly (the only difference is BLAS vs pair-loop summation order).
   arma::mat X;
@@ -107,7 +107,7 @@ TEST_CASE("predict method cg: the dense fast path matches the matrix-free path",
   arma::vec yt;
   make_data(15, Xt, yt, 456);
 
-  const int old_dense_mb = LinearAlgebra::get_iterative_dense_max_mb();
+  const int old_dense_mb = LinearAlgebra::get_cg_dense_max_mb();
 
   // Both paths must be compared at CONVERGED solves: two non-converged
   // iterates sharing a residual norm need not share digits beyond it. The
@@ -115,29 +115,29 @@ TEST_CASE("predict method cg: the dense fast path matches the matrix-free path",
   // here) and the stdev solves run at sqrt(tol), so the comparison uses a
   // tol at the round-off floor and a generous
   // iteration budget (10 n) instead.
-  LinearAlgebra::set_iterative_dense_max_mb(0);  // force matrix-free
+  LinearAlgebra::set_cg_dense_max_mb(0);  // force matrix-free
   auto [m_mf, s_mf] = pit(k, Xt, 0, 10, 1e-14);
 
-  LinearAlgebra::set_iterative_dense_max_mb(4096);  // allow dense
+  LinearAlgebra::set_cg_dense_max_mb(4096);  // allow dense
   auto [m_de, s_de] = pit(k, Xt, 0, 10, 1e-14);
 
   // and the preconditioned solve too
   auto [m_mf_pc, s_mf_pc] = ([&] {
-    LinearAlgebra::set_iterative_dense_max_mb(0);
+    LinearAlgebra::set_cg_dense_max_mb(0);
     return pit(k, Xt, 20, 10, 1e-14);
   })();
   auto [m_de_pc, s_de_pc] = ([&] {
-    LinearAlgebra::set_iterative_dense_max_mb(4096);
+    LinearAlgebra::set_cg_dense_max_mb(4096);
     return pit(k, Xt, 20, 10, 1e-14);
   })();
 
-  LinearAlgebra::set_iterative_dense_max_mb(old_dense_mb);
+  LinearAlgebra::set_cg_dense_max_mb(old_dense_mb);
 
   INFO("max |mean diff| = " << arma::abs(m_mf - m_de).max());
   INFO("max |stdev diff| = " << arma::abs(s_mf - s_de).max());
   CHECK(arma::abs(m_mf - m_de).max() < 1e-8 * arma::stddev(y));
   // stdev solves run at sqrt(tol_cmp) = 1e-7 by design (see
-  // predictIterative_impl's stdev_tol), hence a correspondingly looser bound.
+  // predictCG_impl's stdev_tol), hence a correspondingly looser bound.
   CHECK(arma::abs(s_mf - s_de).max() < 1e-6 * arma::stddev(y));
   CHECK(arma::abs(m_mf_pc - m_de_pc).max() < 1e-8 * arma::stddev(y));
   CHECK(arma::abs(s_mf_pc - s_de_pc).max() < 1e-6 * arma::stddev(y));
@@ -229,7 +229,7 @@ TEST_CASE("predict method cg with Nystrom preconditioning matches exact predict"
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method cg with an iterative fit matches exact predict (cache warm start)",
+TEST_CASE("predict method cg with a CG fit matches exact predict (cache warm start)",
           "[predictiterative][kriging][iterative]") {
   arma::mat X;
   arma::vec y;
@@ -241,7 +241,7 @@ TEST_CASE("predict method cg with an iterative fit matches exact predict (cache 
 
   Kriging k_exact(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params);
   Kriging k_iter(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params, "cg");
-  REQUIRE(k_iter.is_iterative_light());
+  REQUIRE(k_iter.is_cg_light());
 
   arma::mat Xt1, Xt2;
   arma::vec yt1, yt2;

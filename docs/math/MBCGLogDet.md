@@ -7,7 +7,7 @@ it directly off the coefficients of the CG solve it already has to run —
 no separate Lanczos pass needed (mBCG, Gardner et al. 2018). `cg`
 does not do this: it runs a *dedicated* batched Lanczos recurrence
 (`LinearAlgebra::stochasticLogDetBatched` /
-`LinearAlgebraCuda::stochasticLogDetBatched`, see [Iterative.md](Iterative.md))
+`LinearAlgebraCuda::stochasticLogDetBatched`, see [CG.md](CG.md))
 purely to estimate `log|R|`, alongside the CG solves. This was tried once
 and reverted before this investigation; this investigation re-examined it
 under the codebase's current (much improved) defaults, found the original
@@ -35,15 +35,15 @@ T(i,i+1) = T(i+1,i) = √βᵢ / αᵢ
 ```
 
 Feed that `T` into the usual SLQ quadrature (`z' log(A) z ≈ ‖z‖² · e₁'᾿
-f(T) e₁`, see [Iterative.md](Iterative.md)'s SLQ section) and the
+f(T) e₁`, see [CG.md](CG.md)'s SLQ section) and the
 log-determinant comes out of the CG solve you were already running for
 `R⁻¹·probes` — no extra matvecs, no extra kernel launches, nothing. This is
 exactly GPyTorch's mBCG: **the log-determinant is "free"** because CG and
 SLQ share one Krylov subspace instead of exploring two independent ones
 (`cg` currently uses `nprobe` probes for a *dedicated* fixed-step
-Lanczos recurrence — 60 steps, `m_iterative_lanczos_steps` — entirely separate from the CG solve on those
+Lanczos recurrence — 60 steps, `m_cg_lanczos_steps` — entirely separate from the CG solve on those
 same probes needed for the gradient's Hutchinson trace — see
-`Kriging.cpp:_logLikelihoodIterative`).
+`Kriging.cpp:_logLikelihoodCG`).
 
 The existing code comment (`Kriging.cpp`, at the SLQ dispatch, predating
 this investigation) records that this was tried once:
@@ -55,7 +55,7 @@ this investigation) records that this was tried once:
 That is: at n=2000, the CG-derived tridiagonal's log-determinant was off by
 **40%** relative error, escalating from 0.5% at n=250. The stated
 diagnosis was reorthogonalization — full reorthogonalization is what the
-*dedicated* Lanczos recurrence pays for (see [Iterative.md](Iterative.md)),
+*dedicated* Lanczos recurrence pays for (see [CG.md](CG.md)),
 and a raw CG recurrence doesn't get it, so as `cond(R)` grows the implicit
 Lanczos vectors lose orthogonality and the reconstructed tridiagonal's
 eigenvalues drift from the true spectrum.
@@ -66,9 +66,9 @@ Three things changed since that revert that made it worth checking again
 rather than taking the old finding at face value:
 
 1. **`cg_tol` used to be hardcoded at `1e-8`.** It's `1e-4` by default now
-   (see [Iterative.md](Iterative.md)'s CG-tolerance section), and the
+   (see [CG.md](CG.md)'s CG-tolerance section), and the
    gradient's probe solve has its own, even looser `probes_cg_tol` (default
-   `1e-2`, see the field's doc comment on `Kriging::m_iterative_probes_cg_tol`).
+   `1e-2`, see the field's doc comment on `Kriging::m_cg_probes_tol`).
    Both changes mean today's CG runs to a much looser tolerance than
    whatever was in place for the original mBCG attempt — fewer iterations,
    plausibly less accumulated orthogonality loss.
@@ -78,7 +78,7 @@ rather than taking the old finding at face value:
    the CG whose coefficients you'd read the tridiagonal off is a different,
    more capable piece of machinery than whatever the original attempt used.
 3. **The SLQ Lanczos itself is now fully device-resident** (see
-   [Iterative.md](Iterative.md) / the commit adding
+   [CG.md](CG.md) / the commit adding
    `LinearAlgebraCuda::stochasticLogDetBatched`) — eliminating the
    *dedicated* Lanczos pass via mBCG would remove real, now well-understood
    overhead (see the timing numbers in that section), so the payoff for
@@ -122,7 +122,7 @@ CG actually needs (hundreds to low thousands here), while the dedicated
 Lanczos is capped at a *fixed* step count regardless of `n` (20 by
 default, 40 in the table above) — the fixed
 budget under-resolves `R`'s spectrum as `n` grows exactly the way
-[Iterative.md](Iterative.md)'s own "SLQ bias vs. budget, not method"
+[CG.md](CG.md)'s own "SLQ bias vs. budget, not method"
 discussion describes; mBCG's automatically-scaling step count sidesteps
 that same defect for free.
 
@@ -212,7 +212,7 @@ Two ways around it, both rejected:
    risk the restart exists to correct, and it's least safe exactly where it
    would matter most: `n = 16000`/`32000` already show the probe CG solve
    failing to converge within its `6n`-iteration budget even *with*
-   restarts active (see [Iterative.md](Iterative.md)'s CG iteration-budget
+   restarts active (see [CG.md](CG.md)'s CG iteration-budget
    discussion) — i.e. the regime with the most accumulated iterations
    (tens of thousands) and the least headroom to absorb extra drift is
    precisely the regime this investigation didn't get to validate `restart_every`
@@ -235,12 +235,12 @@ What *is* implemented and validated, from the same broader effort:
 - **Phase A of mBCG** (fusing the `[F|y]` and probe CG solves into one
   Krylov pass, keeping the dedicated Lanczos for `log|R|`) — safe, no new
   numerical assumptions, real measured speedup. See
-  [Iterative.md](Iterative.md) and the commit adding the per-column-
+  [CG.md](CG.md) and the commit adding the per-column-
   tolerance `conjugateGradient`/`conjugateGradientBatched` overloads.
 - **Device-resident SLQ Lanczos** (`LinearAlgebraCuda::stochasticLogDetBatched`)
   — the dedicated Lanczos pass phase B would have eliminated is itself no
   longer paying a host↔device round trip per step. See
-  [Iterative.md](Iterative.md).
+  [CG.md](CG.md).
 
 If this is revisited in the future, the two open questions above (bias-free
 multi-segment combination; restart safety at n≥16000) are exactly where to

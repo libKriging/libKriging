@@ -42,8 +42,8 @@ void set_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prh
 void get_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
-void get_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
-void set_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void get_cg_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void set_cg_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 }  // namespace LinearAlgebraBinding
 
 namespace ParallelBinding {

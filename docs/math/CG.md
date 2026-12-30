@@ -4,11 +4,11 @@
 
 Exact Gaussian process likelihood evaluation costs O(n³) (Cholesky
 factorization of the n×n covariance matrix R). The Vecchia and Nystrom
-methods replace R by a cheaper matrix. The iterative method keeps R and
+methods replace R by a cheaper matrix. The CG method keeps R and
 replaces the *factorization*: R is only ever multiplied by vectors, O(n²)
 per product, and each term of the likelihood is obtained from such products:
 
-| Needed | Exact | Iterative |
+| Needed | Exact | CG |
 |---|---|---|
 | R⁻¹y, R⁻¹F (β, σ²) | Cholesky, triangular solves | conjugate gradient (CG), up to a tolerance |
 | log\|R\| | diagonal of the Cholesky factor | Lanczos quadrature on 30 random probes: an *estimate* |
@@ -34,7 +34,7 @@ GPyTorch (Gardner et al. 2018).
 
 ## Illustration
 
-![iterative](images/iterative_overview.png)
+![cg](images/cg_overview.png)
 
 Every point stays coupled to all the others: the covariance is that of the
 exact method, up to a nugget of 1e-10, where Vecchia and Nystrom show an error
@@ -45,7 +45,7 @@ approximation lies in the log-determinant and in the gradient.
 define the preconditioner P = LLᵀ; (b) the correlation matrix R, used only
 through products; (c) what remains of R once P is divided out, on which CG and
 Lanczos run. Toy sizes (n = 160), not the defaults; all the figures of this
-page are regenerated with `python3 docs/math/iterative_figures.py`.
+page are regenerated with `python3 docs/math/cg_figures.py`.
 
 ## One evaluation of the likelihood
 
@@ -75,7 +75,7 @@ divided out. CG then runs on
 which has the same solution x. If P were equal to R, R̃ would be the identity
 and one iteration would be enough.
 
-![preconditioner](images/iterative_preconditioner.png)
+![preconditioner](images/cg_preconditioner.png)
 
 The leading eigenvalues, those captured by the landmarks, are brought to about
 1, and the spread falls from 3e9 to 5e4 at rank 48. The error on yᵀR⁻¹y
@@ -93,10 +93,10 @@ preconditioner it is not reached within the budget of 2n iterations.
 - **Stopping**: relative residual of the preconditioned system below 1e-4,
   raised to its rounding floor when that is larger, or 2n iterations. The
   tolerance is loose on purpose: the error of log|R| dominates
-  ([measurements](../dev/IterativePerformance.md#fixed-settings)). A solve
+  ([measurements](../dev/CGPerformance.md#fixed-settings)). A solve
   that ends on the budget prints a warning
   (`LinearAlgebra::set_cg_warning(false)` silences it) and is reported by
-  `iterative_cg_converged()` / `iterative_cg_n_unconverged()`. The remedy is
+  `cg_converged()` / `cg_n_unconverged()`. The remedy is
   a higher rank.
 - **Nugget**: the matrix solved is R + 1e-10·I (`num_nugget`). R alone can fail
   to be positive definite in floating point; the exact method adds the same
@@ -114,7 +114,7 @@ weighted by the share of z along each eigenvector. Lanczos steps, one product
 each, replace the n eigenvalues by a few nodes and weights, a Gauss quadrature
 (Ubaru et al. 2017).
 
-![logdet](images/iterative_logdet.png)
+![logdet](images/cg_logdet.png)
 
 (a) The nodes fit the large eigenvalues first and lump the small ones together
 at too large a value (shown on R itself, without preconditioner).
@@ -140,7 +140,7 @@ probes, but *where* they are drawn matters:
 - plain: tr(R⁻¹∂R) = E[ zᵀ R⁻¹ ∂R z ];
 - preconditioned (used): tr(R⁻¹∂R) = E[ (L⁻ᵀR̃⁻¹z)ᵀ ∂R (L⁻ᵀz) ].
 
-![gradient](images/iterative_gradient.png)
+![gradient](images/cg_gradient.png)
 
 Both have the right mean, but R⁻¹∂R is far from symmetric and the scatter of
 the plain estimate grows with cond(R), until it exceeds the trace itself, even
@@ -156,7 +156,7 @@ matches it approximately.
 
 ## Fixed probes
 
-![objective](images/iterative_objective.png)
+![objective](images/cg_objective.png)
 
 The same probes serve at every θ. The error is then a smooth function of θ,
 mostly a shift, and the maximum hardly moves. Probes redrawn at each evaluation
@@ -165,7 +165,7 @@ search of BFGS can fail.
 
 ## Choosing the rank
 
-![rank](images/iterative_rank.png)
+![rank](images/cg_rank.png)
 
 The rank is the only parameter to choose. It sets the bias of the
 log-likelihood, and a higher one also saves time as long as the iterations
@@ -180,7 +180,7 @@ saved outweigh the O(n·rank²) cost of P: at n = 500, rank 400 is slower than 2
   at these sizes.
 
 The other settings are fixed; their effect was measured before fixing them
-([bench/iterative/README.md](../../bench/iterative/README.md)):
+([bench/cg/README.md](../../bench/cg/README.md)):
 
 | Setting | Value |
 |---|---|
@@ -195,7 +195,7 @@ An evaluation costs O(n²·(iterations + 60)) for each right-hand side, 30 of
 them being the probes, plus O(n·rank²); the exact one costs O(n³). On CPU, for
 the separable kernels (`gauss`, `exp`, `matern3_2`, `matern5_2`), R and the d
 matrices ∂R/∂θ_k are stored during the evaluation if they fit in 6 GiB
-(`LinearAlgebra::set_iterative_dense_max_mb`), which makes the products much
+(`LinearAlgebra::set_cg_dense_max_mb`), which makes the products much
 faster but takes more memory than the exact method. Beyond, or with `0`, the
 entries of R are recomputed at each product and the memory is O(n·(rank + 30·60)).
 
@@ -204,14 +204,14 @@ entries of R are recomputed at each product and the memory is O(n·(rank + 30·6
 - **predict**: `predict(…, method="cg")` solves with the same
   preconditioned CG, to 1e-8. The mean needs one solve, the standard deviation
   one *per prediction point*: slow for many points. It is also available after
-  an exact fit. See [PredictIterative.md](PredictIterative.md).
+  an exact fit. See [PredictCG.md](PredictCG.md).
 - **No exact factorization is kept**, as for Vecchia and Nystrom: `predict` /
   `simulate` with method `"exact"` (the default) raise an error.
   `logLikelihood(method="cg")` gives the fitted objective,
   `logLikelihood()` recomputes the exact one in O(n³).
 - **update** keeps the landmarks, redraws the probes at the new size, and
   starts from the current θ (`refit=true`) or keeps it (`refit=false`).
-- **`optim="none"`** also commits an iterative fit, at the given θ.
+- **`optim="none"`** also commits a CG fit, at the given θ.
 - **save / load** store the method; probes and landmarks are rebuilt
   identically at load (fixed seed).
 
@@ -251,7 +251,7 @@ gpu_set_enabled(FALSE) # force the CPU path
 
 See [AllCMakeOptions.md](../dev/AllCMakeOptions.md#gpu-backends) for the
 build options and the settings, and
-[IterativePerformance.md](../dev/IterativePerformance.md) for the execution paths
+[CGPerformance.md](../dev/CGPerformance.md) for the execution paths
 and their measured speed-ups. Metal computes in single precision, below the nugget
 1e-10: it only serves the fit with rank 0, else the CPU is used.
 
@@ -269,9 +269,9 @@ and their measured speed-ups. Metal computes in single precision, below the nugg
 
 [Scalability.md](Scalability.md) for how this compares to `vecchia(m)` and
 `nystrom(k)`, and how to pick between them.
-[PredictIterative.md](PredictIterative.md) for the predictor,
+[PredictCG.md](PredictCG.md) for the predictor,
 [MBCGLogDet.md](MBCGLogDet.md) for an alternative log-determinant that was not
-retained, [IterativePerformance.md](../dev/IterativePerformance.md) for the CPU
+retained, [CGPerformance.md](../dev/CGPerformance.md) for the CPU
 and GPU execution paths, and
 [libKriging_vs_GPyTorch.ipynb](../comparisons/libKriging_vs_GPyTorch.ipynb).
 

@@ -1,4 +1,4 @@
-# CUDA-accelerated matvec / CG of the iterative method (method "cg(rank)")
+# CUDA-accelerated matvec / CG of the CG method (method "cg(rank)")
 # (ENABLE_CUDA_ITERATIVE=ON/OFF/AUTO, resolved into LIBKRIGING_CUDA_ITERATIVE
 # by the root CMakeLists.txt) -- must be
 # enabled/found before the Kriging target below so its .cu source can be

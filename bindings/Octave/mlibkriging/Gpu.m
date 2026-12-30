@@ -1,5 +1,5 @@
 classdef Gpu
-    % Gpu - GPU backend of the iterative method of libKriging (method
+    % Gpu - GPU backend of the CG method of libKriging (method
     % "cg(rank)"; Gpu.hpp, docs/dev/AllCMakeOptions.md). Static methods;
     % they modify global settings, to set before the calls. A CPU-only build
     % (the default packages) reports no backend and its settings have no

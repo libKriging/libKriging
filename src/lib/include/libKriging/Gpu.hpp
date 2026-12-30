@@ -5,7 +5,7 @@
 
 #include "libKriging/libKriging_exports.h"
 
-// GPU acceleration of the iterative method (method "cg(rank)": CG
+// GPU acceleration of the CG method (method "cg(rank)": CG
 // solves, SLQ log-determinant, Hutchinson gradient of fit / predict / update).
 // Always compiled: in a build without a GPU backend (the default, CPU-only
 // packages) the queries report "" / "none" / false and the settings have no
@@ -26,7 +26,7 @@ class Gpu {
   LIBKRIGING_EXPORT static std::string compiled_backends();
   /// True when a compiled-in backend found a usable device.
   LIBKRIGING_EXPORT static bool available();
-  /// Backend the iterative method dispatches to ("cuda", "hip", "sycl",
+  /// Backend the CG method dispatches to ("cuda", "hip", "sycl",
   /// "metal"), "none" for the CPU path.
   LIBKRIGING_EXPORT static std::string active_backend();
 
@@ -51,7 +51,7 @@ class Gpu {
   /// cuBLAS library loaded by the CUDA backend: full path or file name, tried
   /// before the default names. Default "" (default names only). cuBLAS is loaded
   /// once, at the first query or use of the backend (available(),
-  /// active_backend(), an iterative fit...): changing it afterwards throws.
+  /// active_backend(), a CG fit...): changing it afterwards throws.
   LIBKRIGING_EXPORT static void set_cublas_library(const std::string& library);
   LIBKRIGING_EXPORT static std::string get_cublas_library();
 };

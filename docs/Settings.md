@@ -1,7 +1,7 @@
 # Settings
 
 Process-wide settings of libKriging: the optimizer (`Optim`), the threads
-(`Parallel`), the Cholesky factorizations and the iterative method
+(`Parallel`), the Cholesky factorizations and the CG method
 (`LinearAlgebra`) and its GPU backends (`Gpu`) (#468). They are
 changed by their setters only: the library reads no environment variable since
 2.0 (#523).
@@ -27,7 +27,7 @@ changed by their setters only: the library reads no environment variable since
   its thread budget (1 thread, see `docs/dev/parallel.md`).
 - Each setting belongs to one class, by domain: the optimizer in `Optim`, the
   threads in `Parallel`, the Cholesky factorizations and the CPU side of the
-  iterative method in `LinearAlgebra`, its GPU backends in `Gpu`; no
+  CG method in `LinearAlgebra`, its GPU backends in `Gpu`; no
   setting is duplicated in another class.
 
 ## Names in each binding
@@ -65,7 +65,7 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Optim::set_theta_upper_factor` / `get_theta_upper_factor` | 10 | result | upper bound of the range parameters, times the range of each input | `LK_THETA_UPPER_FACTOR` |
 | `Optim::set_flat_start_correlation` / `get_flat_start_correlation` | 0.001 | result | a random start of a `Kriging` multistart (exact fits) whose mean nearest-neighbour correlation is below this value (R ≈ I, flat objective) is moved along log(theta) towards the upper bound until it reaches it; 0: off, the starts of 2.0.0-rc2; in [0, 1) (#517). New in 2.0 | `LK_FLAT_START_CORRELATION` |
 | `Optim::use_variogram_bounds_heuristic` / `variogram_bounds_heuristic_used` | true | result | narrows the range bounds with the slope of the empirical variogram | `LK_VARIOGRAM_BOUNDS_HEURISTIC` |
-| `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` | 1000 | result | when a BFGS run of a `Kriging` fit (exact or iterative) ends with ranges at their upper bound, their bound is multiplied by 10 and BFGS continues, up to this factor times the range of each input; a value <= the theta upper factor: off, the fits of 2.0.0-rc2; finite, >= 0 (#519). New in 2.0 | `LK_THETA_UPPER_LIMIT_FACTOR` |
+| `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` | 1000 | result | when a BFGS run of a `Kriging` fit (exact or CG) ends with ranges at their upper bound, their bound is multiplied by 10 and BFGS continues, up to this factor times the range of each input; a value <= the theta upper factor: off, the fits of 2.0.0-rc2; finite, >= 0 (#519). New in 2.0 | `LK_THETA_UPPER_LIMIT_FACTOR` |
 | `Optim::use_reparametrize` / `is_reparametrized` | true | result | optimize log(theta) instead of theta | `LK_REPARAMETRIZE` |
 | `LinearAlgebra::set_chol_jitter` / `get_chol_jitter` | -1 (per kernel) | result | jitter on the correlation diagonal of noise-free fits: < 0 per kernel (gauss 1e-9, matern5_2 1e-10, others 0), 0 off, > 0 this value (`docs/dev/CholJitter.md`) | `LK_CHOL_JITTER` |
 | `LinearAlgebra::set_num_nugget` / `get_num_nugget` | 1e-10 | result | nugget added to the diagonal when a Cholesky factorization fails (or fails the rcond test below), increased tenfold at each retry | — |
@@ -78,14 +78,14 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Parallel::set_blas_threads_min_n` / `get_blas_threads_min_n` | -1 (automatic) | performance | OpenBLAS on 1 thread below this number of observations; 0 off (>= -1) | `LK_BLAS_THREADS_MIN_N` |
 | `Parallel::set_omp_min_rows` / `get_omp_min_rows` | build value (200 on Linux / MSVC, 800 elsewhere) | performance | rows from which the covariance and gradient loops run on the OpenMP threads | `LK_OMP_MIN_ROWS` |
 
-Method `"cg(rank)"` (`docs/math/Iterative.md`); the variables of the last
+Method `"cg(rank)"` (`docs/math/CG.md`); the variables of the last
 column were only read by its development versions, never by a release:
 
 | Setter / getter | Default | Kind | Effect | Former variable (ignored) |
 |---|---|---|---|---|
-| `LinearAlgebra::set_cg_auto_precond` / `get_cg_auto_precond` | true | performance | automatic Nystrom preconditioner of the iterative predictor | `LK_CG_AUTO_PRECOND` |
+| `LinearAlgebra::set_cg_auto_precond` / `get_cg_auto_precond` | true | performance | automatic Nystrom preconditioner of the CG predictor | `LK_CG_AUTO_PRECOND` |
 | `LinearAlgebra::set_cg_auto_precond_min_captured` / `get_cg_auto_precond_min_captured` | 0.5 | performance | this preconditioner is kept when it captures at least this fraction of the trace of the correlation matrix, in [0, 1] | `LK_CG_AUTO_PRECOND_MIN_CAPTURED` |
-| `LinearAlgebra::set_iterative_dense_max_mb` / `get_iterative_dense_max_mb` | 6144 | performance | host-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_ITERATIVE_DENSE_MAX_MB` |
+| `LinearAlgebra::set_cg_dense_max_mb` / `get_cg_dense_max_mb` | 6144 | performance | host-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_ITERATIVE_DENSE_MAX_MB` |
 | `LinearAlgebra::set_cg_warning` (no getter) | true | output | warn when a conjugate-gradient solve stops before its tolerance | — |
 | `Gpu::set_enabled` / `get_enabled` | true | performance | use the GPU when a backend is compiled in and a device is available | `LK_ITERATIVE_GPU` |
 | `Gpu::set_dense_max_mb` / `get_dense_max_mb` | 4096 | performance | device-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_GPU_DENSE_MAX_MB` |

@@ -15,8 +15,8 @@
 #include "libKriging/libKriging_exports.h"
 
 // GPU counterpart of LinearAlgebra::conjugateGradient, scoped to the
-// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodIterative)
-// and predictIterative (KrigingImpl::predictIterative_impl). R is never
+// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodCG)
+// and predictCG (KrigingImpl::predictCG_impl). R is never
 // materialized on the GPU either -- see CudaLinearAlgebra.cu's rmul_kernel --
 // matching the CPU path's O(n) memory invariant. Covers the SLQ
 // log-determinant matvec, the dR/dtheta trace matvec, and the optional
@@ -72,7 +72,7 @@ LIBKRIGING_EXPORT bool supports(const std::string& covType);
 // X0, when non-null, seeds every column's initial iterate instead of the
 // default x0=0 (must be n x B.n_cols) -- GPU counterpart of
 // LinearAlgebra::conjugateGradientBatched's X0; see that one's doc comment
-// for the rationale and Kriging::updateIterative for the caller.
+// for the rationale and Kriging::updateCG for the caller.
 LIBKRIGING_EXPORT arma::mat conjugateGradient(const arma::mat& Xt,
                                               const arma::vec& theta,
                                               const std::string& covType,
@@ -115,7 +115,7 @@ LIBKRIGING_EXPORT arma::mat rmulBatched(const arma::mat& Xt,
 // Batched d(R)/d(theta) . V for the Hutchinson gradient trace: returns an
 // n x (dimX * V.n_cols) matrix whose column-c block [c*dimX, (c+1)*dimX)
 // is d(R)/d(theta) . V[:,c] (n x dimX), matching
-// Kriging::_logLikelihoodIterative's CPU dRmul_all. Requires dimX <= 32 and
+// Kriging::_logLikelihoodCG's CPU dRmul_all. Requires dimX <= 32 and
 // a device-supported covType (callers check supports() / dimX first).
 LIBKRIGING_EXPORT arma::mat dRmulBatched(const arma::mat& Xt,
                                          const arma::vec& theta,
@@ -149,7 +149,7 @@ constexpr int kMaxDimX = 32;
 // LinearAlgebra::stochasticLogDetBatched (with this namespace's rmulBatched
 // as AmulBatched, whitened by WoodburyFactorization::whitenL/whitenLt on
 // the host in between) when a Nystrom preconditioner is active -- which
-// defaults to off (m_iterative_precond_rank = 0), so this covers the
+// defaults to off (m_cg_precond_rank = 0), so this covers the
 // common case; porting the preconditioned path is future work if the
 // default ever changes.
 LIBKRIGING_EXPORT double stochasticLogDetBatched(const arma::mat& Xt,

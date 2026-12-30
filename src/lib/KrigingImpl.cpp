@@ -552,14 +552,14 @@ bool KrigingImpl::build_separable_cov(const std::string& covType,
   return true;
 }
 
-std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::mat& X_n,
-                                                                    bool return_stdev,
-                                                                    arma::uword max_iter,
-                                                                    double tol,
-                                                                    bool use_nystrom_precond,
-                                                                    arma::uword precond_rank,
-                                                                    const FeatureMap& phi,
-                                                                    const arma::mat* RinvFY_cache) const {
+std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_n,
+                                                             bool return_stdev,
+                                                             arma::uword max_iter,
+                                                             double tol,
+                                                             bool use_nystrom_precond,
+                                                             arma::uword precond_rank,
+                                                             const FeatureMap& phi,
+                                                             const arma::mat* RinvFY_cache) const {
   const arma::uword n = m_X.n_rows;
   const arma::uword d = m_X.n_cols;
   if (!phi && X_n.n_cols != d)
@@ -579,7 +579,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   // matrix, no noise channel). m_X is already in feature space when phi is
   // set (same convention as predict_impl), so this needs no phi of its own.
   // Matrix-free fallback: O(n) memory (R never materialized), O(n^2) time
-  // per call, batched the same way as Kriging::_logLikelihoodIterative's
+  // per call, batched the same way as Kriging::_logLikelihoodCG's
   // RmulBatched (every transcendental Cov() evaluated once, applied to all
   // k columns -- shared across the n_n prediction points' stdev solve
   // instead of paying k separate covariance sweeps). Superseded by the
@@ -591,7 +591,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   arma::mat R_dense;  // populated below, after the GPU-dispatch block, iff `dense`
   bool dense = false;
   // R + num_nugget * I: positive definite in floating point too (see
-  // Kriging::_logLikelihoodIterative)
+  // Kriging::_logLikelihoodCG)
   const double nugget = LinearAlgebra::num_nugget;
   auto RmulBatched = [Xt_mem, &theta, &cov, n, d, nugget, &dense, &R_dense](const arma::mat& V) -> arma::mat {
     if (dense)
@@ -628,7 +628,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
     const double captured = 1.0 - arma::sum(diag_resid) / static_cast<double>(n);
     const bool keep = use_nystrom_precond || captured >= LinearAlgebra::cg_auto_precond_min_captured;
     if (keep) {
-      // P = U U' + delta I, constant delta: see Kriging::_logLikelihoodIterative
+      // P = U U' + delta I, constant delta: see Kriging::_logLikelihoodCG
       const arma::vec D_pc(n, arma::fill::value(std::max(LinearAlgebra::num_nugget, arma::mean(diag_resid))));
       woodbury_pc = std::make_unique<LinearAlgebra::WoodburyFactorization>(U_pc, D_pc);
     }
@@ -641,7 +641,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   // compiled in. Falls back to the CPU RmulBatched-based
   // LinearAlgebra::conjugateGradientBatched otherwise.
   // GPU dispatch as a backend-agnostic std::function (see the same pattern
-  // in Kriging::_logLikelihoodIterative). Empty -> CPU fallback.
+  // in Kriging::_logLikelihoodCG). Empty -> CPU fallback.
   std::function<arma::mat(const arma::mat&, double, const arma::mat*)> gpuCgSolve;
   std::function<arma::mat(const arma::mat&)> gpuRmul;  // R * V, for the preconditioned solves (host whitening)
 #define LK_PRED_GPU_BIND(NS)                                                                                 \
@@ -665,7 +665,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
     LK_PRED_GPU_BIND(LinearAlgebraSycl);
 #endif
 #ifdef LIBKRIGING_USE_METAL_ITERATIVE
-  // single precision: not with the preconditioner (see Kriging::_logLikelihoodIterative)
+  // single precision: not with the preconditioner (see Kriging::_logLikelihoodCG)
   if (!gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraMetal);
   if (gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled())
@@ -676,11 +676,11 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   // Materialize the dense fast-path R (see the R_dense/dense declarations
   // above) when the CPU path will actually run the solves -- skipped when a
   // GPU backend is bound (it has its own device matvecs). No gradient is
-  // ever needed here, so unlike _logLikelihoodIterative this never
+  // ever needed here, so unlike _logLikelihoodCG this never
   // materializes the dR/dtheta_k blocks.
   if (!gpuCgSolve) {
-    // host-memory budget (LinearAlgebra::set_iterative_dense_max_mb)
-    const std::size_t budget_mb = static_cast<std::size_t>(LinearAlgebra::get_iterative_dense_max_mb());
+    // host-memory budget (LinearAlgebra::set_cg_dense_max_mb)
+    const std::size_t budget_mb = static_cast<std::size_t>(LinearAlgebra::get_cg_dense_max_mb());
     const double need_mb = static_cast<double>(n) * static_cast<double>(n) * 8.0 / (1024.0 * 1024.0);
     if (budget_mb > 0 && need_mb <= static_cast<double>(budget_mb))
       dense = build_separable_cov(m_covType, Xt, theta, R_dense, nullptr);
@@ -689,7 +689,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   auto cgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0 = nullptr) -> arma::mat {
     if (woodbury_pc) {
       // CG in the whitened coordinates of P = L L', as the fit (see
-      // Kriging::_logLikelihoodIterative): (L^-1 R L^-T) (L^T x) = L^-1 b
+      // Kriging::_logLikelihoodCG): (L^-1 R L^-T) (L^T x) = L^-1 b
       const auto RtMul = [&](const arma::mat& V) -> arma::mat {
         const arma::mat LtV = woodbury_pc->whitenLt(V);
         return woodbury_pc->whitenL(gpuRmul ? arma::mat(gpuRmul(LtV) + nugget * LtV) : RmulBatched(LtV));
@@ -750,7 +750,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
     return V;
   };
 
-  // RinvFY_cache = [R^-1*F | R^-1*y] from the last fit/updateIterative
+  // RinvFY_cache = [R^-1*F | R^-1*y] from the last fit/updateCG
   // commit (see this function's doc comment). Two of the CG right-hand
   // sides below don't depend on X_n at all -- reusing the cache as their
   // warm start turns an always-cold O(n^2 * iters) solve into, typically,

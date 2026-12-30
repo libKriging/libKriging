@@ -52,13 +52,13 @@ NULL
 #' \code{linalg_set_chol_warning}: warn when the fallback adds that nugget.
 #' \code{linalg_check_chol_rcond}: check the reciprocal condition number of the
 #' factorizations.
-#' Iterative method (\code{method = "cg(rank)"}):
+#' CG method (\code{method = "cg(rank)"}):
 #' \code{linalg_set_cg_warning}: warn when a conjugate-gradient solve stops
 #' before its tolerance; \code{linalg_set_cg_auto_precond}: automatic Nystrom
-#' preconditioner of the iterative predictor (default \code{TRUE}), kept when it
+#' preconditioner of the CG predictor (default \code{TRUE}), kept when it
 #' captures at least the fraction \code{linalg_set_cg_auto_precond_min_captured}
 #' of the trace of the correlation matrix (in [0, 1], default 0.5);
-#' \code{linalg_set_iterative_dense_max_mb}: host-memory budget (MiB) of the
+#' \code{linalg_set_cg_dense_max_mb}: host-memory budget (MiB) of the
 #' dense correlation matrix, \code{0} matrix-free (default 6144).
 #'
 #' @name linalg_settings
@@ -122,7 +122,7 @@ NULL
 #' parallel_set_num_threads_percent(0)
 NULL
 
-#' GPU backend of the iterative method
+#' GPU backend of the CG method
 #'
 #' Process-wide settings of the GPU acceleration of \code{method =
 #' "cg(rank)"}, the same as the \code{Gpu} static methods of the Python,

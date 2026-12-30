@@ -77,7 +77,7 @@ bool covKindFromString(const std::string& covType, CovKind* out) {
 // Gated by a device-memory budget (Gpu::set_dense_max_mb, default
 // 4096 MiB; 0 forces the matrix-free kernels above, e.g. for n past the
 // budget). Independent of the CPU path's
-// LinearAlgebra::set_iterative_dense_max_mb (host RAM and device VRAM are
+// LinearAlgebra::set_cg_dense_max_mb (host RAM and device VRAM are
 // different budgets on the same machine). Mirrors
 // CudaLinearAlgebra.cpp's denseFitsBudget() exactly.
 bool denseFitsBudget(double need_mb) {
@@ -96,7 +96,7 @@ bool denseFitsBudget(double need_mb) {
 // rmulBatched, dRmulBatched and stochasticLogDetBatched each
 // hipMalloc'd d_Xt/d_theta(/d_Rmat), rebuilt R from scratch, then hipFree'd
 // everything before returning. That is fine for a single solve, but it is
-// NOT what the iterative objective does: one _logLikelihoodIterative
+// NOT what the CG objective does: one _logLikelihoodCG
 // evaluation runs three Krylov passes at a FIXED theta (CG on [F|y], the
 // SLQ Lanczos recurrence, then CG on the Hutchinson probes) -- the SLQ
 // recurrence alone calls its matvec once per Lanczos step (40 steps by

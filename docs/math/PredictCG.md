@@ -26,7 +26,7 @@ auto [mean, stdev, cov, dm, ds] = model.predict(Xnew, true, false, false, "cg");
 ```
 
 Also available on `WarpKriging`/`MLPKriging` (`predict(..., method)`, same semantics)
-via the shared `KrigingImpl::predictIterative_impl` -- the algorithm only needs
+via the shared `KrigingImpl::predictCG_impl` -- the algorithm only needs
 `m_X`/`m_theta`/`_Cov`/`m_F`/`m_beta`/`m_sigma2`, all common `KrigingImpl`
 state, plus the same optional feature map `predict_impl` takes for the
 warped/MLP kernel space. Not available on `NestedKriging` (a composition of
@@ -48,8 +48,7 @@ model with a per-point noise channel (`m_noise` non-empty).
   why it's opt-in (default `false`): fine for a handful of points on a
   model without a resident factor, but scales worse than the exact
   predictor's O(n²) *total* cost (not per point) as q grows -- see
-  [PredictIterativeTest.cpp](../../tests/KrigingPredictIterativeTest.cpp) and
-  `bench/bench-predictiterative.cpp` for the concrete crossover. Whenever the fit
+  [KrigingPredictIterativeTest.cpp](../../tests/KrigingPredictIterativeTest.cpp) for the concrete crossover. Whenever the fit
   has an estimated trend (any `regmodel != "none"`, including the default
   `"constant"`), the variance also needs the GLS correction term
   `u.t() * (F.t() R⁻¹ F)⁻¹ * u` (`u = F_n - R_on.t() * R⁻¹F`) that accounts
@@ -78,7 +77,7 @@ model with a per-point noise channel (`m_noise` non-empty).
   as GPyTorch's pivoted-Cholesky preconditioner: fewer CG iterations needed to
   reach `tol` on the typically ill-conditioned R, at a one-time O(n·rank²) setup
   cost. Rank `min(200, n/2)` by default, kept if it captures enough of R (see
-  *Current limitations*); `"cg(rank)"` forces it. Since the iterative
+  *Current limitations*); `"cg(rank)"` forces it. Since the CG
   predictor is only ever called at one fixed θ*, the factor is built once per
   call and doesn't need the fixed-landmark-set machinery `nystrom(k)`/`cg`
   use to stay smooth across varying θ.
@@ -95,10 +94,10 @@ model with a per-point noise channel (`m_noise` non-empty).
   values, e.g. 0 at a design point.
 - **Scope**: `NoiseModel::None` only (no nugget/noise channel); throws if
   the model wasn't fitted, or on `X_n` dimension mismatch.
-- **Dense fast path (CPU)**: shared with `Kriging::_logLikelihoodIterative`
-  (`KrigingImpl::build_separable_cov`, see [IterativePerformance.md](../dev/IterativePerformance.md#execution-paths)) --
+- **Dense fast path (CPU)**: shared with `Kriging::_logLikelihoodCG`
+  (`KrigingImpl::build_separable_cov`, see [CGPerformance.md](../dev/CGPerformance.md#execution-paths)) --
   for a separable kernel (`gauss`/`exp`/`matern3_2`/`matern5_2`) and an `n`
-  whose dense `n×n` `R` fits a memory budget (`LinearAlgebra::set_iterative_dense_max_mb`,
+  whose dense `n×n` `R` fits a memory budget (`LinearAlgebra::set_cg_dense_max_mb`,
   default 6144 MiB; `0` forces matrix-free), `R` is materialized ONCE per
   `predict(..., method="cg")` call and every CG iteration becomes a BLAS-3 `R·V`
   instead of a fresh covariance sweep -- all of the mean solve, the
@@ -113,7 +112,7 @@ model with a per-point noise channel (`m_noise` non-empty).
   iteration. Speedup grows with `n` (more CG iterations to amortize the
   build over): ~1.4x at `n≤1000` up to ~3x at `n=4000` in this project's
   own measurements, on top of the CUDA backend's existing per-iteration
-  launch/host-sync savings. See [IterativePerformance.md](../dev/IterativePerformance.md#execution-paths)
+  launch/host-sync savings. See [CGPerformance.md](../dev/CGPerformance.md#execution-paths)
   for the same fast path applied to `cg`'s objective/gradient,
   where the effect is much larger (~25x at `n=2000`) because that path
   runs many more matvecs per evaluation (SLQ Lanczos + multiple CG solves)
@@ -138,7 +137,7 @@ auto [mean2, stdev, c1, d1, e1] = model.predict(Xnew, true, false, false, "cg");
 auto [mean3, stdev3, c2, d2, e2] = model.predict(Xnew, true, false, false, "cg(400)");
 ```
 
-On an iterative fit, `"cg"` uses the fitted rank.
+On a CG fit, `"cg"` uses the fitted rank.
 
 ## Current limitations
 
@@ -153,7 +152,7 @@ On an iterative fit, `"cg"` uses the fitted rank.
 
 [Scalability.md](Scalability.md) for how this compares to `vecchia(m)`,
 `nystrom(k)` and `NestedKriging`, and how to pick between them.
-[Iterative.md](Iterative.md) reuses this same Nystrom-preconditioned-CG
+[CG.md](CG.md) reuses this same Nystrom-preconditioned-CG
 idea for the fit's own CG solves, not just prediction.
 
 ## References

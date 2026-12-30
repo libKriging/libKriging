@@ -333,22 +333,22 @@ void set_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const 
   LinearAlgebra::set_cg_auto_precond_min_captured(input.get<double>(0, "fraction"));
 }
 
-void get_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+void get_cg_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{0}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
-  output.set(0, LinearAlgebra::get_iterative_dense_max_mb(), "iterative_dense_max_mb");
+  output.set(0, LinearAlgebra::get_cg_dense_max_mb(), "cg_dense_max_mb");
 }
 
-void set_iterative_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+void set_cg_dense_max_mb(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,
                  const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                  RequiresArg::Exactly{1}};
   MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{0}};
-  LinearAlgebra::set_iterative_dense_max_mb(input.get<int>(0, "mb"));
+  LinearAlgebra::set_cg_dense_max_mb(input.get<int>(0, "mb"));
 }
 
 }  // namespace LinearAlgebraBinding

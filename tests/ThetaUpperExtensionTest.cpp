@@ -91,7 +91,7 @@ TEST_CASE("theta upper bound: no range at the bound, same fit", "[thetaupper]") 
   CHECK(before.ll == after.ll);
 }
 
-TEST_CASE("theta upper bound: extended for the iterative fit too", "[thetaupper][iterative]") {
+TEST_CASE("theta upper bound: extended for the CG fit too", "[thetaupper][iterative]") {
   RestoreLimit restore;
   arma::arma_rng::set_seed(519);
   const arma::mat X = arma::randu(120, 4);

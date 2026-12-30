@@ -110,14 +110,14 @@ def test_warp_mlp_predict_iterative_matches_exact():
 
 def test_linearalgebra_iterative_settings():
     LA = lk.LinearAlgebra
-    orig = LA.get_iterative_dense_max_mb()
+    orig = LA.get_cg_dense_max_mb()
     try:
-        LA.set_iterative_dense_max_mb(0)
-        assert LA.get_iterative_dense_max_mb() == 0
+        LA.set_cg_dense_max_mb(0)
+        assert LA.get_cg_dense_max_mb() == 0
         with pytest.raises(Exception):
-            LA.set_iterative_dense_max_mb(-1)
+            LA.set_cg_dense_max_mb(-1)
     finally:
-        LA.set_iterative_dense_max_mb(orig)
+        LA.set_cg_dense_max_mb(orig)
     LA.set_cg_warning(True)
     on, captured = LA.get_cg_auto_precond(), LA.get_cg_auto_precond_min_captured()
     try:
@@ -175,7 +175,7 @@ def test_environment_ignored():
     code = ("import pylibkriging as lk; G, LA = lk.Gpu, lk.LinearAlgebra; "
             "print(G.get_enabled(), G.get_dense_max_mb(), G.get_mixed_precision(), G.get_verbose(), "
             "repr(G.get_cublas_library()), LA.get_cg_auto_precond(), LA.get_cg_auto_precond_min_captured(), "
-            "LA.get_iterative_dense_max_mb())")
+            "LA.get_cg_dense_max_mb())")
     env = dict(os.environ, LK_ITERATIVE_GPU="0", LK_GPU_DENSE_MAX_MB="77", LK_GPU_MIXED_PRECISION="1",
                LK_GPU_VERBOSE="1", LK_CUBLAS_LIBRARY="none.so", LK_CG_AUTO_PRECOND="0",
                LK_CG_AUTO_PRECOND_MIN_CAPTURED="0.9", LK_ITERATIVE_DENSE_MAX_MB="78")

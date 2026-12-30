@@ -36,7 +36,7 @@ They should be used as `-D<option>=<value>` in `cmake` command line.
 
 ## GPU backends
 
-Only the iterative method (`method = "cg(rank)"` at `fit`, `predict`,
+Only the CG method (`method = "cg(rank)"` at `fit`, `predict`,
 `update`) uses the GPU; every other method runs on the CPU.
 
 ### Variants
@@ -54,7 +54,7 @@ a plain CPU build when there is none).
 - `ENABLE_<BACKEND>_ITERATIVE` = `ON` (required, configuring fails without
   it), `OFF` (default), or `AUTO` (enabled iff detected; never fails). The
   configure log prints one line per backend, e.g.
-  `CUDA iterative backend: AUTO -> ON (CUDA 12.0.140, architectures: all-major)`.
+  `CUDA CG backend: AUTO -> ON (CUDA 12.0.140, architectures: all-major)`.
 - Detection under `AUTO`:
   - CUDA: a working CUDA compiler and toolkit, CMake ≥ 3.23.
     `CMAKE_CUDA_ARCHITECTURES` defaults to `all-major` (portable, no GPU
@@ -94,5 +94,5 @@ setters only: no environment variable (`docs/Settings.md`).
 
 Read only: `Gpu::compiled_backends()`, `Gpu::available()`,
 `Gpu::active_backend()` (`"none"` on the CPU path). The CPU counterpart of
-the dense budget is `LinearAlgebra::set_iterative_dense_max_mb` (host memory,
+the dense budget is `LinearAlgebra::set_cg_dense_max_mb` (host memory,
 default 6144 MiB).

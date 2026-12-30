@@ -22,7 +22,7 @@ Xn = [0.15 0.3; 0.45 0.6; 0.75 0.2]
     @test maximum(abs.(pe.stdev .- pc.stdev)) < 1e-4 * std_y(y)
 end
 
-@testset "iterative fit" begin
+@testset "CG fit" begin
     k = Kriging(y, X, "matern5_2"; optim="BFGS", method="cg(8)")
     @test method(k) == "cg(8)"
     p = predict(k, Xn; method="cg")
@@ -53,10 +53,10 @@ end
     @test G.get_dense_max_mb() == 0
     @test_throws Exception G.set_dense_max_mb(-1)
     G.set_dense_max_mb(mb)
-    hmb = get_iterative_dense_max_mb()
-    set_iterative_dense_max_mb(0)
-    @test get_iterative_dense_max_mb() == 0
-    set_iterative_dense_max_mb(hmb)
+    hmb = get_cg_dense_max_mb()
+    set_cg_dense_max_mb(0)
+    @test get_cg_dense_max_mb() == 0
+    set_cg_dense_max_mb(hmb)
     set_cg_warning(true)
     set_cg_auto_precond(false)
     @test !get_cg_auto_precond()

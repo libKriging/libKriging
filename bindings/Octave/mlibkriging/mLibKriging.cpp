@@ -490,10 +490,10 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return LinearAlgebraBinding::get_cg_auto_precond_min_captured(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::set_cg_auto_precond_min_captured"_hash:
       return LinearAlgebraBinding::set_cg_auto_precond_min_captured(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "LinearAlgebra::get_iterative_dense_max_mb"_hash:
-      return LinearAlgebraBinding::get_iterative_dense_max_mb(nlhs, plhs, nrhs - 1, prhs + 1);
-    case "LinearAlgebra::set_iterative_dense_max_mb"_hash:
-      return LinearAlgebraBinding::set_iterative_dense_max_mb(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::get_cg_dense_max_mb"_hash:
+      return LinearAlgebraBinding::get_cg_dense_max_mb(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::set_cg_dense_max_mb"_hash:
+      return LinearAlgebraBinding::set_cg_dense_max_mb(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Gpu::compiled_backends"_hash:
       return GpuBinding::compiled_backends(nlhs, plhs, nrhs - 1, prhs + 1);
     case "Gpu::available"_hash:

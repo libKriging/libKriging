@@ -63,7 +63,7 @@ __device__ __forceinline__ double lk_cov_pair(CovKind kind,
 // out[k] = d(ln cov)/d(theta_k) for the pair (Xi, Xj), matching
 // Covariance::DlnCovDtheta_{gauss,exp,matern32,matern52} in
 // src/lib/Covariance.cpp EXACTLY (same closed forms). cov()*out[k] is then
-// d(cov)/d(theta_k), the quantity Kriging::_logLikelihoodIterative's CPU
+// d(cov)/d(theta_k), the quantity Kriging::_logLikelihoodCG's CPU
 // dRmul_all accumulates.
 __device__ __forceinline__ void lk_dlncov_pair(CovKind kind,
                                                const double* __restrict__ Xi,
@@ -286,7 +286,7 @@ __global__ void rmul_batched_kernel(const double* __restrict__ Xt,
 // reproducible run-to-run, and this project already fixed the exact same
 // class of nondeterminism once for the CPU path's row-parallel matvec (see
 // git history: "Fix nondeterminism in LLIterative's row-parallel matvec").
-// Two tests ("... predict routes to predictIterative", "LLIterative honors
+// Two tests ("... predict routes to predictCG", "LLIterative honors
 // optim=none identically to optim=BFGS") call this matvec twice with
 // identical inputs and require bit-close identical outputs; atomics broke
 // that. Writing to distinct slots and reducing them in a fixed jb-order
@@ -640,7 +640,7 @@ extern "C" void lk_hip_cg_any_active_launch(const int* d_active, int ncols, int*
 // z = Dinv .* (r - U * (M^-1 (U^T (Dinv .* r)))), M = Mchol Mchol^T, k x k.
 // Matches LinearAlgebra::WoodburyFactorization::solve exactly (same
 // factors, passed in from the host). Lets LLIterative(m,precond_rank) /
-// predictIterative(use_nystrom_precond=True) run their CG on the GPU
+// predictCG(use_nystrom_precond=True) run their CG on the GPU
 // instead of falling back to the CPU path.
 
 // DinvR[i,c] = Dinv[i] * R[i,c]  (n x ncols)

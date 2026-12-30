@@ -358,7 +358,7 @@ submodules (`--help` for options). Both GPU routes need a C++17 compiler, CMake,
 the CUDA toolkit with `nvcc`); the two Python variants install the same `pylibkriging` module: install one or the
 other. A CUDA build has no load-time dependency on the CUDA toolkit and runs the CPU path without a GPU.
 
-Only the iterative method (`method="cg(rank)"`) uses the GPU. The `Gpu` settings report and switch it at run time
+Only the CG method (`method="cg(rank)"`) uses the GPU. The `Gpu` settings report and switch it at run time
 in every binding (`Gpu.active_backend()`, `Gpu.set_enabled(false)`; R `gpu_active_backend()`). Build options: `-DENABLE_GPU_ITERATIVE=AUTO` (detect every backend) or
 `-DENABLE_<CUDA|HIP|SYCL|METAL>_ITERATIVE=ON`, see [GPU backends](docs/dev/AllCMakeOptions.md#gpu-backends).
 

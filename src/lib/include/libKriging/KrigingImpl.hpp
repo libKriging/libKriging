@@ -120,7 +120,7 @@ class KrigingImpl {
   /// concentrated_ll_and_grad_theta/warp_gradient), never predict() or a
   /// refit=false update(); see populate_Model's comment. mutable: those
   /// gradient functions are const (same rationale as any other cache written
-  /// from inside a const evaluation, e.g. m_iterative_last_cg_unconverged).
+  /// from inside a const evaluation, e.g. m_cg_last_unconverged).
   mutable arma::mat m_Rinv;
   arma::vec m_beta;
   bool m_est_beta{};
@@ -245,8 +245,8 @@ class KrigingImpl {
   /// for a SEPARABLE kernel Cov(dx,theta) = exp(-sum_k s_k(|dx_k|/theta_k)) --
   /// gauss / exp / matern3_2 / matern5_2 -- with the per-pair kernel formula
   /// inlined (no std::function indirection) and the symmetric build
-  /// OpenMP-parallelized. Shared by `Kriging::_logLikelihoodIterative` and
-  /// `predictIterative_impl` so both get a BLAS-3 R*V fast path instead of a
+  /// OpenMP-parallelized. Shared by `Kriging::_logLikelihoodCG` and
+  /// `predictCG_impl` so both get a BLAS-3 R*V fast path instead of a
   /// fresh matrix-free covariance sweep per CG iteration / Lanczos step.
   /// Returns false (R/dR left untouched) for any other covType or d > 64,
   /// leaving the caller on its matrix-free fallback. dR[k] = R % H_k with
@@ -272,8 +272,8 @@ class KrigingImpl {
   /// must already store Φ(X_normalized) when phi is set).
   ///
   /// RinvFY_cache, when non-null, is the n x (m_F.n_cols+1) [R^-1*F | R^-1*y]
-  /// solved once at the last fit/updateIterative commit (Kriging's
-  /// m_iterative_RinvFY_cache -- see its doc comment). TWO of this
+  /// solved once at the last fit/updateCG commit (Kriging's
+  /// m_cg_RinvFY_cache -- see its doc comment). TWO of this
   /// function's CG solves don't actually depend on X_n at all -- the mean
   /// solve (its right-hand side is `m_y - m_F*m_beta`, fixed by the fit) and
   /// the GLS stdev correction's F-solve (right-hand side `m_F`, likewise
@@ -289,14 +289,14 @@ class KrigingImpl {
   /// start alone doesn't already clear tol (see docs/math's
   /// predictiterative_cg_warmstart.ipynb for the measured savings: 89% fewer
   /// CG iterations over a realistic 200-call sequential prediction loop).
-  std::tuple<arma::vec, arma::vec> predictIterative_impl(const arma::mat& X_n,
-                                                         bool return_stdev,
-                                                         arma::uword max_iter,
-                                                         double tol,
-                                                         bool use_nystrom_precond,
-                                                         arma::uword precond_rank,
-                                                         const FeatureMap& phi = {},
-                                                         const arma::mat* RinvFY_cache = nullptr) const;
+  std::tuple<arma::vec, arma::vec> predictCG_impl(const arma::mat& X_n,
+                                                  bool return_stdev,
+                                                  arma::uword max_iter,
+                                                  double tol,
+                                                  bool use_nystrom_precond,
+                                                  arma::uword precond_rank,
+                                                  const FeatureMap& phi = {},
+                                                  const arma::mat* RinvFY_cache = nullptr) const;
 
   /// Unified simulate scaffolding shared by the three variants.  Builds R_nn,
   /// R_on, draws y_n ~ N(yhat_n, σ² · Sigma/Sigma_divisor), and (when

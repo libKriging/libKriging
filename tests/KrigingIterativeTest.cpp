@@ -57,10 +57,10 @@ static void make_data(arma::uword n, arma::mat& X, arma::vec& y, unsigned seed =
 // (isolating the objective/gradient's own correctness from Optim.cpp's
 // convergence behaviour) and keeps n/nprobe small, except the one dedicated
 // smoke test that deliberately exercises a real free BFGS fit.
-static Kriging make_fixed_theta_iterative(const arma::vec& y,
-                                          const arma::mat& X,
-                                          const std::string& method,
-                                          double theta_val = 0.3) {
+static Kriging make_fixed_theta_cg(const arma::vec& y,
+                                   const arma::mat& X,
+                                   const std::string& method,
+                                   double theta_val = 0.3) {
   Kriging::Parameters params;
   params.theta = arma::mat(1, X.n_cols, arma::fill::value(theta_val));
   params.is_theta_estim = false;
@@ -68,54 +68,54 @@ static Kriging make_fixed_theta_iterative(const arma::vec& y,
 }
 
 // Same, with settings that the method string does not give
-static Kriging make_fixed_theta_iterative(const arma::vec& y,
-                                          const arma::mat& X,
-                                          const Kriging::IterativeSpec& spec,
-                                          double theta_val = 0.3) {
-  Kriging k = make_fixed_theta_iterative(y, X, Kriging::iterative_method_string(spec), theta_val);
+static Kriging make_fixed_theta_cg(const arma::vec& y,
+                                   const arma::mat& X,
+                                   const Kriging::CGSpec& spec,
+                                   double theta_val = 0.3) {
+  Kriging k = make_fixed_theta_cg(y, X, Kriging::cg_method_string(spec), theta_val);
   IterativeTestAccess::set(k, spec);
   return k;
 }
 
 template <class... Args>
-static Kriging::IterativeSpec spec(Args... args) {
+static Kriging::CGSpec spec(Args... args) {
   return IterativeTestAccess::spec(args...);
 }
 
 // -----------------------------------------------------------------------------
 
-TEST_CASE("iterative objective spec parsing and validation", "[iterative][kriging]") {
+TEST_CASE("CG objective spec parsing and validation", "[iterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(25, X, y);
 
   // the rank is the only argument
   for (const std::string good : {"cg", "cg(8)", "cg(0)", "cg(1000)"})
-    CHECK_NOTHROW(make_fixed_theta_iterative(y, X, good));
+    CHECK_NOTHROW(make_fixed_theta_cg(y, X, good));
   for (const std::string bad :
        {"cg()", "cg(x)", "cg(-3)", "cg(10", "cg(8x)", "cg(8.5)", "cg(8,)", "cg(30,8)", "cg(30,8,20,2,1e-4,1e-4)"})
-    CHECK_THROWS_AS(make_fixed_theta_iterative(y, X, bad), std::invalid_argument);
-  CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, "cg(30,8)"), Catch::Contains("a single argument, the rank"));
-  CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, "exact").predict(X, false, false, false, "cg(30,8)"),
+    CHECK_THROWS_AS(make_fixed_theta_cg(y, X, bad), std::invalid_argument);
+  CHECK_THROWS_WITH(make_fixed_theta_cg(y, X, "cg(30,8)"), Catch::Contains("a single argument, the rank"));
+  CHECK_THROWS_WITH(make_fixed_theta_cg(y, X, "exact").predict(X, false, false, false, "cg(30,8)"),
                     Catch::Contains("a single argument, the rank"));
 
   // former name (never released), and near misses: refused, the error names "cg(rank)"
-  Kriging k_exact = make_fixed_theta_iterative(y, X, "exact");
+  Kriging k_exact = make_fixed_theta_cg(y, X, "exact");
   for (const std::string bad : {"iterative", "iterative(8)", "cg8", "cgs"}) {
-    CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, bad), Catch::Contains("\"cg(rank)\""));
+    CHECK_THROWS_WITH(make_fixed_theta_cg(y, X, bad), Catch::Contains("\"cg(rank)\""));
     CHECK_THROWS_WITH(k_exact.predict(X, false, false, false, bad), Catch::Contains("\"cg(rank)\""));
   }
 
   // defaults: 30 probes, rank min(n, 200) at fit, min(n / 2, 200) at predict
-  const Kriging::IterativeSpec def = Kriging::parse_iterative_method("cg");
+  const Kriging::CGSpec def = Kriging::parse_cg_method("cg");
   CHECK(def.nprobe == 30);
   CHECK(def.fit_rank(1000) == 200);
   CHECK(def.fit_rank(150) == 150);
   CHECK(def.predict_rank(1000) == 200);
   CHECK(def.predict_rank(150) == 75);
-  CHECK(Kriging::parse_iterative_method("cg(0)").fit_rank(1000) == 0);
-  CHECK(Kriging::parse_iterative_method("cg(0)").predict_rank(1000) == 0);
-  CHECK(Kriging::parse_iterative_method("cg(400)").predict_rank(1000) == 400);
+  CHECK(Kriging::parse_cg_method("cg(0)").fit_rank(1000) == 0);
+  CHECK(Kriging::parse_cg_method("cg(0)").predict_rank(1000) == 0);
+  CHECK(Kriging::parse_cg_method("cg(400)").predict_rank(1000) == 400);
 
   // method "cg": noise model None and objective "LL" only, explicit errors
   Kriging knug("matern5_2", Kriging::NoiseModel::Nugget);
@@ -128,8 +128,8 @@ TEST_CASE("iterative objective spec parsing and validation", "[iterative][krigin
                   std::invalid_argument);
 
   // canonical method string
-  CHECK(make_fixed_theta_iterative(y, X, "cg").method() == "cg");
-  CHECK(make_fixed_theta_iterative(y, X, "cg( 8 )").method() == "cg(8)");
+  CHECK(make_fixed_theta_cg(y, X, "cg").method() == "cg");
+  CHECK(make_fixed_theta_cg(y, X, "cg( 8 )").method() == "cg(8)");
 }
 
 TEST_CASE("iterative: a looser CG tolerance costs no accuracy", "[iterative][kriging]") {
@@ -144,10 +144,9 @@ TEST_CASE("iterative: a looser CG tolerance costs no accuracy", "[iterative][kri
   make_data(120, X, y);
   const arma::vec theta{0.3, 0.3};
 
-  const double ll_tight = std::get<0>(
-      make_fixed_theta_iterative(y, X, spec(24, 0, 60, 2, 1e-10)).logLikelihoodIterativeFun(theta, false));
-  const double ll_default
-      = std::get<0>(make_fixed_theta_iterative(y, X, spec(24, 0, 60)).logLikelihoodIterativeFun(theta, false));
+  const double ll_tight
+      = std::get<0>(make_fixed_theta_cg(y, X, spec(24, 0, 60, 2, 1e-10)).logLikelihoodCGFun(theta, false));
+  const double ll_default = std::get<0>(make_fixed_theta_cg(y, X, spec(24, 0, 60)).logLikelihoodCGFun(theta, false));
 
   INFO("ll(cg_tol=1e-10) = " << ll_tight << ", ll(default cg_tol) = " << ll_default);
   CHECK(std::abs(ll_default - ll_tight) <= 1e-3 * std::abs(ll_tight) + 1e-6);
@@ -160,7 +159,7 @@ TEST_CASE("iterative: the CG tolerance of the probes defaults to cg_tol and can 
   //  1. the default (0) must behave EXACTLY as probes_cg_tol == cg_tol;
   //  2. loosening ONLY probes_cg_tol (keeping cg_tol tight) must cost no
   //     meaningful accuracy -- same "buys iterations, not accuracy"
-  //     argument as cg_tol itself (docs/math/Iterative.md), since the probe
+  //     argument as cg_tol itself (docs/math/CG.md), since the probe
   //     solve only feeds a stochastic Hutchinson trace estimate.
   arma::mat X;
   arma::vec y;
@@ -168,9 +167,9 @@ TEST_CASE("iterative: the CG tolerance of the probes defaults to cg_tol and can 
   const arma::vec theta{0.3, 0.3};
 
   const auto [ll_omitted, g_omitted]
-      = make_fixed_theta_iterative(y, X, spec(24, 0, 60, 2, 1e-6)).logLikelihoodIterativeFun(theta, true);
+      = make_fixed_theta_cg(y, X, spec(24, 0, 60, 2, 1e-6)).logLikelihoodCGFun(theta, true);
   const auto [ll_explicit_same, g_explicit_same]
-      = make_fixed_theta_iterative(y, X, spec(24, 0, 60, 2, 1e-6, 1e-6)).logLikelihoodIterativeFun(theta, true);
+      = make_fixed_theta_cg(y, X, spec(24, 0, 60, 2, 1e-6, 1e-6)).logLikelihoodCGFun(theta, true);
 
   INFO("ll(default probes_cg_tol, cg_tol=1e-6) = " << ll_omitted
                                                    << ", ll(probes_cg_tol=cg_tol=1e-6) = " << ll_explicit_same);
@@ -183,9 +182,9 @@ TEST_CASE("iterative: the CG tolerance of the probes defaults to cg_tol and can 
   // matvec, never from W). Guard that invariant, then check the gradient
   // itself degrades negligibly when only probes_cg_tol is loosened.
   const auto [ll_tight_probes, g_tight_probes]
-      = make_fixed_theta_iterative(y, X, spec(24, 0, 60, 2, 1e-6, 1e-6)).logLikelihoodIterativeFun(theta, true);
+      = make_fixed_theta_cg(y, X, spec(24, 0, 60, 2, 1e-6, 1e-6)).logLikelihoodCGFun(theta, true);
   const auto [ll_loose_probes, g_loose_probes]
-      = make_fixed_theta_iterative(y, X, spec(24, 0, 60, 2, 1e-6, 1e-2)).logLikelihoodIterativeFun(theta, true);
+      = make_fixed_theta_cg(y, X, spec(24, 0, 60, 2, 1e-6, 1e-2)).logLikelihoodCGFun(theta, true);
 
   INFO("ll(probes_cg_tol=1e-6) = " << ll_tight_probes << ", ll(probes_cg_tol=1e-2) = " << ll_loose_probes);
   CHECK(ll_tight_probes == ll_loose_probes);  // value is independent of probes_cg_tol by construction
@@ -207,13 +206,11 @@ TEST_CASE("iterative: more SLQ Lanczos steps tighten the log-det estimate", "[it
   make_data(120, X, y);
   const arma::vec theta{0.3, 0.3};
 
-  const double ll_exact = std::get<0>(make_fixed_theta_iterative(y, X, spec(24)).logLikelihoodFun(theta, false, false));
+  const double ll_exact = std::get<0>(make_fixed_theta_cg(y, X, spec(24)).logLikelihoodFun(theta, false, false));
   const double err_20
-      = std::abs(std::get<0>(make_fixed_theta_iterative(y, X, spec(24, 0, 20)).logLikelihoodIterativeFun(theta, false))
-                 - ll_exact);
+      = std::abs(std::get<0>(make_fixed_theta_cg(y, X, spec(24, 0, 20)).logLikelihoodCGFun(theta, false)) - ll_exact);
   const double err_more
-      = std::abs(std::get<0>(make_fixed_theta_iterative(y, X, spec(24, 0, 120)).logLikelihoodIterativeFun(theta, false))
-                 - ll_exact);
+      = std::abs(std::get<0>(make_fixed_theta_cg(y, X, spec(24, 0, 120)).logLikelihoodCGFun(theta, false)) - ll_exact);
 
   INFO("|ll_iter - ll_exact|: 20 steps = " << err_20 << ", 120 steps = " << err_more);
   CHECK(err_more <= err_20 + 1e-6);  // more Lanczos steps are never meaningfully worse
@@ -225,16 +222,16 @@ TEST_CASE("iterative approximates the exact concentrated log-likelihood", "[iter
   // A moderate probe count keeps the SLQ/Hutchinson estimators' inherent
   // stochastic error small enough for a meaningful (not exact -- there is
   // no finite-m exact limit here, unlike LLNystrom's k=n case) comparison.
-  // Probes are drawn with a FIXED seed (make_iterative_probes), so this is
+  // Probes are drawn with a FIXED seed (make_cg_probes), so this is
   // fully reproducible run to run, not flaky.
   arma::mat X;
   arma::vec y;
   make_data(40, X, y);
 
-  Kriging k = make_fixed_theta_iterative(y, X, spec(40));
+  Kriging k = make_fixed_theta_cg(y, X, spec(40));
 
   for (const arma::vec& theta : {arma::vec{0.2, 0.2}, arma::vec{0.4, 0.3}}) {
-    auto [ll_it, gv] = k.logLikelihoodIterativeFun(theta, false);
+    auto [ll_it, gv] = k.logLikelihoodCGFun(theta, false);
     auto [ll, gl] = k.logLikelihoodFun(theta, false, false);
     INFO("theta=" << theta.t() << ": 40 probes: " << ll_it << " vs exact LL = " << ll);
     CHECK(std::abs(ll_it - ll) < 0.15 * std::abs(ll) + 1.0);
@@ -246,15 +243,15 @@ TEST_CASE("iterative analytic gradient points in an ascending direction", "[iter
   arma::vec y;
   make_data(30, X, y);
 
-  Kriging k = make_fixed_theta_iterative(y, X, spec(20));
+  Kriging k = make_fixed_theta_cg(y, X, spec(20));
 
   for (const arma::vec& theta : {arma::vec{0.2, 0.3}, arma::vec{0.5, 0.15}, arma::vec{0.3, 0.3}}) {
-    auto [ll0, grad] = k.logLikelihoodIterativeFun(theta, true);
+    auto [ll0, grad] = k.logLikelihoodCGFun(theta, true);
     REQUIRE(grad.n_elem == theta.n_elem);
     REQUIRE(arma::norm(grad) > 0.0);
     const arma::vec dir = arma::normalise(grad);
     const double step = 1e-3;
-    const double ll_up = std::get<0>(k.logLikelihoodIterativeFun(theta + step * dir, false));
+    const double ll_up = std::get<0>(k.logLikelihoodCGFun(theta + step * dir, false));
     INFO("theta=" << theta.t() << ": ll0=" << ll0 << " ll_up=" << ll_up);
     CHECK(ll_up > ll0);
   }
@@ -274,11 +271,11 @@ TEST_CASE("iterative analytic gradient approximately matches finite differences"
   arma::vec y;
   make_data(35, X, y);
 
-  Kriging k = make_fixed_theta_iterative(y, X, spec(60));
+  Kriging k = make_fixed_theta_cg(y, X, spec(60));
 
   const double h = 1e-3;
   const arma::vec theta{0.4, 0.4};
-  auto [ll0, grad] = k.logLikelihoodIterativeFun(theta, true);
+  auto [ll0, grad] = k.logLikelihoodCGFun(theta, true);
   REQUIRE(grad.n_elem == 2);
 
   for (arma::uword kk = 0; kk < 2; ++kk) {
@@ -286,8 +283,8 @@ TEST_CASE("iterative analytic gradient approximately matches finite differences"
     arma::vec theta_m = theta;
     theta_p(kk) += h;
     theta_m(kk) -= h;
-    const double ll_p = std::get<0>(k.logLikelihoodIterativeFun(theta_p, false));
-    const double ll_m = std::get<0>(k.logLikelihoodIterativeFun(theta_m, false));
+    const double ll_p = std::get<0>(k.logLikelihoodCGFun(theta_p, false));
+    const double ll_m = std::get<0>(k.logLikelihoodCGFun(theta_m, false));
     const double fd = (ll_p - ll_m) / (2 * h);
     INFO("dim=" << kk << " analytic=" << grad(kk) << " fd=" << fd);
     CHECK(grad(kk) * fd > 0.0);  // same sign
@@ -328,12 +325,12 @@ TEST_CASE("cg(rank) Nystrom-preconditioned CG matches the unpreconditioned objec
   arma::vec y;
   make_data(35, X, y);
 
-  Kriging k_plain = make_fixed_theta_iterative(y, X, spec(30, 0, 20, 2, 1e-10));
-  Kriging k_pc = make_fixed_theta_iterative(y, X, spec(30, 15, 20, 2, 1e-10));
+  Kriging k_plain = make_fixed_theta_cg(y, X, spec(30, 0, 20, 2, 1e-10));
+  Kriging k_pc = make_fixed_theta_cg(y, X, spec(30, 15, 20, 2, 1e-10));
 
   const arma::vec theta{0.35, 0.3};
-  auto [ll_plain, grad_plain] = k_plain.logLikelihoodIterativeFun(theta, true);
-  auto [ll_pc, grad_pc] = k_pc.logLikelihoodIterativeFun(theta, true);
+  auto [ll_plain, grad_plain] = k_plain.logLikelihoodCGFun(theta, true);
+  auto [ll_pc, grad_pc] = k_pc.logLikelihoodCGFun(theta, true);
 
 #ifdef _OPENMP
   omp_set_num_threads(old_omp_max_threads);
@@ -365,8 +362,8 @@ TEST_CASE("cg(rank) Nystrom-preconditioned CG matches the unpreconditioned objec
   CHECK(err_pc < 0.15);
   CHECK(err_pc < err_plain);
   // no bias: the error vanishes with the number of probes
-  const arma::vec grad_many = std::get<1>(
-      make_fixed_theta_iterative(y, X, spec(3000, 15, 35, 2, 1e-10)).logLikelihoodIterativeFun(theta, true));
+  const arma::vec grad_many
+      = std::get<1>(make_fixed_theta_cg(y, X, spec(3000, 15, 35, 2, 1e-10)).logLikelihoodCGFun(theta, true));
   CHECK(arma::norm(grad_many - grad_exact) < 0.02 * arma::norm(grad_exact));
 }
 
@@ -388,23 +385,20 @@ TEST_CASE("cg(rank): the Nystrom preconditioner is applied to the SLQ log-determ
   const double th = 0.2;
   const arma::vec theta{th, th};
 
-  const double ll_exact
-      = std::get<0>(make_fixed_theta_iterative(y, X, spec(24), th).logLikelihoodFun(theta, false, false));
+  const double ll_exact = std::get<0>(make_fixed_theta_cg(y, X, spec(24), th).logLikelihoodFun(theta, false, false));
   const double err_plain = std::abs(
-      std::get<0>(make_fixed_theta_iterative(y, X, spec(24, 0, 16), th).logLikelihoodIterativeFun(theta, false))
-      - ll_exact);
+      std::get<0>(make_fixed_theta_cg(y, X, spec(24, 0, 16), th).logLikelihoodCGFun(theta, false)) - ll_exact);
   const double err_pc = std::abs(
-      std::get<0>(make_fixed_theta_iterative(y, X, spec(24, 80, 16), th).logLikelihoodIterativeFun(theta, false))
-      - ll_exact);
+      std::get<0>(make_fixed_theta_cg(y, X, spec(24, 80, 16), th).logLikelihoodCGFun(theta, false)) - ll_exact);
 
   INFO("|ll_iter - ll_exact|: unpreconditioned = " << err_plain << ", preconditioned = " << err_pc);
   CHECK(err_pc <= err_plain + 0.02 * std::abs(ll_exact) + 1.0);  // never materially worse
 }
 
 TEST_CASE("iterative: the dense fast path matches the matrix-free path", "[iterative][kriging][intensive]") {
-  // For a separable kernel and small enough n, _logLikelihoodIterative
+  // For a separable kernel and small enough n, _logLikelihoodCG
   // materializes R (and the dR/dtheta_k blocks) once and runs every matvec
-  // as a BLAS-3 R*V. LinearAlgebra::set_iterative_dense_max_mb(0) forces the strictly
+  // as a BLAS-3 R*V. LinearAlgebra::set_cg_dense_max_mb(0) forces the strictly
   // matrix-free per-pair path instead. Same probes, same theta => the two
   // must agree on both the concentrated log-likelihood and its gradient to
   // well within the SLQ/Hutchinson stochastic-estimator noise (the only
@@ -427,30 +421,28 @@ TEST_CASE("iterative: the dense fast path matches the matrix-free path", "[itera
   make_data(160, X, y);
   const arma::vec theta{0.25, 0.3};
 
-  const int old_dense_mb = LinearAlgebra::get_iterative_dense_max_mb();
+  const int old_dense_mb = LinearAlgebra::get_cg_dense_max_mb();
 
-  LinearAlgebra::set_iterative_dense_max_mb(0);  // force matrix-free
-  auto [ll_mf, g_mf]
-      = make_fixed_theta_iterative(y, X, spec(30, 0, 24, 40, 1e-10)).logLikelihoodIterativeFun(theta, true);
+  LinearAlgebra::set_cg_dense_max_mb(0);  // force matrix-free
+  auto [ll_mf, g_mf] = make_fixed_theta_cg(y, X, spec(30, 0, 24, 40, 1e-10)).logLikelihoodCGFun(theta, true);
 
-  LinearAlgebra::set_iterative_dense_max_mb(4096);  // allow dense
-  auto [ll_de, g_de]
-      = make_fixed_theta_iterative(y, X, spec(30, 0, 24, 40, 1e-10)).logLikelihoodIterativeFun(theta, true);
+  LinearAlgebra::set_cg_dense_max_mb(4096);  // allow dense
+  auto [ll_de, g_de] = make_fixed_theta_cg(y, X, spec(30, 0, 24, 40, 1e-10)).logLikelihoodCGFun(theta, true);
 
-  LinearAlgebra::set_iterative_dense_max_mb(old_dense_mb);
+  LinearAlgebra::set_cg_dense_max_mb(old_dense_mb);
 
   INFO("ll matrix-free = " << ll_mf << ", ll dense = " << ll_de);
   CHECK(std::abs(ll_mf - ll_de) < 1e-6 * std::abs(ll_mf) + 1e-6);
   CHECK(arma::abs(g_mf - g_de).max() < 1e-5 * arma::abs(g_mf).max() + 1e-5);
 
   // and the preconditioned path (whitened SLQ + separate probe solve) too
-  LinearAlgebra::set_iterative_dense_max_mb(0);
-  const double llp_mf = std::get<0>(
-      make_fixed_theta_iterative(y, X, spec(30, 40, 24, 50, 1e-10)).logLikelihoodIterativeFun(theta, false));
-  LinearAlgebra::set_iterative_dense_max_mb(4096);
-  const double llp_de = std::get<0>(
-      make_fixed_theta_iterative(y, X, spec(30, 40, 24, 50, 1e-10)).logLikelihoodIterativeFun(theta, false));
-  LinearAlgebra::set_iterative_dense_max_mb(old_dense_mb);
+  LinearAlgebra::set_cg_dense_max_mb(0);
+  const double llp_mf
+      = std::get<0>(make_fixed_theta_cg(y, X, spec(30, 40, 24, 50, 1e-10)).logLikelihoodCGFun(theta, false));
+  LinearAlgebra::set_cg_dense_max_mb(4096);
+  const double llp_de
+      = std::get<0>(make_fixed_theta_cg(y, X, spec(30, 40, 24, 50, 1e-10)).logLikelihoodCGFun(theta, false));
+  LinearAlgebra::set_cg_dense_max_mb(old_dense_mb);
   CHECK(std::abs(llp_mf - llp_de) < 1e-6 * std::abs(llp_mf) + 1e-6);
 }
 
@@ -464,14 +456,14 @@ TEST_CASE("iterative: the dense fast path matches the matrix-free path", "[itera
 // BFGS path. n and nprobe are kept deliberately tiny (each gradient
 // evaluation does a CG solve over `nprobe` right-hand sides, and BFGS calls
 // it many times) to keep runtime bounded.
-TEST_CASE("iterative fit is a permanent light fit: no exact factorization", "[iterative][kriging]") {
+TEST_CASE("CG fit is a permanent light fit: no exact factorization", "[iterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(15, X, y);
 
   Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "cg(6)");
-  CHECK(k.iterative_nprobe() == 30);
-  CHECK(k.is_iterative_light());
+  CHECK(k.cg_nprobe() == 30);
+  CHECK(k.is_cg_light());
   CHECK(k.method() == "cg(6)");
 
   arma::mat Xt;
@@ -491,14 +483,13 @@ TEST_CASE("iterative fit is a permanent light fit: no exact factorization", "[it
   CHECK_THROWS_AS(k.predict(Xt, true, false, true, "cg"), std::invalid_argument);  // return_deriv
 }
 
-TEST_CASE("iterative fit: simulate / update_simulate / LOO / LMP raise, save / load round trip",
-          "[iterative][kriging]") {
+TEST_CASE("CG fit: simulate / update_simulate / LOO / LMP raise, save / load round trip", "[iterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(15, X, y);
 
-  Kriging k = make_fixed_theta_iterative(y, X, "cg(4)");
-  REQUIRE(k.is_iterative_light());
+  Kriging k = make_fixed_theta_cg(y, X, "cg(4)");
+  REQUIRE(k.is_cg_light());
 
   CHECK_THROWS_AS(k.simulate(5, 123, X), std::runtime_error);
   CHECK_THROWS_AS(k.simulate(5, 123, X, "cg"), std::invalid_argument);
@@ -511,7 +502,7 @@ TEST_CASE("iterative fit: simulate / update_simulate / LOO / LMP raise, save / l
   k.save(file);
   Kriging kl = Kriging::load(file);
   std::remove(file.c_str());
-  CHECK(kl.is_iterative_light());
+  CHECK(kl.is_cg_light());
   CHECK(kl.method() == k.method());
   CHECK(kl.logLikelihood("cg") == Approx(k.logLikelihood("cg")).epsilon(1e-10));
   arma::mat Xt;
@@ -527,7 +518,7 @@ TEST_CASE("predict method cg on an exact fit matches the exact predictor", "[ite
   arma::mat X;
   arma::vec y;
   make_data(30, X, y);
-  Kriging k = make_fixed_theta_iterative(y, X, "exact");
+  Kriging k = make_fixed_theta_cg(y, X, "exact");
   arma::mat Xt;
   arma::vec yt;
   make_data(8, Xt, yt, 456);
@@ -537,17 +528,17 @@ TEST_CASE("predict method cg on an exact fit matches the exact predictor", "[ite
   CHECK(arma::abs(s_it - s_ex).max() < 1e-3 * arma::stddev(y));
 }
 
-// update() has its own incremental path (updateIterative): unlike
+// update() has its own incremental path (updateCG): unlike
 // simulate/update_simulate/save, it does NOT require ever materializing an
 // n x n matrix -- it just extends m_X/m_y/m_F, redraws the (n-sized) probes,
 // and re-profiles beta/sigma2 (optionally after a warm-restart single BFGS)
 // via the same matrix-free CG machinery as the original fit. Mirrors
 // update_nystrom's test pattern in KrigingNystromTest.cpp.
-TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterative][kriging]") {
+TEST_CASE("CG update() extends the fit without a full re-fit", "[iterative][kriging]") {
   // Small n on purpose -- this is the one test in this file that exercises a
   // real free BFGS fit (every other iterative test uses optim="none" and a
   // fixed theta specifically to avoid this cost, see the file-level comment
-  // above make_fixed_theta_iterative). Catch2 SECTIONs re-run the shared
+  // above make_fixed_theta_cg). Catch2 SECTIONs re-run the shared
   // TEST_CASE body from scratch for each leaf section, so this free-BFGS
   // constructor call runs 3x; at n0=20 that measured ~19s natively, comfortably
   // past ctest's 1500s timeout under Valgrind's ~50-100x memcheck overhead.
@@ -556,7 +547,7 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
   make_data(10, X, y);
 
   Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "cg(8)");
-  REQUIRE(k.is_iterative_light());
+  REQUIRE(k.is_cg_light());
   const arma::uword n0 = k.X().n_rows;
 
   arma::mat Xu;
@@ -567,7 +558,7 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
     const arma::vec theta_before = k.theta();
     k.update(yu, Xu, false);
 
-    CHECK(k.is_iterative_light());
+    CHECK(k.is_cg_light());
     CHECK(k.X().n_rows == n0 + 3);
     CHECK(k.y().n_elem == n0 + 3);
     CHECK(arma::approx_equal(k.theta(), theta_before, "absdiff", 1e-12));  // theta untouched
@@ -585,7 +576,7 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
   SECTION("refit=true: warm-restarts theta from its current value") {
     k.update(yu, Xu, true);
 
-    CHECK(k.is_iterative_light());
+    CHECK(k.is_cg_light());
     CHECK(k.X().n_rows == n0 + 3);
 
     arma::mat Xt;
@@ -599,14 +590,14 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
 
   SECTION("still blocks simulate/update_simulate after update()") {
     k.update(yu, Xu, false);
-    CHECK(k.is_iterative_light());
+    CHECK(k.is_cg_light());
     CHECK_THROWS_AS(k.simulate(5, 123, k.X()), std::runtime_error);
     CHECK_THROWS_AS(k.update_simulate(yu, Xu), std::runtime_error);
   }
 }
 
-// The final CG solve inside updateIterative is warm-started from the
-// PREVIOUS commit's R^-1*[F|y] (see m_iterative_RinvFY_cache), zero-padded
+// The final CG solve inside updateCG is warm-started from the
+// PREVIOUS commit's R^-1*[F|y] (see m_cg_RinvFY_cache), zero-padded
 // for the newly appended rows -- a pure iteration-count optimization
 // (docs/math/updateiterative_cg_warmstart.ipynb measures 76% fewer
 // iterations for a single-point append, ~32% cumulative over 30 sequential
@@ -614,7 +605,7 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
 // updates chained in a row (each one reusing the cache the previous one
 // left behind) should land on the same beta/sigma2 -- to CG tolerance -- as
 // a single fresh fit on the fully combined data.
-TEST_CASE("iterative update() warm start does not change the converged answer", "[iterative][kriging]") {
+TEST_CASE("CG update() warm start does not change the converged answer", "[iterative][kriging]") {
   arma::mat X0, X1, X2, X3;
   arma::vec y0, y1, y2, y3;
   make_data(15, X0, y0, 111);
@@ -622,14 +613,14 @@ TEST_CASE("iterative update() warm start does not change the converged answer", 
   make_data(3, X2, y2, 333);
   make_data(5, X3, y3, 444);
 
-  Kriging k_seq = make_fixed_theta_iterative(y0, X0, spec(10, 0, 20, 4, 1e-8));
+  Kriging k_seq = make_fixed_theta_cg(y0, X0, spec(10, 0, 20, 4, 1e-8));
   k_seq.update(y1, X1, false);  // 1st update: cache is empty -> cold start
   k_seq.update(y2, X2, false);  // 2nd update: warm-started from the 1st update's cache
   k_seq.update(y3, X3, false);  // 3rd update: warm-started from the 2nd update's cache
 
   const arma::mat X_all = arma::join_cols(arma::join_cols(arma::join_cols(X0, X1), X2), X3);
   const arma::vec y_all = arma::join_cols(arma::join_cols(arma::join_cols(y0, y1), y2), y3);
-  Kriging k_direct = make_fixed_theta_iterative(y_all, X_all, spec(10, 0, 20, 4, 1e-8));
+  Kriging k_direct = make_fixed_theta_cg(y_all, X_all, spec(10, 0, 20, 4, 1e-8));
 
   CHECK(k_seq.X().n_rows == k_direct.X().n_rows);
   CHECK(arma::approx_equal(k_seq.beta(), k_direct.beta(), "absdiff", 1e-4));
@@ -661,8 +652,8 @@ TEST_CASE("iterative at a fixed theta: predict method cg is broadly consistent w
   arma::vec y;
   make_data(80, X, y);
 
-  Kriging k = make_fixed_theta_iterative(y, X, spec(80));
-  Kriging k_exact = make_fixed_theta_iterative(y, X, "exact");
+  Kriging k = make_fixed_theta_cg(y, X, spec(80));
+  Kriging k_exact = make_fixed_theta_cg(y, X, "exact");
 
   arma::mat Xt;
   arma::vec yt;
@@ -701,7 +692,7 @@ TEST_CASE("iterative honors optim=none identically to optim=BFGS", "[iterative][
   params.is_theta_estim = (optim != "none");  // optim="none" requires a fixed theta
 
   Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, optim, "LL", params, "cg(6)");
-  CHECK(k.is_iterative_light());
+  CHECK(k.is_cg_light());
 
   // no exact factorization, however the fit was reached
   CHECK_THROWS_AS(k.predict(Xt, true, false, false), std::runtime_error);
@@ -736,9 +727,9 @@ TEST_CASE("Gpu settings: CPU-only build reports no backend, settings validated",
   CHECK(Gpu::get_mixed_precision() == !mp);
   Gpu::set_mixed_precision(mp);
 
-  const int host_mb = LinearAlgebra::get_iterative_dense_max_mb();
-  CHECK_THROWS_AS(LinearAlgebra::set_iterative_dense_max_mb(-1), std::invalid_argument);
-  CHECK(LinearAlgebra::get_iterative_dense_max_mb() == host_mb);
+  const int host_mb = LinearAlgebra::get_cg_dense_max_mb();
+  CHECK_THROWS_AS(LinearAlgebra::set_cg_dense_max_mb(-1), std::invalid_argument);
+  CHECK(LinearAlgebra::get_cg_dense_max_mb() == host_mb);
 }
 
 TEST_CASE("iterative: the default gradient follows the exact one on ill-conditioned covariances",
@@ -761,7 +752,7 @@ TEST_CASE("iterative: the default gradient follows the exact one on ill-conditio
       p.is_theta_estim = false;
       Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", p, method);
       const arma::vec exact = std::get<1>(k.logLikelihoodFun(theta, true, false));
-      const arma::vec g = std::get<1>(k.logLikelihoodIterativeFun(theta, true));
+      const arma::vec g = std::get<1>(k.logLikelihoodCGFun(theta, true));
       const double err = arma::norm(g - exact) / arma::norm(exact);
       UNSCOPED_INFO("n=" << n << " d=" << d << " theta=" << t << " relative error " << err);
       e = std::max(e, err);

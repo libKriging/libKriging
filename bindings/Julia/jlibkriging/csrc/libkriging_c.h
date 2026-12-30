@@ -611,16 +611,16 @@ const char* lk_parallel_blas_backend(void);
 int lk_parallel_blas_num_threads(void);
 int lk_parallel_omp_enabled(void);
 
-/* LinearAlgebra settings of the iterative method */
+/* LinearAlgebra settings of the CG method */
 int lk_linalg_set_cg_warning(int warn);
 int lk_linalg_set_cg_auto_precond(int on);
 int lk_linalg_get_cg_auto_precond(void);
 int lk_linalg_set_cg_auto_precond_min_captured(double fraction);
 double lk_linalg_get_cg_auto_precond_min_captured(void);
-int lk_linalg_set_iterative_dense_max_mb(int mb);
-int lk_linalg_get_iterative_dense_max_mb(void);
+int lk_linalg_set_cg_dense_max_mb(int mb);
+int lk_linalg_get_cg_dense_max_mb(void);
 
-/* Gpu (Gpu.hpp): GPU backend of the iterative method */
+/* Gpu (Gpu.hpp): GPU backend of the CG method */
 const char* lk_gpu_compiled_backends(void);
 int lk_gpu_available(void);
 const char* lk_gpu_active_backend(void);

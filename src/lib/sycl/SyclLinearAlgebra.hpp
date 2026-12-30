@@ -20,8 +20,8 @@
 #include "libKriging/libKriging_exports.h"
 
 // GPU counterpart of LinearAlgebra::conjugateGradient, scoped to the
-// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodIterative)
-// and predictIterative (KrigingImpl::predictIterative_impl). R is never
+// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodCG)
+// and predictCG (KrigingImpl::predictCG_impl). R is never
 // materialized on the GPU either -- see SyclLinearAlgebraKernel.cpp's rmul kernel --
 // matching the CPU path's O(n) memory invariant. Covers the SLQ
 // log-determinant matvec, the dR/dtheta trace matvec, and the optional
@@ -101,7 +101,7 @@ LIBKRIGING_EXPORT arma::mat rmulBatched(const arma::mat& Xt,
 // Batched d(R)/d(theta) . V for the Hutchinson gradient trace: returns an
 // n x (dimX * V.n_cols) matrix whose column-c block [c*dimX, (c+1)*dimX)
 // is d(R)/d(theta) . V[:,c] (n x dimX), matching
-// Kriging::_logLikelihoodIterative's CPU dRmul_all. Requires dimX <= 32 and
+// Kriging::_logLikelihoodCG's CPU dRmul_all. Requires dimX <= 32 and
 // a device-supported covType (callers check supports() / dimX first).
 LIBKRIGING_EXPORT arma::mat dRmulBatched(const arma::mat& Xt,
                                          const arma::vec& theta,

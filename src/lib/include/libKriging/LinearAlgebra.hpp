@@ -76,8 +76,8 @@ class LinearAlgebra {
   // matrix-free (O(n) memory, covariance evaluated per pair and per product).
   // Default 6144. The GPU budget is
   // Gpu::set_dense_max_mb.
-  LIBKRIGING_EXPORT static void set_iterative_dense_max_mb(int mb);
-  LIBKRIGING_EXPORT static int get_iterative_dense_max_mb();
+  LIBKRIGING_EXPORT static void set_cg_dense_max_mb(int mb);
+  LIBKRIGING_EXPORT static int get_cg_dense_max_mb();
 
   // Shared by every conjugateGradient(Batched) implementation -- CPU and
   // every GPU backend (CUDA/HIP/SYCL/Metal) -- so the same message/format
@@ -188,8 +188,8 @@ class LinearAlgebra {
 
   // One-time O(n*k^2 + k^3) factorization of D + U*U.t() (Woodbury), reused
   // afterward for many O(n*k + k^2) solves via solve(). Exists specifically
-  // for the CG-preconditioner use case (Kriging::_logLikelihoodIterative,
-  // KrigingImpl::predictIterative_impl): those call the preconditioner's
+  // for the CG-preconditioner use case (Kriging::_logLikelihoodCG,
+  // KrigingImpl::predictCG_impl): those call the preconditioner's
   // apply once PER CG ITERATION, so building a fresh woodbury_solve() call
   // each time -- which redoes the full O(n*k^2+k^3) factorization on every
   // single apply -- makes each "cheap" preconditioner application cost as
@@ -210,7 +210,7 @@ class LinearAlgebra {
     // triangular). Each applies in O(n*k) after a shared O(n*k^2 + k^3)
     // one-time setup (built lazily) -- a thin-QR + k x k eigendecomposition
     // of the low-rank structure, never an n x n factor. Lets
-    // Kriging::_logLikelihoodIterative run its SLQ log-determinant on the
+    // Kriging::_logLikelihoodCG run its SLQ log-determinant on the
     // symmetric whitened operator Rtilde = L^{-1} R L^{-T}, whose SLQ
     // estimate is log|R| - log|P| (log|P| added back via woodbury_logdet) --
     // so the Nystrom preconditioner tightens the log-determinant, not just
@@ -342,7 +342,7 @@ class LinearAlgebra {
   // iterations to the same tol dropped 76% for a single-point append and
   // ~32% cumulatively over 30 sequential small updates, tapering to ~0 once
   // the appended block is comparable in size to what was already there. See
-  // Kriging::updateIterative, the one caller that passes X0 today.
+  // Kriging::updateCG, the one caller that passes X0 today.
   LIBKRIGING_EXPORT static arma::mat conjugateGradientBatched(
       const std::function<arma::mat(const arma::mat&)>& AmulBatched,
       const arma::mat& B,
@@ -388,7 +388,7 @@ class LinearAlgebra {
   // caller's `AmulBatched` is invoked once per Lanczos step on the whole
   // n x nprobe block instead of nprobe times on single vectors -- lets the
   // matvec (and hence the SLQ log-determinant) run batched on the GPU. See
-  // LinearAlgebra.cpp and docs/math/Iterative.md.
+  // LinearAlgebra.cpp and docs/math/CG.md.
   LIBKRIGING_EXPORT static double stochasticLogDetBatched(const std::function<arma::mat(const arma::mat&)>& AmulBatched,
                                                           arma::uword n,
                                                           arma::uword nprobe,

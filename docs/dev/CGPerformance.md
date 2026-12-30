@@ -1,9 +1,9 @@
 # `method="cg"`: implementation and performance notes
 
-Companion of [Iterative.md](../math/Iterative.md), which describes the method.
+Companion of [CG.md](../math/CG.md), which describes the method.
 These notes keep the measurements behind the fixed settings and the CPU / GPU
 execution paths. GPU build options: [AllCMakeOptions.md](AllCMakeOptions.md#gpu-backends).
-Rank, probes and Lanczos steps: [bench/iterative/README.md](../../bench/iterative/README.md).
+Rank, probes and Lanczos steps: [bench/cg/README.md](../../bench/cg/README.md).
 
 ## Fixed settings
 
@@ -52,14 +52,14 @@ Rank, probes and Lanczos steps: [bench/iterative/README.md](../../bench/iterativ
   fallback, not the only mode. For a *separable* kernel — `gauss`, `exp`,
   `matern3_2`, `matern5_2`, i.e. `Cov(dx,θ) = exp(-Σₖ sₖ(|dxₖ|/θₖ))` — and
   an `n` whose dense `n×n` `R` (plus the `d` `∂R/∂θₖ` blocks when a
-  gradient is wanted) fits a memory budget (`LinearAlgebra::set_iterative_dense_max_mb`,
-  default 6144; `0` forces matrix-free), `_logLikelihoodIterative`
+  gradient is wanted) fits a memory budget (`LinearAlgebra::set_cg_dense_max_mb`,
+  default 6144; `0` forces matrix-free), `_logLikelihoodCG`
   materializes `R` **once** with an inlined, OpenMP-parallel symmetric
   build and then runs every CG iteration / Lanczos step as a BLAS-3
   `R·V`. The dozens-to-hundreds of transcendental covariance sweeps a
   single objective+gradient evaluation would otherwise do collapse to
   one; results are unchanged to the SLQ/Hutchinson noise floor (only the
-  matvec summation order differs). This is the regime the iterative path
+  matvec summation order differs). This is the regime the CG path
   targets anyway — `n` large enough that a *resident* Cholesky factor is
   the problem, not `O(n²)` scratch that a dense fit would also allocate.
   Non-separable kernels and `n` past the budget stay on the matrix-free

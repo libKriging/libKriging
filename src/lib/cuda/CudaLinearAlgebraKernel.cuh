@@ -106,7 +106,7 @@ void lk_cuda_cg_active_count_launch(const int* d_active, int ncols, int* d_count
 // Batched d(R)/d(theta) . V : d_Out[i, k + c*dimX] = sum_{j!=i}
 // d(R_ij)/d(theta_k) * V[j,c], for k in [0,dimX), one launch over all
 // (i, c). d_Out is n x (dimX*ncols) column-major (see the .cu). dimX must
-// be <= 32. Matches Kriging::_logLikelihoodIterative's CPU dRmul_all.
+// be <= 32. Matches Kriging::_logLikelihoodCG's CPU dRmul_all.
 void lk_cuda_drmul_batched_launch(const double* d_Xt, int n, int dimX, const double* d_theta, int covKind,
                                   const double* d_V, int ncols, double* d_Out);
 

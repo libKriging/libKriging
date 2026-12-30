@@ -7,7 +7,7 @@
 
 #include "libKriging/Gpu.hpp"
 
-// GPU backend of the iterative method (method "cg(rank)"): Gpu.hpp,
+// GPU backend of the CG method (method "cg(rank)"): Gpu.hpp,
 // docs/dev/AllCMakeOptions.md. A CPU-only build (the default package)
 // reports no backend and its settings have no effect.
 

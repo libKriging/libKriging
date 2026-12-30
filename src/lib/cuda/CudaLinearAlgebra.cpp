@@ -212,7 +212,7 @@ cublasHandle_t cublasHandle() {
 // every (i,j) pair every single time. Gated by a device-memory budget
 // (Gpu::set_dense_max_mb, default 4096 MiB; 0 forces the
 // matrix-free kernels above, e.g. for n past the budget). Independent of
-// the CPU path's LinearAlgebra::set_iterative_dense_max_mb (host RAM and device VRAM are
+// the CPU path's LinearAlgebra::set_cg_dense_max_mb (host RAM and device VRAM are
 // different budgets on the same machine).
 bool denseFitsBudget(double need_mb) {
   const std::size_t budget_mb = static_cast<std::size_t>(Gpu::get_dense_max_mb());  // Gpu::set_dense_max_mb
@@ -240,7 +240,7 @@ bool mixedPrecisionEnabled() {
 // rmulBatched and dRmulBatched each cudaMalloc'd d_Xt/d_theta/d_Rmat,
 // rebuilt R from scratch, then cudaFree'd everything before returning.
 // That is fine for a single solve, but it is NOT what the iterative
-// objective does: one _logLikelihoodIterative evaluation runs three Krylov
+// objective does: one _logLikelihoodCG evaluation runs three Krylov
 // passes at a FIXED theta (CG on [F|y], the SLQ Lanczos recurrence, then CG
 // on the Hutchinson probes), and the SLQ recurrence calls rmulBatched once
 // per Lanczos step -- 40 steps in the benchmark. So a constant n x n matrix
