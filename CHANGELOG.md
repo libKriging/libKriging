@@ -20,6 +20,16 @@ Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are m
   2.0.0-rc7) and to its ARPACK. It now links to neither, as the Linux one, and is built for macOS 11 and later (Apple
   Silicon); its name ends with `macOS11.0-arm64`. `macos-archives.yml` runs the tests of the binding on the archive, on
   macOS 15 with Octave 9.4, 10.3 and 11.3.
+- The page of a GitHub release shows its notes. It showed only "This is an automated release note." when another workflow
+  than `release-cpp.yml` created the release first, and the 2.0.0 section of this file is close to the size that GitHub
+  refuses: the five workflows now write the same notes, from `docs/release-notes-2.0.md`
+  (`tools/release/release_notes.py`).
+
+### Changed
+- `docs/release-notes-2.0.md`, known limitations: the accuracy on very smooth noise-free functions, and several fits at the
+  same time in separate processes.
+- `bench-comparison.yml`: columns for the published wheel of the release candidate and for the default optimizer
+  (`"BFGS4"`); every pylibkriging column runs on the same machine.
 
 ## [2.0.0] - unreleased
 
@@ -531,7 +541,8 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   single-start fit ended at a different optimum depending on the BLAS thread count, BLAS build
   or CPU (18 % of 240 `gauss` test cases across thread counts; 1.7 % with the jitter, `theta`
   otherwise equal within the optimizer tolerance). `Kriging` factorizes the model at the
-  optimum exactly, so `predict` still interpolates the observations, and `logLikelihood()` stays the
+  optimum exactly, so `predict` still interpolates the observations (except where the correlation matrix is too close to
+  singular to be factorized: see the known limitations of the release notes), and `logLikelihood()` stays the
   optimized objective; `WarpKriging` / `MLPKriging` too since #428 (below; 1.2.2: 1e-10 on their
   diagonal). The approximate methods
   (`vecchia(m)`, `nystrom(k)`) use the same jitter for their `LOO` / `LMP` objectives as for `LL`. The jitter is saved with the model (`chol_jitter`,

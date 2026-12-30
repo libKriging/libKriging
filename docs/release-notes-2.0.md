@@ -197,11 +197,36 @@ rlibkriging do not.
   kernels on the CPUs it does not know (FAQ, `linearalgebra_check()`). Set
   `OPENBLAS_CORETYPE=Haswell` before starting the process. This explains the intermittent failures
   of the `python-notebooks` CI job (#512).
+- **Very smooth noise-free functions**: the search jitter of `gauss` / `matern5_2` fits (§5, #415), which makes a fit
+  independent of the BLAS and its threads, limits their accuracy. On Branin (`matern5_2`, same designs) the test RMSE is
+  1.2 times the one of 1.2.2 at n = 50 and 2 times at n = 200, and the same at n = 1000; Q2 stays above 0.9999. The
+  default `"BFGS4"` does not change this. If it matters more than reproducibility, call
+  `LinearAlgebra.set_chol_jitter(0)` before the fit (R `linalg_set_chol_jitter(0)`, Julia `set_chol_jitter(0.0)`): the
+  accuracy of 1.2.2 is back. A better rule is planned after 2.0.0 (#529).
+- **`gauss` noise-free fits that miss the observations**: when a fit ends at long ranges, where the correlation matrix
+  cannot be factorized, a numerical nugget is added and `predict` no longer interpolates. On 480 fits (12 functions, d 1
+  to 4) this happens for 7 % of them with the default `"BFGS4"`, all on one function (Gramacy & Lee 2012), against 19 %
+  with the default of 1.2.2 (`"BFGS"`), and for none with `optim = "BFGS10"`, which finds the better optimum.
+- **Several fits at the same time in separate processes** (`multiprocessing`, job arrays): each process uses every
+  physical core by default, which can make all of them many times slower (1.2.2 too). Set `OMP_NUM_THREADS=1` in each
+  one, or see docs/dev/FAQ.md.
 - **Multistart optimum**: on some smooth functions `"BFGS10"` ends in a worse local optimum than
   1.2.2 found (six_hump_camel, n = 30, `matern5_2`: Q2 0.834 vs 0.998; #533, measured in #537, the
   fits are not changed in 2.0). More starts (`"BFGS50"`) reach it.
 
 ## Validation of the release candidate
 
-To be completed on the RC commit (#471): full CI, R compatibility vs v0.9.3, benchmark comparison
-vs v1.2.2, release workflows. Results in the pull request of #471.
+On the code of 2.0.0-rc7:
+- **CI**: every workflow passes (Linux, macOS, Windows; sanitizers and Memcheck; BLAS backends; binding API; R compatibility
+  with v0.9.3), and so do the six release workflows.
+- **Notebooks**: the 72 notebooks of the repository run in Python, R, Octave and Julia; the 22 of the
+  [gallery](https://libkriging.github.io/gallery/) pass their checks.
+- **Benchmark against 1.2.2** (`bench/comparison`: 4 functions, n = 50 to 1000, 10 designs, `matern5_2`, noise-free; medians
+  of the ratios to 1.2.2 on the same designs and machine):
+  - test RMSE: 0.54 to 0.72 on Borehole, 0.37 on Hartmann6 at n = 1000, 1.2 and 1.9 on Branin at n = 50 and 200 (known
+    limitation above), 1.00 on the six other cases;
+  - fit time with `"BFGS"`: 0.06 to 0.5 on Branin (n >= 200) and the Hartmann functions, 0.9 on Branin at n = 50, 1.5 to 1.7
+    on Borehole, whose ranges are now extended (#519);
+  - fit time with the default `"BFGS4"` (4 starts, 4 cores) against the single start of 1.2.2: 0.2 to 2.5, and 6 to 7 on
+    Borehole; same accuracy as `"BFGS"` on these cases;
+  - prediction time: 0.9 to 1.1, except 1.3 and 1.6 on the Hartmann functions at n = 1000.

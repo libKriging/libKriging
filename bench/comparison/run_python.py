@@ -67,6 +67,13 @@ def fit_pylibkriging(X, y):
     return m, time.perf_counter() - t0
 
 
+def fit_pylibkriging_default(X, y):
+    import pylibkriging as lk
+    t0 = time.perf_counter()
+    m = lk.Kriging(y, X, "matern5_2")  # optim: "BFGS4" since 2.0, "BFGS" before
+    return m, time.perf_counter() - t0
+
+
 def pred_pylibkriging(m, Xt):
     p = m.predict(Xt, True, False, False)
     return np.asarray(p[0]).ravel(), np.asarray(p[1]).ravel()
@@ -230,9 +237,13 @@ def pred_gpytorch(m, Xt):
 
 PACKAGES = {
     "pylibkriging": (fit_pylibkriging, pred_pylibkriging),
-    # the same adapter, for the package built from the checked-out commit
-    # (bench-comparison.yml installs one or the other in its own job)
+    # the same adapter for other builds of the package, each installed in its own
+    # environment by bench-comparison.yml: the wheel of the last GitHub release,
+    # and the checked-out commit
+    "pylibkriging-rc": (fit_pylibkriging, pred_pylibkriging),
     "pylibkriging-ref": (fit_pylibkriging, pred_pylibkriging),
+    # the checked-out commit with the default optimizer
+    "pylibkriging-ref-default": (fit_pylibkriging_default, pred_pylibkriging),
     "sklearn": (fit_sklearn, pred_sklearn),
     "GPy": (fit_gpy, pred_gpy),
     "SMT": (fit_smt, pred_smt),
@@ -292,7 +303,7 @@ def main():
                     help="consecutive timeouts of a package on a (func, n) "
                          "after which its other repetitions are skipped "
                          "(0: never skip)")
-    ap.add_argument("--packages", default=",".join(k for k in PACKAGES if k != "pylibkriging-ref"))
+    ap.add_argument("--packages", default=",".join(k for k in PACKAGES if not k.startswith("pylibkriging-")))
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
