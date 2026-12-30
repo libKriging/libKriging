@@ -63,7 +63,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r bindings/Python/pylibkriging/requirements.txt \
             -r bindings/Python/pylibkriging/dev-requirements.txt \
-            cmake matplotlib scipy nbclient nbformat ipykernel
+            cmake matplotlib scipy scikit-learn nbclient nbformat ipykernel
 
       - name: Build and install pylibkriging
         run: |
