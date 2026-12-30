@@ -110,6 +110,11 @@ What follows from it:
   MAJOR.MINOR.PATCH and would register the final `X.Y.Z` on Julia's General registry with the candidate's code.
   JLibKriging.jl follows master again at the release.
 
+The last candidate becomes the release when, with its code:
+- the notebooks of this repository (`bindings/`, `docs/`) run in every binding: Python, R, Octave and Julia;
+- the notebooks of the [gallery](https://github.com/libKriging/gallery) run (its `notebooks` workflow, `master` channel)
+  **and** are up to date with the new version: defaults, API, known issues, baseline.
+
 For the release itself: set `KRIGING_VERSION_PRERELEASE ""`, the plain `X.Y.Z` (and `X.Y-Z` in R) everywhere, give
 `## [X.Y.Z]` its date, move the `[Unreleased]` entries into it, point `[X.Y.Z]` at `vPREVIOUS...vX.Y.Z`, and keep the
 `X.Y.Z-rcN` row and link.

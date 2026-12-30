@@ -541,7 +541,8 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
   single-start fit ended at a different optimum depending on the BLAS thread count, BLAS build
   or CPU (18 % of 240 `gauss` test cases across thread counts; 1.7 % with the jitter, `theta`
   otherwise equal within the optimizer tolerance). `Kriging` factorizes the model at the
-  optimum exactly, so `predict` still interpolates the observations, and `logLikelihood()` stays the
+  optimum exactly, so `predict` still interpolates the observations (except where the correlation matrix is too close to
+  singular to be factorized: see the known limitations of the release notes), and `logLikelihood()` stays the
   optimized objective; `WarpKriging` / `MLPKriging` too since #428 (below; 1.2.2: 1e-10 on their
   diagonal). The approximate methods
   (`vecchia(m)`, `nystrom(k)`) use the same jitter for their `LOO` / `LMP` objectives as for `LL`. The jitter is saved with the model (`chol_jitter`,
