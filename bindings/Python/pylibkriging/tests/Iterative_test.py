@@ -44,7 +44,7 @@ def test_predict_iterative_nystrom_preconditioner_spec():
     k = make_fixed_theta_model(y, X, theta_val=0.1)
     Xt, _ = make_data(20, seed=456)
     m_ex, s_ex, _, _, _ = k.predict(Xt, True, False, False)
-    m_pc, s_pc, _, _, _ = k.predict(Xt, True, False, False, method="iterative(30,20)")
+    m_pc, s_pc, _, _, _ = k.predict(Xt, True, False, False, method="iterative(20)")
     sdy = np.std(y)
     assert np.max(np.abs(m_ex - m_pc)) < 1e-5 * sdy
     assert np.max(np.abs(s_ex - s_pc)) < 1e-4 * sdy
@@ -73,12 +73,12 @@ def test_iterative_restrictions_raise():
     with pytest.raises(Exception):
         lk.Kriging(y, X, "matern5_2", noise="nugget", method="iterative")
     with pytest.raises(Exception):
-        make_fixed_theta_model(y, X, method="iterative(0)")
+        make_fixed_theta_model(y, X, method="iterative(30,8)")  # the rank only
 
 
 def test_iterative_save_load_round_trip(tmp_path):
     X, y = make_data(30)
-    k = make_fixed_theta_model(y, X, method="iterative(8,4)")
+    k = make_fixed_theta_model(y, X, method="iterative(4)")
     f = str(tmp_path / "iterative.json")
     k.save(f)
     kl = lk.Kriging.load(f)
@@ -103,7 +103,7 @@ def test_warp_mlp_predict_iterative_matches_exact():
     w = lk.WarpKriging(["kumaraswamy"], "gauss")
     w.fit(y, X, "constant", False, "none", "LL", {"theta": np.array([0.3])})
     m_ex, s_ex, _, _, _ = w.predict(xp, True, False, False)
-    m_cg, s_cg, _, _, _ = w.predict(xp, True, False, False, method="iterative(30,0,20,250,1e-12)")
+    m_cg, s_cg, _, _, _ = w.predict(xp, True, False, False, method="iterative")
     assert np.max(np.abs(m_ex - m_cg)) < 1e-4 * np.std(y)
     assert np.max(np.abs(s_ex - s_cg)) < 1e-4 * np.std(y)
 

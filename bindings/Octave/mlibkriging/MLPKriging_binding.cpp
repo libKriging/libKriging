@@ -183,7 +183,7 @@ void predict(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   const bool return_stdev = flag_output_compliance(input, 2, "return_stdev", output, 1);
   const bool return_cov = flag_output_compliance(input, 3, "return_cov", output, 2);
   const bool return_deriv = flag_output_compliance(input, 4, "return_deriv", output, 3);
-  // method: "exact" (default), "iterative" or "iterative(...)"
+  // method: "exact" (default), "iterative" or "iterative(rank)"
   const auto method = input.getOptional<std::string>(5, "method").value_or("exact");
 
   auto [y_pred, stdev_pred, cov_pred, mean_deriv, stdev_deriv]

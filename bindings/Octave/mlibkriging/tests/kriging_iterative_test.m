@@ -1,6 +1,6 @@
 1;  % mark this file as a script
 
-% Method "iterative(...)": matrix-free fit / predict (CG, SLQ log-determinant),
+% Method "iterative(rank)": matrix-free fit / predict (CG, SLQ log-determinant),
 % objective "LL" and noise model None only; Gpu and LinearAlgebra settings.
 
 n = 40;
@@ -14,7 +14,7 @@ Xn = [0.15 0.3; 0.45 0.6; 0.75 0.2];
 p = Params("theta", [0.1 0.1], "is_theta_estim", false);
 ke = Kriging(y, X, "matern5_2", "constant", false, "none", "LL", p);
 [m_ex, s_ex] = ke.predict(Xn, true, false, false);
-[m_cg, s_cg] = ke.predict(Xn, true, false, false, "iterative(30,0,20,10,1e-12)");
+[m_cg, s_cg] = ke.predict(Xn, true, false, false, "iterative");
 assert(max(abs(m_ex - m_cg)) < 1e-5 * std(y));
 assert(max(abs(s_ex - s_cg)) < 1e-4 * std(y));
 
@@ -45,7 +45,7 @@ assert(failed);
 wk = WarpKriging(y, X, {"kumaraswamy", "kumaraswamy"}, "matern5_2", "constant", false, "none", "LL", ...
                  struct("theta", [0.3; 0.3]));
 [mw_ex, sw_ex] = wk.predict(Xn, true, false, false);
-[mw_cg, sw_cg] = wk.predict(Xn, true, false, false, "iterative(30,0,20,10,1e-12)");
+[mw_cg, sw_cg] = wk.predict(Xn, true, false, false, "iterative");
 assert(max(abs(mw_ex - mw_cg)) < 1e-4 * std(y));
 
 % settings

@@ -1,4 +1,4 @@
-# Matrix-free CG + stochastic log-det fit (`method="iterative(m)"`)
+# Matrix-free CG + stochastic log-det fit (`method="iterative"`)
 
 ## Idea
 
@@ -19,7 +19,7 @@ GPyTorch's BBMM/Lanczos-based inference (see
 [libKriging_vs_GPyTorch.ipynb](../comparisons/libKriging_vs_GPyTorch.ipynb)).
 
 ```r
-k <- Kriging(y, X, "matern5_2", objective = "iterative(30)")   # or "iterative"
+k <- Kriging(y, X, "matern5_2", method = "iterative")   # or "iterative(rank)"
 ```
 
 Where this sits relative to the other scaling methods:
@@ -82,13 +82,14 @@ Where this sits relative to the other scaling methods:
   during optimization — re-drawing fresh probes at every evaluation
   would make the objective (and its gradient) noisy/non-smooth between
   optimizer iterations.
-- **Preconditioner**: `method="iterative(m,precond_rank)"`. A Nystrom
-  approximation `P = U U' + δI` of R, of rank `precond_rank` (`δ`: mean
+- **Preconditioner**: `method="iterative(rank)"`. A Nystrom
+  approximation `P = U U' + δI` of R, of rank `rank` (`δ`: mean
   residual variance), built at the current θ from a FIXED landmark set
   (chosen once, greedy pivoted Cholesky at a θ-neutral reference kernel,
-  so that the objective stays smooth in θ). Rank `min(n, 200)` when the
-  field is omitted; `0`: none. With `P = L L'`
-  (`WoodburyFactorization::whitenL`/`whitenLt`, O(n·precond_rank) per
+  so that the objective stays smooth in θ). Rank `min(n, 200)` when it
+  is not given; `0`: none. The rank needed grows with n: 400 is a better
+  choice from n = 2000 (`bench/iterative/README.md`). With `P = L L'`
+  (`WoodburyFactorization::whitenL`/`whitenLt`, O(n·rank) per
   column), everything runs on the whitened operator `R̃ = L⁻¹ R L⁻ᵀ`:
   - the solves: CG on `R̃ (Lᵀx) = L⁻¹b`, whose residual is relative to
     `b' R⁻¹ b`, the quantity wanted;
@@ -101,43 +102,31 @@ Where this sits relative to the other scaling methods:
   gradient. `z' R⁻¹∂R z` has the same expectation, but `R⁻¹∂R` is far from
   symmetric and the standard deviation of that estimate grows with
   `cond(R)`: n = 1000, d = 2, θ = 2, 30 probes, *exact* solves: 9000 for a
-  trace of -465, against 8 in whitened coordinates. `precond_rank = 0`
+  trace of -465, against 8 in whitened coordinates. Rank 0
   therefore only suits well-conditioned covariances.
 - **Diagonal floor**: the operator is `R + num_nugget·I` (1e-10,
   `LinearAlgebra::set_num_nugget`). R alone is not positive definite in
   floating point once `cond(R)` reaches 1/eps; the exact method adds the
   same nugget when its Cholesky fails.
   Metal computes in single precision, below which this floor vanishes: its
-  backend only serves the fit with `precond_rank = 0`, else the CPU is used.
-- **SLQ Lanczos steps**:
-  `method="iterative(m,precond_rank,lanczos_steps)"` sets the number
-  of Lanczos steps per probe in the stochastic log-determinant estimate
-  (default 20). The Lanczos quadrature converges to the exact `log|R|` as
-  `lanczos_steps → n`; 20 steps under-resolve the spectrum of a strongly
-  ill-conditioned R, biasing `log|R|` (and hence the concentrated
-  log-likelihood *value* — the gradient's Hutchinson trace is a separate,
-  less affected estimator). Raise it (e.g. `iterative(30,0,40)`) when
-  the iterative log-likelihood drifts from the exact `"LL"` objective at
-  large `n` / long θ; the cost per probe grows ~linearly in
-  `lanczos_steps` (plus an `O(lanczos_steps²)` tridiagonal `eig_sym`,
-  negligible). A non-zero `precond_rank` (2nd arg) *also* reduces this
-  bias — the quadrature then runs on the well-conditioned whitened `R̃`
-  (see the preconditioner bullet) — so `iterative(m,precond_rank)` and
-  `iterative(m,0,lanczos_steps)` are two independent levers on the same
-  drift; how much the preconditioner helps depends on how well the
-  fixed-rank Nystrom `P` approximates `R` (little at small `n`, where the
-  θ-neutral reference kernel yields few above-tolerance pivots; more as
-  `n` grows — which is the regime the iterative path is for).
+  backend only serves the fit with rank 0, else the CPU is used.
+- **SLQ Lanczos steps**: 60 per probe. The Lanczos quadrature converges to
+  the exact `log|R|` as the number of steps → n; too few under-resolve the
+  spectrum of an ill-conditioned R and bias the log-likelihood *value* (the
+  gradient's Hutchinson trace is a separate estimator, not affected). The
+  preconditioner reduces the same bias, the quadrature running on `R̃`: at
+  rank 200, n = 1000, 20 steps left up to 39 on the log-likelihood at the
+  estimated θ, 60 steps up to 12. The fit takes 10 % (n = 1000) to 70 %
+  (n = 500) more time and ends at the same θ.
 - **CG iteration budget / non-convergence**: every CG solve here (the
   `[F|y]` solve and, when a gradient is requested, the Hutchinson probe
-  solve) defaults to `max_iter = 2n`, `tol = 1e-4` (see the next bullet). That budget is not a
+  solve) has `max_iter = 2n`, `tol = 1e-4` (see the next bullet). That budget is not a
   law of nature: at a long enough θ relative to `n` (`R` ill-conditioned
   enough), the true number of CG iterations needed for `tol` can exceed
   `2n` — observed directly at `n=8000` in `bench/gpu`'s sweep, where the
-  probe solve still hadn't reached `tol` at the full `2n=16000` budget.
-  `method="iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult)"`
-  raises the budget to `cg_max_iter_mult * n` (default 2, so
-  `iterative(30,0,40,6)` gives a 6n budget) for exactly this case.
+  probe solve still hadn't reached `tol` at the full `2n=16000` budget,
+  without preconditioner. A higher `rank` is the remedy: it lowers the number of
+  iterations needed, where a larger budget only pays for them.
   Hitting the budget without converging is no longer silent: every CG
   solve (CPU and every GPU backend) prints a `[WARNING]` via
   `LinearAlgebra::cgNonConvergenceWarning` (`LinearAlgebra::warn_cg`,
@@ -148,11 +137,8 @@ Where this sits relative to the other scaling methods:
   instead of parsing stdout. Only the `[F|y]`/probe solves are tracked
   this way; `predict(..., method="iterative")`'s own CG solve still gets the printed
   warning (same underlying function) but has no dedicated accessor yet.
-- **CG tolerance**:
-  `method="iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol)"`
-  sets the
-  relative-residual tolerance of the solves (default `1e-4`). This default
-  is deliberately loose, and it is loose for the same reason GPyTorch's
+- **CG tolerance**: the relative-residual tolerance of the solves of the
+  likelihood is `1e-4`. It is deliberately loose, and it is loose for the same reason GPyTorch's
   `cg_tolerance` is: the log-determinant it sits next to is a *stochastic*
   SLQ estimate carrying a percent-level bias, so the linear solves are not
   the accuracy-limiting step. Measured at `n = 4000`, `d = 4`,
@@ -162,19 +148,15 @@ Where this sits relative to the other scaling methods:
   |---|--:|--:|--:|
   | `1e-8` | 6550 | 0.94 s | 6.6e-03 |
   | `1e-6` | — | 0.66 s | 6.6e-03 |
-  | `1e-4` (default) | ~100 | 0.40 s | 6.6e-03 |
+  | `1e-4` (used) | ~100 | 0.40 s | 6.6e-03 |
   | `1e-2` | — | 0.22 s | 4.2e-03 |
 
   i.e. eight orders of magnitude of extra residual accuracy buy nothing at
-  all in the returned log-likelihood, and cost 2.3x in time. Tighten it
-  only if you have first made the log-determinant itself exact enough that
-  the solves start to matter (more `lanczos_steps`, or a preconditioner).
-- **A separate tolerance for the probe solve**:
-  `method="iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)"`.
-  `cg_tol` (5th field) is shared by default between the `[F|y]` solve and
-  the gradient's Hutchinson-probe solve (`W = R⁻¹·probes`), but these two
-  do NOT need the same iteration count to reach the SAME relative-residual
-  tolerance: CG iterations-to-tolerance depend on the right-hand side's
+  all in the returned log-likelihood, and cost 2.3x in time.
+- **Cost of the probe solve**: the `[F|y]` solve and the gradient's
+  Hutchinson-probe solve (`W = R⁻¹·probes`) share this tolerance but not
+  their iteration counts:
+  CG iterations-to-tolerance depend on the right-hand side's
   spectral content, not just `cond(R)`. `F`/`y` are smooth and project
   mostly onto `R`'s dominant eigenmodes; the isotropic Rademacher probes
   don't, and this gap widens as `R` gets more ill-conditioned (fixed θ,
@@ -188,13 +170,7 @@ Where this sits relative to the other scaling methods:
   | 8000 | 1100 (×2.75) | 13470 (×5.9) |
 
   so at `n=8000` the probe solve alone dominates the evaluation's wall
-  time. `probes_cg_tol` (6th field, defaults to `cg_tol` when omitted) lets
-  it be loosened on its own — it feeds the SAME stochastic Hutchinson trace
-  whose own sampling error already swamps a tight tolerance (same argument
-  as `cg_tol` above), so there is no accuracy reason to keep it as tight as
-  `[F|y]`'s. Unlike `cg_tol`, do NOT loosen it via `predict(..., method="iterative")`'s own
-  `tol` parameter -- that solve has no equivalent stochastic floor and its
-  accuracy is exactly its CG tolerance.
+  time without a preconditioner.
 - **Dense fast path (CPU)**: strictly matrix-free (R never stored) is the
   fallback, not the only mode. For a *separable* kernel — `gauss`, `exp`,
   `matern3_2`, `matern5_2`, i.e. `Cov(dx,θ) = exp(-Σₖ sₖ(|dxₖ|/θₖ))` — and
@@ -240,7 +216,7 @@ Where this sits relative to the other scaling methods:
   environment variable (default off, nothing above changes unless it's
   set): ~5x faster on an L40S (fp64-throttled relative to TF32), only
   ~1.1x on an H100 (fp64 there isn't nearly as throttled), at the
-  project's typical `cg_tol`/`probes_cg_tol` (`~1e-4` and looser) — but
+  CG tolerance of the fit (`1e-4`) — but
   it degrades much faster than plain fp64 at a tight tolerance (`1e-6`
   and below), a real accuracy floor from TF32's reduced mantissa that
   the periodic restart correction can't fully compensate for. See
@@ -268,10 +244,10 @@ Where this sits relative to the other scaling methods:
   right-hand sides (each up to `2n` Krylov iterations, each an O(n²)
   matvec on the dense-fast-path `R` or a matrix-free covariance sweep,
   or cheaper per-iteration with the preconditioner enabled but at extra
-  O(n·precond_rank²) setup cost per evaluation). A free BFGS
+  O(n·rank²) setup cost per evaluation). A free BFGS
   fit multiplies that by however many iterations BFGS needs against a
   somewhat noisy stochastic objective surface — this can get expensive
-  fast for anything beyond small/moderate `n`/`nprobe`. Prefer
+  fast for anything beyond small/moderate `n`. Prefer
   `optim="none"` with a fixed θ whenever a test isn't actually about
   optimizer convergence.
 - **`optim="none"`**: commits an iterative fit at the given θ as well (β,
@@ -279,7 +255,7 @@ Where this sits relative to the other scaling methods:
   method given at fit is the one used afterwards, whatever `optim`.
 - **Incremental `update`**: `updateIterative` mirrors `update_nystrom`'s
   strategy — extend `m_X`/`m_y`/`m_F` with the new rows (the fixed
-  `precond_rank`-landmark set, if enabled, stays valid since rows are only
+  landmark set of the preconditioner, if any, stays valid since rows are only
   ever appended), redraw `m_iterative_probes` at the new n (they're sized
   per-point, unlike the landmarks, so can't just be left as-is), then either
   re-profile β/σ² at the current θ (`refit=false`) or first do a
@@ -300,20 +276,21 @@ y <- sin(3 * X[, 1]) * cos(3 * X[, 2]) + rnorm(n, sd = 0.05)
 # The exact objective needs an O(n^3) factorization at every theta evaluated
 # by BFGS; method "iterative" solves R by CG instead of factorizing it, and
 # only estimates the log-determinant (SLQ).
-k <- Kriging(y, X, "matern5_2", method = "iterative(30)")
+k <- Kriging(y, X, "matern5_2", method = "iterative")
 
-# rank-50 Nystrom-preconditioned CG (2nd field of the spec):
-k2 <- Kriging(y, X, "matern5_2", method = "iterative(30,50)")
+# preconditioner of rank 400 instead of the automatic min(n, 200):
+k2 <- Kriging(y, X, "matern5_2", method = "iterative(400)")
 
 Xnew <- matrix(runif(2 * 10), ncol = 2)
 pred <- predict(k, Xnew, return_stdev = TRUE, method = "iterative")  # explicit method
-k$method()  # "iterative(30)", stored by save()
+k$method()  # "iterative", stored by save()
 ```
 
-The spec `iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)`
-is the same at `fit`, `predict` and `logLikelihood` in every binding;
-trailing fields may be omitted (`"iterative"` is `"iterative(30)"`; an omitted
-`precond_rank` is automatic).
+The method string is the same at `fit`, `predict` and `logLikelihood` in every
+binding. The rank is its only argument; the other settings are fixed: 30 probes,
+60 Lanczos steps, a CG budget of 2n iterations, CG tolerances 1e-4 (fit) and
+1e-8 (predict). Their effect was measured before fixing them
+(`bench/iterative/README.md`).
 
 ### GPU
 
@@ -349,9 +326,8 @@ build options and the settings.
 - `save` / `load` store the spec (`method`); the probes and the
   preconditioner landmarks are rebuilt identically at load (fixed seed),
   the CG warm-start cache is not stored.
-- The predictor uses the preconditioner rank and the CG budget of the
-  spec it is given (by default the fitted one) and a CG tolerance of
-  `1e-8` unless the spec gives `cg_tol` (5th field).
+- The predictor uses the preconditioner rank of the method it is given (by
+  default the fitted one) and a CG tolerance of `1e-8`.
 - The SLQ log-determinant and the Hutchinson gradient trace term are
   independent estimators (see above): do not expect the analytic gradient
   to match a finite difference of the objective as tightly as the

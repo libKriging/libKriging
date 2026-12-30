@@ -160,7 +160,7 @@ fit.MLPKriging <- function(object, y, X,
 #' @param return_cov return full covariance?
 #' @param return_deriv return derivatives of mean and stdev wrt x?
 #' @param method \code{"exact"} (default) or \code{"iterative"} /
-#'   \code{"iterative(...)"}: matrix-free conjugate gradient (mean / stdev
+#'   \code{"iterative(rank)"}: matrix-free conjugate gradient (mean / stdev
 #'   only, no per-point noise)
 #' @param ... ignored
 #' @return list with \code{mean}, optionally \code{stdev}, \code{cov},

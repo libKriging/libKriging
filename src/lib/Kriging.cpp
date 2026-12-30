@@ -1750,7 +1750,7 @@ ApproxMethod parse_approx_method(const std::string& method, const char* what) {
   }
   throw std::invalid_argument(std::string(what) + ": unknown method '" + method
                               + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\", "
-                                "\"nystrom(k)\" (m, k >= 1), \"iterative\" or \"iterative(...)\"");
+                                "\"nystrom(k)\" (m, k >= 1), \"iterative\" or \"iterative(rank)\"");
 }
 
 // The iterative method implements the log-likelihood and the predictor only
@@ -3515,9 +3515,8 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::leaveOneOutVec(const
 }
 
 // =============================================================================
-// Iterative (matrix-free) method: method="iterative(m,precond_rank,
-// lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)", objective "LL", noise
-// model None (docs/math/Iterative.md). beta / sigma2 from conjugate-gradient
+// Iterative (matrix-free) method: method="iterative" or "iterative(rank)",
+// objective "LL", noise model None (docs/math/Iterative.md). beta / sigma2 from conjugate-gradient
 // solves R^-1 [F | y], log|R| from a stochastic Lanczos quadrature (SLQ)
 // estimate, gradient by the envelope theorem and a Hutchinson trace estimate
 // on the same probes. The probes are drawn once per fit (fixed seed) and kept
@@ -3530,109 +3529,43 @@ Kriging::IterativeSpec Kriging::parse_iterative_method(const std::string& method
   if (method == "iterative")
     return spec;
   auto fail = [&method](const std::string& why) {
-    return std::invalid_argument(
-        "unknown method '" + method + "' (" + why
-        + "): expected \"iterative\" or \"iterative(m[,precond_rank[,lanczos_steps[,cg_max_iter_mult[,cg_tol[,"
-          "probes_cg_tol]]]]])\" with m >= 1 probes (default 30), precond_rank >= 0 (Nystrom CG preconditioner, "
-          "0 = none, default automatic), lanczos_steps >= 2 (default 20), cg_max_iter_mult >= 1 (CG budget = "
-          "cg_max_iter_mult * n, default 2), 0 < cg_tol < 1 (default 1e-4) and 0 < probes_cg_tol < 1 (default "
-          "cg_tol), e.g. \"iterative(30)\", \"iterative(30,50)\", \"iterative(30,0,40,2,1e-6)\"");
+    return std::invalid_argument("unknown method '" + method + "' (" + why
+                                 + "): expected \"iterative\" or \"iterative(rank)\", rank >= 0 of the Nystrom "
+                                   "preconditioner of the conjugate gradient (0 = none, automatic if not given), e.g. "
+                                   "\"iterative(400)\"");
   };
   if (method.rfind("iterative(", 0) != 0 || method.back() != ')')
     throw fail("not an iterative method");
   const std::string inside = method.substr(10, method.size() - 11);
-  std::vector<std::string> fields;
-  for (std::size_t start = 0;;) {
-    const std::size_t comma = inside.find(',', start);
-    fields.push_back(inside.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
-    if (comma == std::string::npos)
-      break;
-    start = comma + 1;
+  if (inside.find(',') != std::string::npos)
+    throw fail(
+        "a single argument, the rank: the numbers of probes and Lanczos steps, the CG budget and tolerances are fixed");
+  std::size_t pos = 0;
+  long rank = 0;
+  try {
+    rank = std::stol(inside, &pos);
+  } catch (const std::exception&) {
+    throw fail("rank is not an integer");
   }
-  if (fields.empty() || fields.size() > 6)
-    throw fail("1 to 6 comma-separated fields");
-  // a whole field, surrounding spaces allowed, no trailing characters
-  auto parse_int = [&](const std::string& s, long lower, const char* what) -> arma::uword {
-    std::size_t pos = 0;
-    long v = 0;
-    try {
-      v = std::stol(s, &pos);
-    } catch (const std::exception&) {
-      throw fail(std::string(what) + " is not an integer");
-    }
-    while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos])))
-      ++pos;
-    if (pos != s.size() || v < lower)
-      throw fail(std::string(what) + " must be an integer >= " + std::to_string(lower));
-    return static_cast<arma::uword>(v);
-  };
-  auto parse_tol = [&](const std::string& s, const char* what) -> double {
-    std::size_t pos = 0;
-    double v = 0;
-    try {
-      v = std::stod(s, &pos);
-    } catch (const std::exception&) {
-      throw fail(std::string(what) + " is not a number");
-    }
-    while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos])))
-      ++pos;
-    if (pos != s.size() || !(v > 0.0) || !(v < 1.0))
-      throw fail(std::string(what) + " must be in (0, 1)");
-    return v;
-  };
-  spec.nfields = fields.size();
-  spec.nprobe = parse_int(fields[0], 1, "m");
-  if (fields.size() >= 2)
-    spec.precond_rank = parse_int(fields[1], 0, "precond_rank");
-  if (fields.size() >= 3)
-    spec.lanczos_steps = parse_int(fields[2], 2, "lanczos_steps");
-  if (fields.size() >= 4)
-    spec.cg_max_iter_mult = parse_int(fields[3], 1, "cg_max_iter_mult");
-  if (fields.size() >= 5)
-    spec.cg_tol = parse_tol(fields[4], "cg_tol");
-  if (fields.size() >= 6)
-    spec.probes_cg_tol = parse_tol(fields[5], "probes_cg_tol");
+  while (pos < inside.size() && std::isspace(static_cast<unsigned char>(inside[pos])))
+    ++pos;
+  if (pos != inside.size() || rank < 0)
+    throw fail("rank must be an integer >= 0");
+  spec.auto_rank = false;
+  spec.precond_rank = static_cast<arma::uword>(rank);
   return spec;
 }
 
 std::string Kriging::iterative_method_string(const IterativeSpec& spec) {
-  auto num = [](double v) {
-    std::ostringstream oss;
-    oss << std::setprecision(17) << v;
-    std::string s = oss.str();
-    // shortest representation that reads back to the same double
-    for (int p = 1; p <= 17; ++p) {
-      std::ostringstream o;
-      o << std::setprecision(p) << v;
-      if (std::stod(o.str()) == v)
-        return o.str();
-    }
-    return s;
-  };
-  std::string s = "iterative(" + std::to_string(spec.nprobe);
-  if (spec.nfields >= 2)
-    s += "," + std::to_string(spec.precond_rank);
-  if (spec.nfields >= 3)
-    s += "," + std::to_string(spec.lanczos_steps);
-  if (spec.nfields >= 4)
-    s += "," + std::to_string(spec.cg_max_iter_mult);
-  if (spec.nfields >= 5)
-    s += "," + num(spec.cg_tol);
-  if (spec.nfields >= 6)
-    s += "," + num(spec.probes_cg_tol);
-  return s + ")";
+  return spec.auto_rank ? "iterative" : "iterative(" + std::to_string(spec.precond_rank) + ")";
 }
-
-// precond_rank used by the fit when the spec does not give it
-static constexpr arma::uword iterative_auto_precond_rank = 200;
 
 void Kriging::set_iterative_spec(const IterativeSpec& spec) {
   m_iterative_nprobe = spec.nprobe;
-  // precond_rank not given: automatic. Without a preconditioner the variance of
+  // Rank not given: automatic. Without a preconditioner the variance of
   // the gradient's trace estimate grows with cond(R) (see _logLikelihoodIterative):
   // none (an explicit 0) only suits well-conditioned covariances.
-  m_iterative_precond_rank
-      = (spec.nfields >= 2) ? spec.precond_rank : std::min(iterative_auto_precond_rank, m_X.n_rows);
+  m_iterative_precond_rank = spec.fit_rank(m_X.n_rows);
   m_iterative_lanczos_steps = spec.lanczos_steps;
   m_iterative_cg_max_iter_mult = spec.cg_max_iter_mult;
   m_iterative_cg_tol = spec.cg_tol;
@@ -4137,7 +4070,7 @@ double Kriging::_logLikelihoodIterative(const arma::vec& _theta,
   // (preconditioned batched CG when a Nystrom preconditioner is enabled).
   // Already solved above as part of the fused [F|y|probes] CG call when
   // fused_probes_solved; otherwise solved here on its own, using its OWN
-  // tolerance (m_iterative_probes_cg_tol, iterative's 6th field): this
+  // tolerance (m_iterative_probes_cg_tol): this
   // solve only feeds a stochastic trace estimate, which has much more
   // slack than the [F|y] solve above (see the member's doc comment and the
   // n=8000 dig in bench/gpu's history -- this CG's iteration count grows
@@ -4280,19 +4213,16 @@ std::tuple<arma::vec, arma::vec> Kriging::predictIterative(const arma::mat& X_n,
   if (m_X.n_rows == 0)
     throw std::runtime_error("predict: model is not fitted");
   const arma::uword n = m_X.n_rows;
-  // CG budget and preconditioner from the spec. Tolerance: the cg_tol field
-  // when given, else 1e-8 (the predictor needs a tighter tolerance than the
-  // likelihood, whose SLQ term dominates its error, hence not the 1e-4
-  // default of the fit); the stdev solves run at its square root
-  // (predictIterative_impl).
-  const bool precond = spec.precond_rank > 0;
-  const double tol = (spec.nfields >= 5) ? spec.cg_tol : 1e-8;
+  // The predictor needs a tighter CG tolerance than the likelihood, whose SLQ
+  // term dominates its error; the stdev solves run at its square root
+  // (predictIterative_impl). An automatic rank is a request the impl may drop
+  // (LinearAlgebra::cg_auto_precond).
   return predictIterative_impl(X_n,
                                return_stdev,
                                spec.cg_max_iter_mult * n,
-                               tol,
-                               precond,
-                               precond ? spec.precond_rank : std::min(iterative_auto_precond_rank, n / 2),
+                               spec.predict_cg_tol,
+                               !spec.auto_rank && spec.precond_rank > 0,
+                               spec.predict_rank(n),
                                {},
                                iterative_cache_valid() ? &m_iterative_RinvFY_cache : nullptr);
 }
@@ -4663,7 +4593,7 @@ std::string canonical_fit_method(const std::string& method) {
   }
   throw std::invalid_argument("fit: unknown method '" + method
                               + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\", \"nystrom(k)\" "
-                                "(m, k >= 1), \"iterative\" or \"iterative(...)\"");
+                                "(m, k >= 1), \"iterative\" or \"iterative(rank)\"");
 }
 }  // namespace
 
@@ -5837,7 +5767,7 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::m
     throw std::invalid_argument("predict: return_cov / return_deriv are only available with method \"exact\"");
   if (am.kind == ApproxMethod::Iterative) {
     // "iterative": the fitted spec on an iterative fit, else the defaults;
-    // "iterative(...)": that spec (CG budget and preconditioner)
+    // "iterative(rank)": that spec (CG budget and preconditioner)
     const IterativeSpec spec = (method == "iterative" && m_iterative_nprobe > 0) ? parse_iterative_method(m_method)
                                                                                  : parse_iterative_method(method);
     auto [mean, stdev] = predictIterative(X_n, return_stdev, spec);

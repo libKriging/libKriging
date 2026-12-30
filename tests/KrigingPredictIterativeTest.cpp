@@ -7,6 +7,7 @@
 #include <catch2/catch.hpp>
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
+#include "IterativeTestAccess.hpp"
 // clang-format on
 
 #include <string>
@@ -51,6 +52,13 @@ static std::tuple<arma::vec, arma::vec> pit(Kriging& k,
                                             const std::string& method = "iterative") {
   auto [mean, stdev, cov, dm, ds] = k.predict(Xt, return_stdev, false, false, method);
   return {mean, stdev};
+}
+
+// Same, preconditioner rank (0: none), CG budget mult * n and tolerance
+static std::tuple<arma::vec, arma::vec> pit(Kriging& k, const arma::mat& Xt, int rank, arma::uword mult, double tol) {
+  Kriging::IterativeSpec spec = IterativeTestAccess::spec(30, rank, 60, mult);
+  spec.predict_cg_tol = tol;
+  return IterativeTestAccess::predict(k, Xt, true, spec);
 }
 
 // -----------------------------------------------------------------------------
@@ -106,22 +114,22 @@ TEST_CASE("predict method iterative: the dense fast path matches the matrix-free
   // iterates sharing a residual norm need not share digits beyond it. The
   // default tol=1e-8 bounds the mean error only to ~cond(R)*1e-8 (cond ~4.5e3
   // here) and the stdev solves run at sqrt(tol), so the comparison uses a
-  // tol at the round-off floor (5th field of the spec) and a generous
-  // iteration budget (10 n, 4th field) instead.
+  // tol at the round-off floor and a generous
+  // iteration budget (10 n) instead.
   LinearAlgebra::set_iterative_dense_max_mb(0);  // force matrix-free
-  auto [m_mf, s_mf] = pit(k, Xt, true, "iterative(30,0,20,10,1e-14)");
+  auto [m_mf, s_mf] = pit(k, Xt, 0, 10, 1e-14);
 
   LinearAlgebra::set_iterative_dense_max_mb(4096);  // allow dense
-  auto [m_de, s_de] = pit(k, Xt, true, "iterative(30,0,20,10,1e-14)");
+  auto [m_de, s_de] = pit(k, Xt, 0, 10, 1e-14);
 
   // and the preconditioned solve too
   auto [m_mf_pc, s_mf_pc] = ([&] {
     LinearAlgebra::set_iterative_dense_max_mb(0);
-    return pit(k, Xt, true, "iterative(30,20,20,10,1e-14)");
+    return pit(k, Xt, 20, 10, 1e-14);
   })();
   auto [m_de_pc, s_de_pc] = ([&] {
     LinearAlgebra::set_iterative_dense_max_mb(4096);
-    return pit(k, Xt, true, "iterative(30,20,20,10,1e-14)");
+    return pit(k, Xt, 20, 10, 1e-14);
   })();
 
   LinearAlgebra::set_iterative_dense_max_mb(old_dense_mb);
@@ -178,7 +186,7 @@ TEST_CASE("predict method iterative matches predict for a different kernel/trend
   // the matern5_2/constant case above; give CG a generous budget (still
   // <1s at n=40) so it actually converges before checking the mean/stdev
   // formulas match across kernels/trends -- the default budget's own
-  auto [m_cg, s_cg] = pit(k, Xt, true, "iterative(30,0,20,125,1e-12)");
+  auto [m_cg, s_cg] = pit(k, Xt, 0, 125, 1e-12);
 
   INFO("max |mean diff| = " << arma::abs(m_cg - m_ex).max());
   INFO("max |stdev diff| = " << arma::abs(s_cg - s_ex).max());
@@ -213,7 +221,7 @@ TEST_CASE("predict method iterative with Nystrom preconditioning matches exact p
   make_data(10, Xt, yt, 456);
 
   auto [m_ex, s_ex, c, dm, ds] = k.predict(Xt, true, false, false);
-  auto [m_cg, s_cg] = pit(k, Xt, true, "iterative(30,20)");
+  auto [m_cg, s_cg] = pit(k, Xt, true, "iterative(20)");
 
   INFO("max |mean diff| = " << arma::abs(m_cg - m_ex).max());
   INFO("max |stdev diff| = " << arma::abs(s_cg - s_ex).max());
@@ -234,8 +242,7 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   params.is_theta_estim = false;
 
   Kriging k_exact(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params);
-  Kriging k_iter(
-      y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params, "iterative(10,0,20,4,1e-10)");
+  Kriging k_iter(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params, "iterative");
   REQUIRE(k_iter.is_iterative_light());
 
   arma::mat Xt1, Xt2;
@@ -244,7 +251,7 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   make_data(8, Xt2, yt2, 789);
 
   auto [m_ex1, s_ex1, c1, dm1, ds1] = k_exact.predict(Xt1, true, false, false);
-  auto [m_cg1, s_cg1] = pit(k_iter, Xt1, true, "iterative(10,0,20,2,1e-10)");
+  auto [m_cg1, s_cg1] = pit(k_iter, Xt1, 0, 2, 1e-10);
   INFO("call 1: max |mean diff| = " << arma::abs(m_cg1 - m_ex1).max()
                                     << ", max |stdev diff| = " << arma::abs(s_cg1 - s_ex1).max());
   CHECK(arma::abs(m_cg1 - m_ex1).max() < 1e-5 * arma::stddev(y));
@@ -254,7 +261,7 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   // from predict method "iterative"'s point of view (only fit/update write it), so
   // this must be just as accurate as the first call.
   auto [m_ex2, s_ex2, c2, dm2, ds2] = k_exact.predict(Xt2, true, false, false);
-  auto [m_cg2, s_cg2] = pit(k_iter, Xt2, true, "iterative(10,0,20,2,1e-10)");
+  auto [m_cg2, s_cg2] = pit(k_iter, Xt2, 0, 2, 1e-10);
   INFO("call 2: max |mean diff| = " << arma::abs(m_cg2 - m_ex2).max()
                                     << ", max |stdev diff| = " << arma::abs(s_cg2 - s_ex2).max());
   CHECK(arma::abs(m_cg2 - m_ex2).max() < 1e-5 * arma::stddev(y));
@@ -282,7 +289,7 @@ TEST_CASE("predict method iterative: neither the mean nor the stdev depends on t
     const double sd_floor = std::sqrt(LinearAlgebra::num_nugget * k.sigma2());
 
     arma::vec m_ref, s_ref;
-    for (const char* method : {"iterative(30,100)", "iterative(30,200)", "iterative(30,280)"}) {
+    for (const char* method : {"iterative(100)", "iterative(200)", "iterative(280)"}) {
       auto [m, s] = pit(k, Xt, true, method);
       const double rmse = std::sqrt(arma::mean(arma::square(m - yt)));
       const double cover = arma::mean(arma::conv_to<arma::vec>::from(arma::abs(m - yt) <= 1.96 * s));

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import one
 
-METHODS = ["exact", "iterative", "iterative(30,100)", "iterative(30,100,20,10)",
+METHODS = ["exact", "iterative", "iterative(100)", "iterative(400)",
            "gpytorch-chol-1e-6", "gpytorch-cg-1e-6", "gpytorch-cg-1e-4"]
 p = argparse.ArgumentParser()
 p.add_argument("out")

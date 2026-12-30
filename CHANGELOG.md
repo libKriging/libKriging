@@ -16,19 +16,18 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
 
 ### Added
 - **Fit / predict method `"iterative"`** (matrix-free, from libKriging/libKriging#371): `method =
-  "iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)"` (trailing
-  fields optional, `"iterative"` = `"iterative(30)"`) at `fit`, `predict`, `logLikelihood` and
+  "iterative"` or `"iterative(rank)"` (rank of the preconditioner, the only argument) at `fit`, `predict`, `logLikelihood` and
   `update`, next to `"exact"`, `"vecchia(m)"` and `"nystrom(k)"`. Conjugate-gradient solves, a
-  stochastic Lanczos quadrature estimate of log|R| with m probes and a Hutchinson gradient: no
+  stochastic Lanczos quadrature estimate of log|R| with 30 probes and a Hutchinson gradient: no
   O(n^3) factorization, O(n^2) per matrix-vector product (dense R kept below a memory budget, else
   matrix-free). Objective `"LL"` and noise model None only: LOO / LMP, a nugget or a
   heterogeneous noise, `simulate` and `update_simulate` raise an explicit error. The spec is
   stored by `save` (probes and preconditioner landmarks rebuilt at `load`).
-  `predict(..., method = "iterative(...)")` also applies to an exact fit and to `WarpKriging` /
+  `predict(..., method = "iterative(rank)")` also applies to an exact fit and to `WarpKriging` /
   `MLPKriging`. `Kriging::logLikelihoodIterativeFun`, `iterative_nprobe`, `is_iterative_light`,
   `iterative_cg_converged`. The matrix-vector products run under the thread budget with a
   result independent of the number of threads. The fit is preconditioned (Nystrom, rank
-  `min(n, 200)` unless `precond_rank` is given, 0: none) and the trace of the gradient is
+  `min(n, 200)` unless given, 0: none) and the trace of the gradient is
   estimated in the preconditioner's coordinates: within a few percent of the exact gradient up to
   cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
   (`Optim::set_theta_upper_limit_factor`).
@@ -42,7 +41,7 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   read (`docs/Settings.md`). `find_package(libKriging CONFIG)` finds the CUDA toolkit of a
   static CUDA build and the HIP runtime.
 - **Bindings of the iterative method and of `Gpu`**: `predict(..., method)` on `WarpKriging` /
-  `MLPKriging` (`"exact"` or `"iterative(...)"`) in every binding; `Gpu` settings (Python / Octave
+  `MLPKriging` (`"exact"` or `"iterative(rank)"`) in every binding; `Gpu` settings (Python / Octave
   `Gpu.*`, Julia `jlibkriging.Gpu.*`, R `gpu_*`); `LinearAlgebra` `set_cg_warning`,
   `set/get_cg_auto_precond`, `set/get_cg_auto_precond_min_captured`,
   `set/get_iterative_dense_max_mb` (R `linalg_*`). Binding API check: `Gpu`

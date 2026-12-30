@@ -5,7 +5,7 @@
 
 #include "libKriging/libKriging_exports.h"
 
-// GPU acceleration of the iterative method (method "iterative(...)": CG
+// GPU acceleration of the iterative method (method "iterative(rank)": CG
 // solves, SLQ log-determinant, Hutchinson gradient of fit / predict / update).
 // Always compiled: in a build without a GPU backend (the default, CPU-only
 // packages) the queries report "" / "none" / false and the settings have no

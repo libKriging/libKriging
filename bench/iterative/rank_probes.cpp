@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include "../../tests/IterativeTestAccess.hpp"
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
 
@@ -45,9 +46,8 @@ int main(int, char** v) {
         for (int m : {5, 10, 30, 100}) {
           if (steps == 60 && m != 30)
             continue;
-          const std::string s
-              = "iterative(" + std::to_string(m) + "," + std::to_string(rank) + "," + std::to_string(steps) + ")";
-          Kriging k(y, X, "matern5_2", trend, false, "none", "LL", p, s);
+          Kriging k(y, X, "matern5_2", trend, false, "none", "LL", p, "iterative(" + std::to_string(rank) + ")");
+          IterativeTestAccess::set(k, IterativeTestAccess::spec(m, rank, steps));
           double l;
           arma::vec g;
           const double t = seconds([&] { std::tie(l, g) = k.logLikelihoodIterativeFun(theta, true); });

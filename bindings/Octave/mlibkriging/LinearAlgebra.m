@@ -40,7 +40,7 @@ classdef LinearAlgebra
             val = mLibKriging("LinearAlgebra::chol_rcond_checked");
         end
 
-        % Iterative method (method "iterative(...)"): warning of a CG solve
+        % Iterative method (method "iterative(rank)"): warning of a CG solve
         % stopped before its tolerance, automatic Nystrom preconditioner of
         % its predictor and fraction of the trace of the correlation matrix it
         % must capture to be kept (in [0, 1], default 0.5), host-memory budget (MiB) of the dense correlation

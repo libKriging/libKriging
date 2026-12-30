@@ -41,8 +41,7 @@ log-determinant comes out of the CG solve you were already running for
 exactly GPyTorch's mBCG: **the log-determinant is "free"** because CG and
 SLQ share one Krylov subspace instead of exploring two independent ones
 (`iterative` currently uses `nprobe` probes for a *dedicated* fixed-step
-Lanczos recurrence — 20 steps by default, `m_iterative_lanczos_steps`,
-overridable via `"iterative(m,precond_rank,lanczos_steps)"` — entirely separate from the CG solve on those
+Lanczos recurrence — 60 steps, `m_iterative_lanczos_steps` — entirely separate from the CG solve on those
 same probes needed for the gradient's Hutchinson trace — see
 `Kriging.cpp:_logLikelihoodIterative`).
 

@@ -157,7 +157,7 @@ static void check_deriv_vs_fd(const MLPKriging& model,
 }
 
 // ==========================================================================
-//  predict(..., method "iterative(...)") matches the exact predict
+//  predict(..., method "iterative(rank)") matches the exact predict
 //  (matrix-free CG on the warped inputs vs Cholesky)
 // ==========================================================================
 static void test_predict_iterative() {
@@ -183,7 +183,7 @@ static void test_predict_iterative() {
 
   auto [mean_ex, stdev_ex, _cov, _md, _sd] = model.predict(xp, true, false);
   // converged CG (200 n iterations, tol 1e-12): the formulas, not the default budget, are checked
-  auto [mean_cg, stdev_cg, _c2, _m2, _s2] = model.predict(xp, true, false, false, "iterative(30,0,20,200,1e-12)");
+  auto [mean_cg, stdev_cg, _c2, _m2, _s2] = model.predict(xp, true, false, false, "iterative");
 
   double mean_err = arma::abs(mean_cg - mean_ex).max();
   double stdev_err = arma::abs(stdev_cg - stdev_ex).max();

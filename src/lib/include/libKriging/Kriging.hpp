@@ -189,11 +189,10 @@ class Kriging : public KrigingImpl {
    *        neighbors, default 30: O(n m^3), no O(n^2) matrix; see
    *        docs/math/Vecchia.md) or 'nystrom'/'nystrom(k)' (rank-k Nystrom
    *        approximation, default 50: O(n k^2); see docs/math/Nystrom.md)
-   *        or 'iterative'/'iterative(m,precond_rank,lanczos_steps,
-   *        cg_max_iter_mult,cg_tol,probes_cg_tol)' (matrix-free: conjugate
-   *        gradient solves, stochastic Lanczos log-determinant with m probes,
-   *        default 30, O(n^2) per matrix-vector product, no O(n^3)
-   *        factorization; trailing fields may be omitted, see
+   *        or 'iterative'/'iterative(rank)' (matrix-free: conjugate gradient
+   *        solves, stochastic Lanczos log-determinant, O(n^2) per
+   *        matrix-vector product, no O(n^3) factorization; rank of the
+   *        Nystrom preconditioner, default min(n, 200), 0 = none; see
    *        docs/math/Iterative.md).
    *        An approximate fit keeps no exact factorization: predict /
    *        simulate / logLikelihood then need the same method, and the
@@ -394,29 +393,38 @@ class Kriging : public KrigingImpl {
   [[nodiscard]] bool is_nystrom_light() const { return m_nystrom_light; }
 
   /** Matrix-free approximated log-likelihood at given theta (fit method
-   * "iterative(...)"): conjugate-gradient solves for beta / sigma2 and a
+   * "iterative(rank)"): conjugate-gradient solves for beta / sigma2 and a
    * stochastic Lanczos quadrature (SLQ) estimate of log|R| on the fixed probes
    * of the fit. Requires the model to have been fitted with method
-   * "iterative" or "iterative(...)"; noise model None only.
+   * "iterative" or "iterative(rank)"; noise model None only.
    * @return (ll, gradient) ; gradient empty if return_grad=false. Gradient via
    *         the envelope theorem and a Hutchinson trace estimate sharing the
    *         SLQ probes (docs/math/Iterative.md). */
   LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodIterativeFun(const arma::vec& theta, bool return_grad);
 
-  /// Parsed "iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)"
+  /// Settings of method "iterative". The method string "iterative" / "iterative(rank)" only sets the
+  /// preconditioner rank; the other ones are fixed (varied by the tests and benchmarks, IterativeTestAccess).
   struct IterativeSpec {
-    arma::uword nprobe = 30;  ///< SLQ / Hutchinson probes
-    arma::uword precond_rank
-        = 0;  ///< Nystrom preconditioner rank (0 = none); fit: automatic if not given (nfields < 2)
-    arma::uword lanczos_steps = 20;    ///< SLQ Lanczos steps per probe
+    static constexpr arma::uword max_auto_rank = 200;
+    bool auto_rank = true;             ///< rank not given: max_auto_rank, at most n (fit) or n/2 (predict)
+    arma::uword precond_rank = 0;      ///< Nystrom preconditioner rank if given (0 = none)
+    arma::uword nprobe = 30;           ///< SLQ / Hutchinson probes
+    arma::uword lanczos_steps = 60;    ///< SLQ Lanczos steps per probe
     arma::uword cg_max_iter_mult = 2;  ///< CG budget per solve = cg_max_iter_mult * n
-    double cg_tol = 1e-4;              ///< [F|y] CG relative-residual tolerance
+    double cg_tol = 1e-4;              ///< [F|y] CG relative-residual tolerance of the likelihood
     double probes_cg_tol = 0.0;        ///< gradient probes CG tolerance (0 = cg_tol)
-    arma::uword nfields = 1;           ///< number of fields given (canonical string)
+    double predict_cg_tol = 1e-8;      ///< CG tolerance of predict
+
+    [[nodiscard]] arma::uword fit_rank(arma::uword n) const {
+      return auto_rank ? std::min(arma::uword(max_auto_rank), n) : precond_rank;
+    }
+    [[nodiscard]] arma::uword predict_rank(arma::uword n) const {
+      return auto_rank ? std::min(arma::uword(max_auto_rank), n / 2) : precond_rank;
+    }
   };
-  /// Parse "iterative" or "iterative(...)"; throws std::invalid_argument on a malformed spec
+  /// Parse "iterative" or "iterative(rank)"; throws std::invalid_argument on a malformed spec
   LIBKRIGING_EXPORT static IterativeSpec parse_iterative_method(const std::string& method);
-  /// Canonical method string of a spec ("iterative" -> "iterative(30)")
+  /// Canonical method string of a spec: "iterative", or "iterative(rank)" if the rank is given
   LIBKRIGING_EXPORT static std::string iterative_method_string(const IterativeSpec& spec);
 
   /// Number of SLQ / Hutchinson probes of the fit (0 = not fitted with method "iterative")
@@ -475,7 +483,7 @@ class Kriging : public KrigingImpl {
   /** Prediction with an explicit method: "exact" (predict above), "vecchia"
    * or "vecchia(m)" (predictVecchia, m = 0 -> vecchia_neighbors() or 30),
    * "nystrom" (predictNystrom, requires a method="nystrom" fit), "iterative"
-   * or "iterative(...)" (matrix-free conjugate gradient, no O(n^3)
+   * or "iterative(rank)" (matrix-free conjugate gradient, no O(n^3)
    * factorization: available on any fit with noise model None; the
    * preconditioner rank, the CG budget and the cg_tol field, if given, are
    * the fitted ones, or those of the given spec; default CG tolerance 1e-8). The approximate methods return mean /
@@ -730,11 +738,12 @@ class Kriging : public KrigingImpl {
   void commit_nystrom(const arma::vec& gamma);
   bool m_nystrom_light = false;  ///< true whenever m_nystrom_k > 0 (no exact factorization ever exists)
 
-  // --- Iterative (matrix-free) likelihood (method="iterative(...)") --------
+  // --- Iterative (matrix-free) likelihood (method="iterative(rank)") --------
   // CG solves + SLQ log-determinant + Hutchinson gradient on probes drawn once
   // per fit (fixed seed): the objective stays smooth in theta. No exact
   // factorization is ever built (see docs/math/Iterative.md).
-  void set_iterative_spec(const IterativeSpec& spec);
+  friend struct IterativeTestAccess;  // tests, bench: settings the method string does not give
+  LIBKRIGING_EXPORT void set_iterative_spec(const IterativeSpec& spec);
   void make_iterative_probes();
   void make_iterative_precond_landmarks();
   double _logLikelihoodIterative(const arma::vec& _theta,
@@ -747,11 +756,11 @@ class Kriging : public KrigingImpl {
                                  arma::mat* W_out = nullptr) const;
   /// Commit beta / sigma2 at m_theta from the iterative likelihood (and the
   /// R^-1 [F | y] warm-start cache of predict / update)
-  void commit_iterative();
+  LIBKRIGING_EXPORT void commit_iterative();
   /// Matrix-free predict (method "iterative"): CG budget / preconditioner from spec
-  std::tuple<arma::vec, arma::vec> predictIterative(const arma::mat& X_n,
-                                                    bool return_stdev,
-                                                    const IterativeSpec& spec) const;
+  LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> predictIterative(const arma::mat& X_n,
+                                                                      bool return_stdev,
+                                                                      const IterativeSpec& spec) const;
   void updateIterative(const arma::vec& y_u, const arma::mat& X_u, bool refit);
   bool iterative_cache_valid() const {
     return m_iterative_RinvFY_cache.n_rows == m_X.n_rows && m_iterative_RinvFY_cache.n_cols == m_F.n_cols + 1
@@ -763,7 +772,7 @@ class Kriging : public KrigingImpl {
   arma::uword m_iterative_cg_max_iter_mult = 2;
   double m_iterative_cg_tol = 1e-4;
   double m_iterative_probes_cg_tol = 1e-4;
-  arma::uword m_iterative_lanczos_steps = 20;
+  arma::uword m_iterative_lanczos_steps = 60;
   arma::uword m_iterative_precond_rank = 0;
   arma::uvec m_iterative_precond_landmarks;
   mutable arma::uword m_iterative_last_cg_unconverged = 0;

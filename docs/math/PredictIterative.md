@@ -72,20 +72,16 @@ model with a per-point noise channel (`m_noise` non-empty).
 - **Tolerance**: `tol` (default `1e-8`) is a relative-residual early-stop
   criterion (`‖Ax - b‖ / ‖b‖ < tol`), checked at every iteration and at
   each restart.
-- **Preconditioning (opt-in)**: `use_nystrom_precond=true` builds a
-  rank-`precond_rank` Nystrom factor of R (`LinearAlgebra::nystromFactor`,
-  same machinery as [`nystrom(k)`](Nystrom.md)) at the model's own
-  already-fitted θ*, and uses `LinearAlgebra::woodbury_solve` bound to
-  that factor as the CG preconditioner (`Pinv`) — same idea as
-  GPyTorch's pivoted-Cholesky preconditioner: fewer CG iterations needed
-  to reach `tol` on the typically ill-conditioned R, at a one-time
-  O(n·precond_rank²) setup cost. Off by default (`precond_rank=50` when
-  enabled). Since the iterative predictor is only ever called at one fixed θ*, the
-  factor is built once per `predict(..., method="iterative")` call and doesn't need the
-  fixed-landmark-set machinery `nystrom(k)`/`iterative` use to stay
-  smooth across varying θ. Measured ~38x accuracy improvement at a fixed
-  tight iteration budget on an ill-conditioned fit — see
-  `KrigingPredictIterativeTest.cpp`.
+- **Preconditioning**: a rank-`rank` Nystrom factor of R
+  (`LinearAlgebra::nystromFactor`, same machinery as
+  [`nystrom(k)`](Nystrom.md)) at the model's own already-fitted θ*, same idea
+  as GPyTorch's pivoted-Cholesky preconditioner: fewer CG iterations needed to
+  reach `tol` on the typically ill-conditioned R, at a one-time O(n·rank²) setup
+  cost. Rank `min(200, n/2)` by default, kept if it captures enough of R (see
+  *Current limitations*); `"iterative(rank)"` forces it. Since the iterative
+  predictor is only ever called at one fixed θ*, the factor is built once per
+  call and doesn't need the fixed-landmark-set machinery `nystrom(k)`/`iterative`
+  use to stay smooth across varying θ.
 - **Refinement**: the preconditioned solves run in the whitened coordinates
   of `P = U U' + δI`, whose round-off floor grows as `1/δ`: with a high
   rank it stops CG well above `tol`. The mean and `R⁻¹F` solves are
@@ -137,28 +133,21 @@ auto [mean, s0, c0, d0, e0] = model.predict(Xnew, false, false, false, "iterativ
 // Mean + stdev (one extra CG solve PER point in Xnew).
 auto [mean2, stdev, c1, d1, e1] = model.predict(Xnew, true, false, false, "iterative");
 
-// CG budget 10 n (4th field) and tolerance 1e-6 (5th field); defaults 2 n, 1e-8.
-auto [mean3, stdev3, c2, d2, e2] = model.predict(Xnew, true, false, false, "iterative(30,0,20,10,1e-6)");
-
-// Nystrom-preconditioned CG of rank 50 (2nd field): fewer iterations on an
-// ill-conditioned R, at a one-time O(n*50^2) setup cost.
-auto [mean4, stdev4, c3, d3, e3] = model.predict(Xnew, true, false, false, "iterative(30,50)");
+// Nystrom preconditioner of rank 400 (default: automatic, at most 200): fewer
+// iterations on an ill-conditioned R, at a one-time O(n*400^2) setup cost.
+auto [mean3, stdev3, c2, d2, e2] = model.predict(Xnew, true, false, false, "iterative(400)");
 ```
 
-The first and third fields (probes, Lanczos steps) only matter for the fit;
-on an iterative fit, `"iterative"` uses the fitted spec.
+On an iterative fit, `"iterative"` uses the fitted rank.
 
 ## Current limitations
 
 - Noise model None only (no nugget / noise channel).
 - `return_stdev=true`'s O(n²·iters·q) cost makes it a poor fit for large
   q; prefer the exact `predict` when a factorization is resident.
-- An explicit `cg_tol` (5th field) looser than the default 1e-8 applies to
-  the mean but is not reflected in the stdev: on smooth data the error it
-  leaves can exceed the stdev.
-- Without a preconditioner rank in the spec, an automatic Nystrom
+- Without a rank in the method, an automatic Nystrom
   preconditioner of rank `min(200, n/2)` is built and kept only when it captures enough
-  of R (`LinearAlgebra::set_cg_auto_precond`).
+  of R (`LinearAlgebra::set_cg_auto_precond`); `"iterative(0)"`: none.
 
 ## See also
 

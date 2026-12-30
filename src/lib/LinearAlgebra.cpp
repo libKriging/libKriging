@@ -141,13 +141,13 @@ LIBKRIGING_EXPORT void LinearAlgebra::cgNonConvergenceWarning(arma::uword n_unco
                                                               arma::uword max_iter) {
   if (n_unconverged == 0 || !LinearAlgebra::warn_cg)
     return;
-  arma::cout << "[WARNING] CG did not converge for " << n_unconverged << "/" << ncols
-             << " column(s) within max_iter=" << max_iter << " at n=" << n
-             << " -- the log-likelihood, gradient and/or prediction using this solve may be "
-                "inaccurate. Consider a larger CG budget (4th field of method \"iterative(...)\"), "
-                "a Nystrom CG preconditioner (its 2nd field), or disable this warning "
-                "with LinearAlgebra::set_cg_warning(false) if this is expected."
-             << arma::endl;
+  arma::cout
+      << "[WARNING] CG did not converge for " << n_unconverged << "/" << ncols
+      << " column(s) within max_iter=" << max_iter << " at n=" << n
+      << " -- the log-likelihood, gradient and/or prediction using this solve may be "
+         "inaccurate. Consider a higher preconditioner rank (method \"iterative(rank)\"), or disable this warning "
+         "with LinearAlgebra::set_cg_warning(false) if this is expected."
+      << arma::endl;
 }
 
 LIBKRIGING_EXPORT bool LinearAlgebra::chol_rcond_check = true;
