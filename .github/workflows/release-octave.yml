@@ -122,14 +122,21 @@ jobs:
           echo "BUILD_NAME=octave-windows" >> $GITHUB_ENV
         if: runner.os == 'Windows'
 
+      - name: Oldest macOS supported by the archive
+        # otherwise the compiler builds for the macOS of the runner; 11.0 is the first one on arm64
+        shell: bash
+        run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> $GITHUB_ENV
+        if: runner.os == 'macOS'
+
       - name: pre-install-linux
         shell: bash
         run: |
           if [ "${{matrix.force_update}}" == "on" ]; then
-            sudo apt update
+            tools/linux-macos/apt-install.sh --update
           fi
-          sudo apt install liblapack-dev python3-pip
-          sudo apt install -qy octave liboctave-dev
+          # time limit per attempt and retries
+          tools/linux-macos/apt-install.sh liblapack-dev python3-pip octave liboctave-dev
           # Ubuntu 22.04's OpenBLAS 0.3.20 gives wrong results with its Cooperlake
           # kernels on Xeon 6973P-C runners (docs/dev/parallel.md 4, #429; 101 R tests
           # failed on the v2.0.0-rc2 release): use its AVX2 kernels, as main.yml.

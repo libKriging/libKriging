@@ -1,7 +1,7 @@
 name: macOS archives
 
-# The macOS archives of release-r.yml and release-cpp.yml, installed on another machine with an older
-# macOS and other versions of R than the one that built them: the tests of the release run on the build
+# The macOS archives of release-r.yml, release-cpp.yml and release-octave.yml, installed on another machine with an
+# older macOS and other versions of R and Octave than the one that built them: the tests of the release run on the build
 # machine, where the paths of the build exist, and cannot see an archive that loads nowhere else.
 
 on:
@@ -14,6 +14,10 @@ on:
       - 'bindings/R/tools/**'
       - 'tools/r-linux-macos/**'
       - 'tools/release/r-release.sh'
+      - 'tools/release/octave-release.sh'
+      - 'tools/release/run-octave-package-tests.sh'
+      - 'cmake/configureOctave.cmake'
+      - 'bindings/Octave/mlibkriging/CMakeLists.txt'
       - 'tools/release/check_macos_package.py'
       - '.github/workflows/macos-archives.yml'
   pull_request:
@@ -30,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  MACOSX_DEPLOYMENT_TARGET: "11.0"   # as release-r.yml and release-cpp.yml
+  MACOSX_DEPLOYMENT_TARGET: "11.0"   # as release-r.yml, release-cpp.yml and release-octave.yml
 
 jobs:
   build:
@@ -114,3 +118,71 @@ jobs:
           export DYLD_LIBRARY_PATH="$PWD/cpp/lib"
           cpp/bin/bench/bench-fit-protocol --optim BFGS --kernel gauss,matern5_2 --noise none \
             --objective LL --function branin4 --n 15 --sets 1 --ntest 30 --candidates 1 --rcond-check 0
+
+  build-octave:
+    name: Build the Octave archive
+    runs-on: macOS-latest
+    timeout-minutes: 60
+    env:
+      MODE: Release
+      BUILD_NAME: linux-macos
+      ENABLE_PYTHON_BINDING: "off"
+      ENABLE_OCTAVE_BINDING: "on"
+      GIT_TAG: v0.0.0   # only the name of the archive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: lukka/get-cmake@v4.3.2
+        with:
+          cmakeVersion: '~4.2.0'   # as release-octave.yml
+      - name: Octave archive
+        shell: bash
+        run: |
+          sw_vers
+          tools/linux-macos/install.sh
+          octave-cli --version | head -1
+          tools/linux-macos/build.sh
+          tools/release/octave-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-octave-archive
+          path: octave-package
+          if-no-files-found: error
+
+  test-octave:
+    name: macOS 15, Octave ${{ matrix.octave-version }}
+    needs: build-octave
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Homebrew only has the latest version; the other ones are those of conda-forge
+        octave-version: ['9.4', '10.3', '11.3', 'Homebrew']
+    defaults:
+      run:
+        shell: bash -el {0}   # the conda environment is activated in login shells
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        if: matrix.octave-version != 'Homebrew'
+        with:
+          environment-name: octave
+          create-args: -c conda-forge octave=${{ matrix.octave-version }}
+      - name: Octave of Homebrew
+        if: matrix.octave-version == 'Homebrew'
+        run: brew install octave
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-octave-archive
+          path: dist
+      - name: Run the Octave tests on the archive
+        run: |
+          sw_vers
+          octave-cli --version | head -1
+          mkdir package && tar xzf dist/mLibKriging_*.tgz -C package
+          tools/release/run-octave-package-tests.sh package bindings/Octave/mlibkriging/tests tests/references

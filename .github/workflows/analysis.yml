@@ -118,6 +118,9 @@ jobs:
             enable_memcheck: off
             force_update: on
             sanitizer: address
+            # 17 to 28 min; cut twice at the 30 min default, no test failing
+            # (2026-12-29, master and #564)
+            timeout_minutes: 60
           - name: "Leak Sanitizer"
             os: ubuntu-22.04
             mode: Debug
@@ -126,6 +129,7 @@ jobs:
             enable_memcheck: off
             force_update: on
             sanitizer: leak
+            timeout_minutes: 60 # 12 to 24 min
           - name: "Thread Sanitizer"
             os: ubuntu-22.04
             mode: Debug
@@ -135,8 +139,9 @@ jobs:
             force_update: on
             sanitizer: thread
             # ctest alone takes most of the 30 min default: 29m12s passed and
-            # one run cancelled at 30 min after all tests passed (#445)
-            timeout_minutes: 60
+            # one run cancelled at 30 min after all tests passed (#445); 45 to
+            # 57 min for the whole job in December 2026
+            timeout_minutes: 90
           # OpenMP loops checked by TSan: Clang + LLVM libomp + Archer (libarcher,
           # in libomp-dev); the GCC job above compiles them out (#420). Ubuntu
           # 24.04 for LLVM 18: up to LLVM 16 (22.04 ships 14 / 15) Archer does

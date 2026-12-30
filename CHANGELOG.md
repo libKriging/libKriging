@@ -11,7 +11,7 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are moved into the
+Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
 ### Added
@@ -57,44 +57,18 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
 ### Fixed
 - **`fit` with a non-finite objective** at the end of the optimization raises an error. It returned a
   model without theta, on which e.g. `logLikelihood` crashed (segmentation fault).
-- Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
-  macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
-  were tagged `universal2` although they only contain arm64 code: they are now tagged
-  `macosx_11_0_arm64`. On an Intel Mac, `pip` builds the source distribution. The release checks the
-  tag against the binaries (`tools/release/check_macos_package.py`), and the new workflow
-  `python-macos-wheel.yml` runs the Python tests on a wheel installed on an older macOS than the one
-  that built it.
-- R (macOS): the `rlibkriging_*_macOS*.tgz` archive of the releases loads outside of the machine that
-  built it. `liblbfgsb_cpp.dylib` was missing from it (at least since 1.2.2), it only accepted R 4.2,
-  and macOS 26. It now holds its libraries, uses the installed R of CRAN whatever its version, and is
-  built for macOS 11 and later (Apple Silicon); its name ends with `macOS11.0-arm64`, no longer with
-  the version of the runner. The package of CRAN was not concerned.
-- C++ (macOS): the `libKriging-*-macOS-cpp.tar.gz` archive is built for macOS 11 and later, no longer
-  for macOS 26 only.
-- `NestedKriging`, `NK` aggregation: the predicted variance was too small by about 1e-10 sigma2, and
-  0 where the model is more accurate than that (also in 1.2.2). The jitter that makes the matrix of
-  the submodel covariances invertible was also added to their covariances with the response. More
-  visible since the ranges at the upper bound are extended (#519): OTL circuit function, n = 5000,
-  20 groups, a stdev of 0 on 31 % of the test points. The variance is also floored at 4 eps x sigma2,
-  as in `Kriging`. The stdev at a design point is now about 1e-5 sqrt(sigma2), no longer 0.
-
-### Development (CI, tests, benchmarks, studies)
-- CI: the `python-notebooks` and `binding-api` jobs set `OPENBLAS_CORETYPE=Haswell`, as the other
-  Linux jobs. On some runners, OpenBLAS 0.3.20 of Ubuntu 22.04 picked its `Cooperlake` kernels, which
-  give wrong results ("All N optimization attempts failed"), or its `Prescott` ones, about twice
-  slower at large n (n = 6000 exact fit of `subsetofdata_vs_cholesky.ipynb` over the 1 h cell
-  timeout). The notebooks job logs the CPU and runs `linearalgebra_check()` first, its cell timeout
-  is 30 min, and `run_notebooks.py` reports a timeout as a failure of that notebook, then runs the
-  next ones (#512).
-- CI: the R, Octave and Julia notebooks of `bindings/` are executed on pull requests, and those of
-  `docs/comparisons` weekly (`notebooks.yml`): only the Python ones were. The results stored in these
-  notebooks, computed before 2.0.0-rc1, are now those of 2.0.0-rc6; the Octave ones show their figures.
+- Octave (macOS): the `mLibKriging_*_macOS*.tgz` archive of the releases loads outside of the machine that built it. Its
+  MEX file was built for macOS 26 only, and linked to the libraries of one version of Octave of Homebrew (11.3.0 for
+  2.0.0-rc7) and to its ARPACK. It now links to neither, as the Linux one, and is built for macOS 11 and later (Apple
+  Silicon); its name ends with `macOS11.0-arm64`. `macos-archives.yml` runs the tests of the binding on the archive, on
+  macOS 15 with Octave 9.4, 10.3 and 11.3.
 
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
-**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12), **2.0.0-rc5** (2026-12-13) and **2.0.0-rc6** (2026-12-22) are this section as of their tags, release notes in
+**2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12), **2.0.0-rc5** (2026-12-13),
+**2.0.0-rc6** (2026-12-22) and **2.0.0-rc7** (2026-12-29) are this section as of their tags, release notes in
 [docs/release-notes-2.0.md](docs/release-notes-2.0.md). 2.0 changes defaults, fitted
 results and APIs: every such change since 1.2.2 is listed under **Breaking changes** first, and
 the migration guide, [docs/Migration-2.0.md](docs/Migration-2.0.md), gives for each one the way back to the 1.x behaviour where
@@ -1029,6 +1003,26 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
+  macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
+  were tagged `universal2` although they only contain arm64 code: they are now tagged
+  `macosx_11_0_arm64`. On an Intel Mac, `pip` builds the source distribution. The release checks the
+  tag against the binaries (`tools/release/check_macos_package.py`), and the new workflow
+  `python-macos-wheel.yml` runs the Python tests on a wheel installed on an older macOS than the one
+  that built it.
+- R (macOS): the `rlibkriging_*_macOS*.tgz` archive of the releases loads outside of the machine that
+  built it. `liblbfgsb_cpp.dylib` was missing from it (at least since 1.2.2), it only accepted R 4.2,
+  and macOS 26. It now holds its libraries, uses the installed R of CRAN whatever its version, and is
+  built for macOS 11 and later (Apple Silicon); its name ends with `macOS11.0-arm64`, no longer with
+  the version of the runner. The package of CRAN was not concerned.
+- C++ (macOS): the `libKriging-*-macOS-cpp.tar.gz` archive is built for macOS 11 and later, no longer
+  for macOS 26 only.
+- `NestedKriging`, `NK` aggregation: the predicted variance was too small by about 1e-10 sigma2, and
+  0 where the model is more accurate than that (also in 1.2.2). The jitter that makes the matrix of
+  the submodel covariances invertible was also added to their covariances with the response. More
+  visible since the ranges at the upper bound are extended (#519): OTL circuit function, n = 5000,
+  20 groups, a stdev of 0 on 31 % of the test points. The variance is also floored at 4 eps x sigma2,
+  as in `Kriging`. The stdev at a design point is now about 1e-5 sqrt(sigma2), no longer 0.
 - Octave (Linux): the MEX file of the `mLibKriging_*_Linux-x86_64.tgz` archive loads in Octave 6 to
   11, instead of only the major version it was built with (6): it is no longer linked to
   `liboctinterp`, and always exports the symbol Octave 10+ requires. The CI and the release workflow
@@ -1413,6 +1407,16 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
 
 ### Development (CI, tests, benchmarks, studies)
 Not visible to users of the library; summarized, see the pull requests for details.
+- CI: the `python-notebooks` and `binding-api` jobs set `OPENBLAS_CORETYPE=Haswell`, as the other
+  Linux jobs. On some runners, OpenBLAS 0.3.20 of Ubuntu 22.04 picked its `Cooperlake` kernels, which
+  give wrong results ("All N optimization attempts failed"), or its `Prescott` ones, about twice
+  slower at large n (n = 6000 exact fit of `subsetofdata_vs_cholesky.ipynb` over the 1 h cell
+  timeout). The notebooks job logs the CPU and runs `linearalgebra_check()` first, its cell timeout
+  is 30 min, and `run_notebooks.py` reports a timeout as a failure of that notebook, then runs the
+  next ones (#512).
+- CI: the R, Octave and Julia notebooks of `bindings/` are executed on pull requests, and those of
+  `docs/comparisons` weekly (`notebooks.yml`): only the Python ones were. The results stored in these
+  notebooks, computed before 2.0.0-rc1, are now those of 2.0.0-rc7; the Octave ones show their figures.
 - `binding-api.yml` compares what the bindings compute, not only their method names: each
   binding and a C++ program built against the installed library compute the same values on a
   fixed problem (`tools/checks/binding_api/values_*`: noise-free, nugget and heterogeneous
@@ -1780,6 +1784,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0-rc7](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc7) | 2026-12-29 | Seventh release candidate of 2.0.0 (pre-release; Python `2.0.0rc7`, R `1.99-7`): rc6 + macOS packages usable on other machines, macOS 11 and later (Python wheels tagged arm64 #557; R and C++ archives #560), `NestedKriging` `NK` predicted variance no longer too small or 0 on accurate models (#563, results change). |
 | [2.0.0-rc6](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc6) | 2026-12-22 | Sixth release candidate of 2.0.0 (pre-release; Python `2.0.0rc6`, R `1.99-6`): rc5 + C++ `simulate` of a nugget model draws the noisy response as the bindings, `nystrom` simulate with `with_nugget` / `with_noise` (#549, results change), `WarpKriging` warps extended beyond the training range (#553, results change beyond it), MLPKriging explicit `theta` / `mlp_params` and `copy()` without refit (#552), empty WarpKriging noise and Octave `[]` arguments accepted (#551, #552), C++ package ABI fix (#552), fork safety (#548), R fixes and documentation (#549, #550), Octave Linux package loading in Octave 6 to 11 and `NestedKriging.m` installed (#555). |
 | [2.0.0-rc5](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc5) | 2026-12-13 | Fifth release candidate of 2.0.0 (pre-release; Python `2.0.0rc5`, R `1.99-5`): rc4 + `load()` of an unfitted `MLPKriging` no longer crashes (#543), R exports `predict` / `simulate` / `update` again (#544). |
 | [2.0.0-rc4](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc4) | 2026-12-12 | Fourth release candidate of 2.0.0 (pre-release; Python `2.0.0rc4`, R `1.99-4`): rc3 + the `Kriging` fit resumes a start stopped early by L-BFGS-B (#534, fitted results change), headers usable from MinGW clients (#531), R package fixes (#532, #535), comparison benchmark fixes (#538, #539), shorter CI (#541, #542). |
@@ -1813,8 +1818,9 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc6...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc7...master
 [2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[2.0.0-rc7]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc6...v2.0.0-rc7
 [2.0.0-rc6]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc5...v2.0.0-rc6
 [2.0.0-rc5]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc4...v2.0.0-rc5
 [2.0.0-rc4]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc3...v2.0.0-rc4
