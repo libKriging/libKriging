@@ -204,8 +204,9 @@ v1.2.2 has one. On Windows and macOS, or with an older MATLAB, build from source
 [docs/dev/AllCMakeOptions.md](docs/dev/AllCMakeOptions.md)).
 
 From 2.0.0-rc6 on, the Linux archive works with Octave 6 to 11 (glibc ≥ 2.35: Ubuntu ≥ 22.04,
-Debian ≥ 12). The Windows and macOS archives only work with the major version of Octave they were built with
-(on Windows, Octave 9).
+Debian ≥ 12). After 2.0.0-rc7, the macOS archive (Apple Silicon) works with Octave 9 to 11, on macOS 11 and later; up
+to it, only with the version of Octave of Homebrew it was built with, on macOS 26. The Windows archive only works with
+the major version of Octave it was built with (Octave 9).
 
 Download and uncompress the archive from [libKriging releases](https://github.com/libKriging/libKriging/releases)
 

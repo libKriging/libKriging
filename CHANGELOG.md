@@ -14,6 +14,13 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Fixed
+- Octave (macOS): the `mLibKriging_*_macOS*.tgz` archive of the releases loads outside of the machine that built it. Its
+  MEX file was built for macOS 26 only, and linked to the libraries of one version of Octave of Homebrew (11.3.0 for
+  2.0.0-rc7) and to its ARPACK. It now links to neither, as the Linux one, and is built for macOS 11 and later (Apple
+  Silicon); its name ends with `macOS11.0-arm64`. `macos-archives.yml` runs the tests of the binding on the archive, on
+  macOS 15 with Octave 9.4, 10.3 and 11.3.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates

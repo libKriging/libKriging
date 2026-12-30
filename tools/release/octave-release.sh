@@ -36,8 +36,12 @@ case $ARCH in
     ARCHZ="${ARCH}-$(uname -m)"
     ;;
   Darwin)
-    MACOS_VERSION=$(/usr/libexec/PlistBuddy -c "Print:ProductVersion" /System/Library/CoreServices/SystemVersion.plist)
-    ARCHZ="macOS${MACOS_VERSION}-$(uname -m)"
+    # The oldest macOS the archive is built for (MACOSX_DEPLOYMENT_TARGET), not the one of the runner
+    if [ -z "${MACOSX_DEPLOYMENT_TARGET}" ]; then
+      echo "MACOSX_DEPLOYMENT_TARGET is required, from the build of the library on"
+      exit 1
+    fi
+    ARCHZ="macOS${MACOSX_DEPLOYMENT_TARGET}-$(uname -m)"
     ;;
   MSYS_NT*|MINGW64_NT*) # Windows
     ARCHZ="$(uname -s | awk -F- '{ print $1$2 }')-$(uname -m)" # remove trailing release
@@ -50,3 +54,6 @@ esac
 
 RELEASE_FILE="${PACKAGE_DIR}"/mLibKriging_${GIT_TAG#v}_${ARCHZ}.tgz
 tar czvf "${RELEASE_FILE}" -C ${BUILD_DIR:-build}/installed/bindings/Octave .
+if [ "$ARCH" == Darwin ]; then
+  python3 tools/release/check_macos_package.py --max-macos "${MACOSX_DEPLOYMENT_TARGET}" "${RELEASE_FILE}"
+fi
