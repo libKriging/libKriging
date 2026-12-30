@@ -590,9 +590,12 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   const double* Xt_mem = Xt.memptr();
   arma::mat R_dense;  // populated below, after the GPU-dispatch block, iff `dense`
   bool dense = false;
-  auto RmulBatched = [Xt_mem, &theta, &cov, n, d, &dense, &R_dense](const arma::mat& V) -> arma::mat {
+  // R + num_nugget * I: positive definite in floating point too (see
+  // Kriging::_logLikelihoodIterative)
+  const double nugget = LinearAlgebra::num_nugget;
+  auto RmulBatched = [Xt_mem, &theta, &cov, n, d, nugget, &dense, &R_dense](const arma::mat& V) -> arma::mat {
     if (dense)
-      return R_dense * V;  // BLAS-3, R materialized once below
+      return R_dense * V + nugget * V;  // BLAS-3, R materialized once below
     // diag of R is 1: V plus the off-diagonal terms, each R_ij evaluated once
     arma::mat out = libKriging::detail::symmetric_pair_sum(
         n, d, V.n_cols, [&](arma::uword i, arma::uword j, arma::vec& dx, arma::mat& acc) {
@@ -603,7 +606,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
             acc.at(j, col) += c * V.at(i, col);
           }
         });
-    out += V;
+    out += (1.0 + nugget) * V;
     return out;
   };
 
@@ -611,10 +614,8 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   // model's own (fixed, already-fitted) theta -- unlike the LLNystrom
   // objective's landmarks, no cross-theta smoothness constraint applies
   // here, so this can legitimately be built exactly at the theta being used
-  // for prediction rather than at a generic reference. PinvBatched is left
-  // empty (== plain CG) when disabled, matching the prior behavior exactly.
+  // for prediction rather than at a generic reference.
   std::unique_ptr<LinearAlgebra::WoodburyFactorization> woodbury_pc;
-  std::function<arma::mat(const arma::mat&)> PinvBatched;
   // Automatic mode (see LinearAlgebra::cg_auto_precond): when not requested
   // explicitly, build the factor anyway and keep it only if it captures a
   // large enough share of trace(R) = n.
@@ -627,20 +628,14 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
     const double captured = 1.0 - arma::sum(diag_resid) / static_cast<double>(n);
     const bool keep = use_nystrom_precond || captured >= LinearAlgebra::cg_auto_precond_min_captured;
     if (keep) {
-      arma::vec D_pc = arma::clamp(diag_resid, LinearAlgebra::num_nugget, arma::datum::inf);
-      // Factor the Woodbury correction ONCE here (O(n*k^2 + k^3)) and reuse it
-      // for every CG iteration's PinvBatched(V) call (O(n*k + k^2) per column)
-      // -- calling LinearAlgebra::woodbury_solve fresh per apply would redo
-      // that factorization every iteration, making the "cheap" preconditioner
-      // apply as expensive as the O(n^2) matvec it's meant to help avoid.
+      // P = U U' + delta I, constant delta: see Kriging::_logLikelihoodIterative
+      const arma::vec D_pc(n, arma::fill::value(std::max(LinearAlgebra::num_nugget, arma::mean(diag_resid))));
       woodbury_pc = std::make_unique<LinearAlgebra::WoodburyFactorization>(U_pc, D_pc);
-      PinvBatched = [&woodbury_pc](const arma::mat& V) -> arma::mat { return woodbury_pc->solve(V); };
     }
   }
 
   // GPU-accelerated CG solve when built with -DENABLE_CUDA_ITERATIVE=ON or
-  // -DENABLE_HIP_ITERATIVE=ON, a device is available at runtime, no Nystrom
-  // preconditioner is in play (neither GPU path implements it yet), and the
+  // -DENABLE_HIP_ITERATIVE=ON, a device is available at runtime, and the
   // kernel has a device-side implementation (see CudaLinearAlgebraKernel.cu
   // / HipLinearAlgebraKernel.hip.cpp). CUDA is tried first when both are
   // compiled in. Falls back to the CPU RmulBatched-based
@@ -648,23 +643,15 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   // GPU dispatch as a backend-agnostic std::function (see the same pattern
   // in Kriging::_logLikelihoodIterative). Empty -> CPU fallback.
   std::function<arma::mat(const arma::mat&, double, const arma::mat*)> gpuCgSolve;
-#define LK_PRED_GPU_BIND(NS)                                                                                          \
-  gpuCgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0) {                                       \
-    return woodbury_pc                                                                                                \
-               ? NS::conjugateGradient(Xt,                                                                            \
-                                       theta,                                                                         \
-                                       m_covType,                                                                     \
-                                       B,                                                                             \
-                                       max_iter,                                                                      \
-                                       solve_tol,                                                                     \
-                                       woodbury_pc->U(),                                                              \
-                                       woodbury_pc->Dinv(),                                                           \
-                                       woodbury_pc->McholLower(),                                                     \
-                                       nullptr,                                                                       \
-                                       x0)                                                                            \
-               : NS::conjugateGradient(                                                                               \
-                   Xt, theta, m_covType, B, max_iter, solve_tol, arma::mat(), arma::vec(), arma::mat(), nullptr, x0); \
-  }
+  std::function<arma::mat(const arma::mat&)> gpuRmul;  // R * V, for the preconditioned solves (host whitening)
+#define LK_PRED_GPU_BIND(NS)                                                                                 \
+  do {                                                                                                       \
+    gpuCgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0) {                            \
+      return NS::conjugateGradient(                                                                          \
+          Xt, theta, m_covType, B, max_iter, solve_tol, arma::mat(), arma::vec(), arma::mat(), nullptr, x0); \
+    };                                                                                                       \
+    gpuRmul = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                  \
+  } while (0)
 #ifdef LIBKRIGING_USE_CUDA_ITERATIVE
   if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraCuda);
@@ -678,7 +665,8 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
     LK_PRED_GPU_BIND(LinearAlgebraSycl);
 #endif
 #ifdef LIBKRIGING_USE_METAL_ITERATIVE
-  if (!gpuCgSolve && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType))
+  // single precision: not with the preconditioner (see Kriging::_logLikelihoodIterative)
+  if (!gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraMetal);
 #endif
 #undef LK_PRED_GPU_BIND
@@ -697,9 +685,29 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   }
 
   auto cgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0 = nullptr) -> arma::mat {
+    if (woodbury_pc) {
+      // CG in the whitened coordinates of P = L L', as the fit (see
+      // Kriging::_logLikelihoodIterative): (L^-1 R L^-T) (L^T x) = L^-1 b
+      const auto RtMul = [&](const arma::mat& V) -> arma::mat {
+        const arma::mat LtV = woodbury_pc->whitenLt(V);
+        return woodbury_pc->whitenL(gpuRmul ? arma::mat(gpuRmul(LtV) + nugget * LtV) : RmulBatched(LtV));
+      };
+      // round-off floor of the whitened residual, |L^-T|^2 estimated on random signs
+      const arma::mat LtZ = woodbury_pc->whitenLt(LinearAlgebra::rademacherProbes(n, 10, 20260808u));
+      const double tol_floor = 10.0 * arma::datum::eps * std::sqrt(static_cast<double>(n))
+                               * arma::accu(arma::square(LtZ)) / static_cast<double>(LtZ.n_elem);
+      const arma::mat x0_t = (x0 != nullptr) ? woodbury_pc->unwhitenLt(*x0) : arma::mat();
+      return woodbury_pc->whitenLt(LinearAlgebra::conjugateGradientBatched(RtMul,
+                                                                           woodbury_pc->whitenL(B),
+                                                                           max_iter,
+                                                                           std::max(solve_tol, tol_floor),
+                                                                           nullptr,
+                                                                           nullptr,
+                                                                           x0 != nullptr ? &x0_t : nullptr));
+    }
     if (gpuCgSolve)
       return gpuCgSolve(B, solve_tol, x0);
-    return LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, solve_tol, PinvBatched, nullptr, x0);
+    return LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, solve_tol, nullptr, nullptr, x0);
   };
 
   // RinvFY_cache = [R^-1*F | R^-1*y] from the last fit/updateIterative

@@ -4292,7 +4292,7 @@ std::tuple<arma::vec, arma::vec> Kriging::predictIterative(const arma::mat& X_n,
                                spec.cg_max_iter_mult * n,
                                tol,
                                precond,
-                               precond ? spec.precond_rank : 50,
+                               precond ? spec.precond_rank : std::min(iterative_auto_precond_rank, n / 2),
                                {},
                                iterative_cache_valid() ? &m_iterative_RinvFY_cache : nullptr);
 }

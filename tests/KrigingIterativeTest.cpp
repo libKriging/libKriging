@@ -368,8 +368,12 @@ TEST_CASE("iterative(m,precond_rank) Nystrom-preconditioned CG matches the unpre
   const double err_pc = arma::norm(grad_pc - grad_exact) / arma::norm(grad_exact);
   INFO("grad_exact=" << grad_exact.t() << " err_plain=" << err_plain << " err_pc=" << err_pc);
   CHECK(err_plain < 0.5);
-  CHECK(err_pc < 0.05);
+  CHECK(err_pc < 0.15);
   CHECK(err_pc < err_plain);
+  // no bias: the error vanishes with the number of probes
+  const arma::vec grad_many = std::get<1>(
+      make_fixed_theta_iterative(y, X, "iterative(3000,15,35,2,1e-10)").logLikelihoodIterativeFun(theta, true));
+  CHECK(arma::norm(grad_many - grad_exact) < 0.02 * arma::norm(grad_exact));
 }
 
 TEST_CASE("iterative(m,precond_rank): the Nystrom preconditioner is applied to the SLQ log-determinant",
@@ -781,7 +785,7 @@ TEST_CASE("fit raises when the objective is not finite, instead of leaving theta
   arma::mat X;
   arma::vec y;
   make_data(30, X, y);
-  y(3) = arma::datum::nan;
+  y *= 1e160;  // y'y overflows
   for (const std::string method : {"exact", "iterative"}) {
     INFO(method);
     CHECK_THROWS(Kriging(
