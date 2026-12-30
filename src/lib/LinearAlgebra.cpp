@@ -325,7 +325,8 @@ arma::mat LinearAlgebra::safe_chol_lower_retry(arma::mat X, int inc_cond, double
       committed_factor_state() = CommittedFactor{true, nugget};
     }
     if (warn_chol && (inc_cond > 0)) {
-      arma::cout << "[WARNING] Added " << LinearAlgebra::num_nugget << " * 10^" << inc_cond << " numerical nugget to force Cholesky decomposition" << arma::endl;
+      arma::cout << "[WARNING] Added " << LinearAlgebra::num_nugget << " * 10^" << inc_cond
+                 << " numerical nugget to force Cholesky decomposition" << arma::endl;
     }
     return L;
   }
@@ -645,6 +646,8 @@ void LinearAlgebra::WoodburyFactorization::ensure_whiten_factors() const {
   m_whiten_Q = Q;
   // K^{-1/2} = I + Q [ G diag(1/sqrt(1+Lam) - 1) G' ] Q'
   m_whiten_core = G * arma::diagmat(1.0 / arma::sqrt(1.0 + Lam) - 1.0) * G.t();  // k x k
+  // K^{1/2} = I + Q [ G diag(sqrt(1+Lam) - 1) G' ] Q'
+  m_unwhiten_core = G * arma::diagmat(arma::sqrt(1.0 + Lam) - 1.0) * G.t();  // k x k
 }
 
 LIBKRIGING_EXPORT arma::mat LinearAlgebra::WoodburyFactorization::whitenL(const arma::mat& B) const {
@@ -659,6 +662,13 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::WoodburyFactorization::whitenLt(const
   arma::mat t = B;
   t += m_whiten_Q * (m_whiten_core * (m_whiten_Q.t() * t));  // K^{-1/2} B
   t.each_col() %= m_whiten_Dinvhalf;                         // D^{-1/2} (...)
+  return t;
+}
+
+LIBKRIGING_EXPORT arma::mat LinearAlgebra::WoodburyFactorization::unwhitenLt(const arma::mat& B) const {
+  ensure_whiten_factors();
+  arma::mat t = B.each_col() / m_whiten_Dinvhalf;              // D^{1/2} B
+  t += m_whiten_Q * (m_unwhiten_core * (m_whiten_Q.t() * t));  // K^{1/2} (...)
   return t;
 }
 
@@ -1185,11 +1195,11 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::compute_dX(const arma::mat& X) {
 }
 
 LIBKRIGING_EXPORT void LinearAlgebra::covMat_sym_dX(arma::mat* R,
-                                                     const arma::mat& dX,
-                                                     const arma::vec& theta,
-                                                     std::function<double(const arma::vec&, const arma::vec&)> Cov,
-                                                     double factor,
-                                                     const arma::vec& diag) {
+                                                    const arma::mat& dX,
+                                                    const arma::vec& theta,
+                                                    std::function<double(const arma::vec&, const arma::vec&)> Cov,
+                                                    double factor,
+                                                    const arma::vec& diag) {
   arma::uword n = (*R).n_rows;
 
   // First compute off-diagonal elements with OpenMP parallelization
@@ -1215,11 +1225,11 @@ LIBKRIGING_EXPORT void LinearAlgebra::covMat_sym_dX(arma::mat* R,
 }
 
 LIBKRIGING_EXPORT void LinearAlgebra::covMat_sym_X(arma::mat* R,
-                                                    const arma::mat& X,
-                                                    const arma::vec& theta,
-                                                    std::function<double(const arma::vec&, const arma::vec&)> Cov,
-                                                    double factor,
-                                                    const arma::vec& diag) {
+                                                   const arma::mat& X,
+                                                   const arma::vec& theta,
+                                                   std::function<double(const arma::vec&, const arma::vec&)> Cov,
+                                                   double factor,
+                                                   const arma::vec& diag) {
   arma::uword n = (*R).n_rows;
   arma::uword d = X.n_rows;
 
@@ -1263,11 +1273,11 @@ LIBKRIGING_EXPORT void LinearAlgebra::covMat_sym_X(arma::mat* R,
 }
 
 LIBKRIGING_EXPORT void LinearAlgebra::covMat_rect(arma::mat* R,
-                                                   const arma::mat& X1,
-                                                   const arma::mat& X2,
-                                                   const arma::vec& theta,
-                                                   std::function<double(const arma::vec&, const arma::vec&)> Cov,
-                                                   double factor) {
+                                                  const arma::mat& X1,
+                                                  const arma::mat& X2,
+                                                  const arma::vec& theta,
+                                                  std::function<double(const arma::vec&, const arma::vec&)> Cov,
+                                                  double factor) {
   arma::uword n1 = X1.n_cols;
   arma::uword n2 = X2.n_cols;
   arma::uword d = X1.n_rows;

@@ -27,7 +27,10 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   `predict(..., method = "iterative(...)")` also applies to an exact fit and to `WarpKriging` /
   `MLPKriging`. `Kriging::logLikelihoodIterativeFun`, `iterative_nprobe`, `is_iterative_light`,
   `iterative_cg_converged`. The matrix-vector products run under the thread budget with a
-  result independent of the number of threads.
+  result independent of the number of threads. The fit is preconditioned (Nystrom, rank
+  `min(n, 100)` unless `precond_rank` is given, 0: none) and the trace of the gradient is
+  estimated in the preconditioner's coordinates: within a few percent of the exact gradient up to
+  cond(R) ~ 1/eps.
 - **GPU backends of the iterative method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
   CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_ITERATIVE` (`ON` / `OFF` / `AUTO`, default `OFF`:
   CPU-only default build and packages) and `ENABLE_GPU_ITERATIVE` (`AUTO` / `OFF` for the four),
@@ -52,6 +55,8 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   `LIBKRIGING_CMAKE_ARGS`.
 
 ### Fixed
+- **`fit` with a non-finite objective** at the end of the optimization raises an error. It returned a
+  model without theta, on which e.g. `logLikelihood` crashed (segmentation fault).
 - Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
   macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
   were tagged `universal2` although they only contain arm64 code: they are now tagged

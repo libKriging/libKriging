@@ -202,7 +202,7 @@ TEST_CASE("iterative(...,cg_tol,probes_cg_tol): probes_cg_tol defaults to cg_tol
 
 TEST_CASE("iterative(m,precond_rank,lanczos_steps): more SLQ Lanczos steps tighten the log-det estimate",
           "[iterative][kriging]") {
-  // On an ill-conditioned R the default 20-step Lanczos quadrature
+  // On an ill-conditioned R, without preconditioner, the default 20-step Lanczos quadrature
   // under-resolves the spectrum and the concentrated log-likelihood is
   // biased; raising lanczos_steps must move it toward the exact value
   // (Lanczos quadrature -> exact as steps -> n). Fixed probe seed, fixed
@@ -214,9 +214,9 @@ TEST_CASE("iterative(m,precond_rank,lanczos_steps): more SLQ Lanczos steps tight
 
   const double ll_exact
       = std::get<0>(make_fixed_theta_iterative(y, X, "iterative(24)").logLikelihoodFun(theta, false, false));
-  const double err_default
-      = std::abs(std::get<0>(make_fixed_theta_iterative(y, X, "iterative(24)").logLikelihoodIterativeFun(theta, false))
-                 - ll_exact);
+  const double err_default = std::abs(
+      std::get<0>(make_fixed_theta_iterative(y, X, "iterative(24,0)").logLikelihoodIterativeFun(theta, false))
+      - ll_exact);
   const double err_more = std::abs(
       std::get<0>(make_fixed_theta_iterative(y, X, "iterative(24,0,120)").logLikelihoodIterativeFun(theta, false))
       - ll_exact);
@@ -303,26 +303,11 @@ TEST_CASE("iterative analytic gradient approximately matches finite differences"
 
 TEST_CASE("iterative(m,precond_rank) Nystrom-preconditioned CG matches the unpreconditioned objective/gradient",
           "[iterative][kriging]") {
-  // The preconditioner changes TWO things, not one:
-  //  1. HOW FAST CG's Krylov iteration converges to R^-1*[F|y|probes] --
-  //     both runs converging (to the SAME solve) makes their CG-derived
-  //     quantities (SSE/beta/sigma2, and hence the gradient's envelope-
-  //     theorem term1) agree tightly, which is what the gradient CHECK
-  //     below tests.
-  //  2. WHICH stochastic estimator the log-determinant term uses:
-  //     unpreconditioned SLQ(R) directly vs. logdetP_pc + SLQ(Rtilde) on the
-  //     Nystrom-whitened operator. These are two DIFFERENT Monte Carlo
-  //     estimators of the same true log|R| -- unbiased in expectation, but
-  //     for one fixed probe realization at this test's small n=35/nprobe=30
-  //     they need not (and empirically do not) land close together, even
-  //     once every CG solve involved is fully converged (confirmed with
-  //     iterative's cg_max_iter_mult field pushed to 64x: the ll_plain/
-  //     ll_pc gap barely moves, so it is NOT a CG under-convergence
-  //     artifact -- it is genuinely the SLQ-vs-whitened-SLQ estimator
-  //     choice). So `ll` only agrees in an order-of-magnitude sense here,
-  //     same as the SLQ/Hutchinson-vs-exact-LL comparisons elsewhere in
-  //     this file -- it is the gradient (driven by the tightly-converged CG
-  //     solves) that gets the tight check.
+  // The preconditioner changes both stochastic estimators: the log-determinant
+  // is logdetP_pc + SLQ(Rtilde) instead of SLQ(R), and the trace of the gradient
+  // is estimated on probes drawn in the whitened coordinates. Same expectations,
+  // different values for one probe realization: ll only agrees in an
+  // order-of-magnitude sense, the gradients are compared with the exact one.
   //
   // Force single-threaded execution for this comparison specifically: both
   // Rmul's row-parallel matvec (Kriging.cpp) and conjugateGradient's
@@ -375,9 +360,16 @@ TEST_CASE("iterative(m,precond_rank) Nystrom-preconditioned CG matches the unpre
   // whichever SLQ estimator ran, not by the (tightly-converged either way)
   // CG solves.
   CHECK(std::abs(ll_plain - ll_pc) < 0.5 * (std::abs(ll_plain) + std::abs(ll_pc)) + 1.0);
-  // Tight: both are the same envelope-theorem gradient built from CG-solved
-  // quantities that converge to the SAME answer regardless of preconditioning.
-  CHECK(arma::abs(grad_plain - grad_pc).max() < 0.02 * arma::abs(grad_plain).max() + 0.05);
+  // The gradient's trace term is estimated on different vectors too (probes drawn
+  // in the preconditioner's coordinates): both are compared with the exact
+  // gradient, and the preconditioned estimate is the accurate one.
+  const arma::vec grad_exact = std::get<1>(k_pc.logLikelihoodFun(theta, true, false));
+  const double err_plain = arma::norm(grad_plain - grad_exact) / arma::norm(grad_exact);
+  const double err_pc = arma::norm(grad_pc - grad_exact) / arma::norm(grad_exact);
+  INFO("grad_exact=" << grad_exact.t() << " err_plain=" << err_plain << " err_pc=" << err_pc);
+  CHECK(err_plain < 0.5);
+  CHECK(err_pc < 0.05);
+  CHECK(err_pc < err_plain);
 }
 
 TEST_CASE("iterative(m,precond_rank): the Nystrom preconditioner is applied to the SLQ log-determinant",
@@ -751,4 +743,48 @@ TEST_CASE("Gpu settings: CPU-only build reports no backend, settings validated",
   const int host_mb = LinearAlgebra::get_iterative_dense_max_mb();
   CHECK_THROWS_AS(LinearAlgebra::set_iterative_dense_max_mb(-1), std::invalid_argument);
   CHECK(LinearAlgebra::get_iterative_dense_max_mb() == host_mb);
+}
+
+TEST_CASE("iterative: the default gradient follows the exact one on ill-conditioned covariances",
+          "[iterative][kriging]") {
+  // cond(R) from 1e9 to 1/eps: an estimate on z' R^-1 dR z is off by orders of
+  // magnitude there (variance growing with cond(R), CG not converging)
+  LinearAlgebra::set_cg_warning(false);
+  auto worst = [](arma::uword n, arma::uword d, const std::vector<double>& ranges) {
+    arma::arma_rng::set_seed(1);
+    const arma::mat X(n, d, arma::fill::randu);
+    const arma::vec w = arma::linspace(6, 1, d);
+    arma::vec y = 2 * X.col(0) % X.col(1);
+    for (arma::uword k = 0; k < d; ++k)
+      y += arma::sin(w(k) * X.col(k) + static_cast<double>(k));
+    double e = 0;
+    for (double t : ranges) {
+      const arma::vec theta(d, arma::fill::value(t));
+      Kriging::Parameters p;
+      p.theta = theta.t();
+      p.is_theta_estim = false;
+      Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", p, "iterative");
+      const arma::vec exact = std::get<1>(k.logLikelihoodFun(theta, true, false));
+      const arma::vec g = std::get<1>(k.logLikelihoodIterativeFun(theta, true));
+      const double err = arma::norm(g - exact) / arma::norm(exact);
+      UNSCOPED_INFO("n=" << n << " d=" << d << " theta=" << t << " relative error " << err);
+      e = std::max(e, err);
+    }
+    return e;
+  };
+  CHECK(worst(200, 2, {0.2, 0.5, 1.0, 2.0, 5.0, 9.9}) < 0.15);
+  CHECK(worst(500, 5, {9.9}) < 0.15);  // heterogeneous preconditioner diagonal: CG diverged
+  LinearAlgebra::set_cg_warning(true);
+}
+
+TEST_CASE("fit raises when the objective is not finite, instead of leaving theta empty", "[iterative][kriging]") {
+  arma::mat X;
+  arma::vec y;
+  make_data(30, X, y);
+  y(3) = arma::datum::nan;
+  for (const std::string method : {"exact", "iterative"}) {
+    INFO(method);
+    CHECK_THROWS(Kriging(
+        y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", Kriging::Parameters{}, method));
+  }
 }

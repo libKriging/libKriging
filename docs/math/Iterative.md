@@ -82,33 +82,33 @@ Where this sits relative to the other scaling methods:
   during optimization — re-drawing fresh probes at every evaluation
   would make the objective (and its gradient) noisy/non-smooth between
   optimizer iterations.
-- **Optional CG preconditioner**: `method="iterative(m,precond_rank)"`
-  opts into the same Nystrom/Woodbury preconditioner as
-  [`predict(..., method="iterative")`](PredictIterative.md#preconditioning): a rank-`precond_rank`
-  Nystrom factor built from a FIXED landmark set (chosen once, same
-  greedy pivoted-Cholesky selection as `nystrom(k)`'s landmarks, at a
-  θ-neutral reference kernel) is passed as `Pinv` to both CG calls,
-  fewer Krylov iterations needed to reach `tol` on the typically
-  ill-conditioned R. Unlike `predict(..., method="iterative")` (which only ever
-  preconditions-solves at one fixed, already-fitted θ*), the
-  preconditioner here is **rebuilt from the fixed landmarks at the
-  current θ on every objective/gradient evaluation** — the landmark
-  *set* is what's held fixed (for the same θ-smoothness reason as
-  `nystrom(k)`'s landmarks), not the factorization itself. Off by
-  default (`precond_rank` omitted or 0).
-  The preconditioner is also applied to the **SLQ log-determinant**, not
-  just the CG solves: the Lanczos quadrature then runs on the whitened
-  operator `R̃ = L⁻¹ R L⁻ᵀ` where `L L' = P = D + U U'` (a square,
-  non-symmetric factor whose inverse applies in O(n·precond_rank) via
-  `WoodburyFactorization::whitenL`/`whitenLt` — a thin-QR + k×k
-  eigendecomposition of the low-rank structure, never an n×n factor),
-  and `log|R| = log|P| + log|P⁻¹R|` with `log|P|` added back exactly
-  (`LinearAlgebra::woodbury_logdet`). `R̃` is far better conditioned than
-  `R`, so its quadrature needs fewer Lanczos steps for the same
-  accuracy — preconditioning tightens the log-determinant bias too, not
-  only the solve iteration count. (The Hutchinson trace still needs
-  plain isotropic probes, so it keeps its own separate preconditioned
-  solve on the unwhitened probes.)
+- **Preconditioner**: `method="iterative(m,precond_rank)"`. A Nystrom
+  approximation `P = U U' + δI` of R, of rank `precond_rank` (`δ`: mean
+  residual variance), built at the current θ from a FIXED landmark set
+  (chosen once, greedy pivoted Cholesky at a θ-neutral reference kernel,
+  so that the objective stays smooth in θ). Rank `min(n, 100)` when the
+  field is omitted; `0`: none. With `P = L L'`
+  (`WoodburyFactorization::whitenL`/`whitenLt`, O(n·precond_rank) per
+  column), everything runs on the whitened operator `R̃ = L⁻¹ R L⁻ᵀ`:
+  - the solves: CG on `R̃ (Lᵀx) = L⁻¹b`, whose residual is relative to
+    `b' R⁻¹ b`, the quantity wanted;
+  - the log-determinant: `log|R| = log|P| + log|R̃|`, `log|P|` exact;
+  - the trace of the gradient:
+    `tr(R⁻¹∂R) = E[(L⁻ᵀR̃⁻¹z)' ∂R (L⁻ᵀz)]`, probes z drawn in the
+    whitened coordinates.
+
+  The last point is not an acceleration but a condition for a usable
+  gradient. `z' R⁻¹∂R z` has the same expectation, but `R⁻¹∂R` is far from
+  symmetric and the standard deviation of that estimate grows with
+  `cond(R)`: n = 1000, d = 2, θ = 2, 30 probes, *exact* solves: 9000 for a
+  trace of -465, against 8 in whitened coordinates. `precond_rank = 0`
+  therefore only suits well-conditioned covariances.
+- **Diagonal floor**: the operator is `R + num_nugget·I` (1e-10,
+  `LinearAlgebra::set_num_nugget`). R alone is not positive definite in
+  floating point once `cond(R)` reaches 1/eps; the exact method adds the
+  same nugget when its Cholesky fails.
+  Metal computes in single precision, below which this floor vanishes: its
+  backend only serves the fit with `precond_rank = 0`, else the CPU is used.
 - **SLQ Lanczos steps**:
   `method="iterative(m,precond_rank,lanczos_steps)"` sets the number
   of Lanczos steps per probe in the stochastic log-determinant estimate
@@ -312,7 +312,8 @@ k$method()  # "iterative(30)", stored by save()
 
 The spec `iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)`
 is the same at `fit`, `predict` and `logLikelihood` in every binding;
-trailing fields may be omitted (`"iterative"` is `"iterative(30)"`).
+trailing fields may be omitted (`"iterative"` is `"iterative(30)"`; an omitted
+`precond_rank` is automatic).
 
 ### GPU
 

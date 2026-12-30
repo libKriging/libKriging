@@ -405,8 +405,9 @@ class Kriging : public KrigingImpl {
 
   /// Parsed "iterative(m,precond_rank,lanczos_steps,cg_max_iter_mult,cg_tol,probes_cg_tol)"
   struct IterativeSpec {
-    arma::uword nprobe = 30;           ///< SLQ / Hutchinson probes
-    arma::uword precond_rank = 0;      ///< Nystrom CG preconditioner rank (0 = none)
+    arma::uword nprobe = 30;  ///< SLQ / Hutchinson probes
+    arma::uword precond_rank
+        = 0;  ///< Nystrom preconditioner rank (0 = none); fit: automatic if not given (nfields < 2)
     arma::uword lanczos_steps = 20;    ///< SLQ Lanczos steps per probe
     arma::uword cg_max_iter_mult = 2;  ///< CG budget per solve = cg_max_iter_mult * n
     double cg_tol = 1e-4;              ///< [F|y] CG relative-residual tolerance

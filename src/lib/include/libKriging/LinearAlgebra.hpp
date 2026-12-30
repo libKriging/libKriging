@@ -217,6 +217,8 @@ class LinearAlgebra {
     // the CG solves.
     LIBKRIGING_EXPORT arma::mat whitenL(const arma::mat& B) const;
     LIBKRIGING_EXPORT arma::mat whitenLt(const arma::mat& B) const;
+    // L^T * B, inverse of whitenLt (warm start of a solve in whitened coordinates)
+    LIBKRIGING_EXPORT arma::mat unwhitenLt(const arma::mat& B) const;
 
     // Read-only access to the factors, so a matching preconditioner apply
     // can be run elsewhere (e.g. on the GPU, in LinearAlgebraCuda's
@@ -240,6 +242,7 @@ class LinearAlgebra {
     mutable arma::vec m_whiten_Dinvhalf;
     mutable arma::mat m_whiten_Q;
     mutable arma::mat m_whiten_core;
+    mutable arma::mat m_unwhiten_core;
   };
 
   LIBKRIGING_EXPORT static arma::mat solve(const arma::mat& A, const arma::mat& B);
@@ -263,31 +266,31 @@ class LinearAlgebra {
   // R[i,j] = R[j,i] = factor * Cov(dX.col(i*n+j), theta) for i < j
   // diag is set after factor multiplication
   LIBKRIGING_EXPORT static void covMat_sym_dX(arma::mat* R,
-                                               const arma::mat& dX,
-                                               const arma::vec& theta,
-                                               std::function<double(const arma::vec&, const arma::vec&)> Cov,
-                                               double factor = 1.0,
-                                               const arma::vec& diag = arma::vec());
-
-  // Compute symmetric covariance matrix R directly from X
-  // R[i,j] = R[j,i] = factor * Cov(X.col(i) - X.col(j), theta) for i < j
-  // X is assumed to be (d x n) with observations in columns
-  LIBKRIGING_EXPORT static void covMat_sym_X(arma::mat* R,
-                                              const arma::mat& X,
+                                              const arma::mat& dX,
                                               const arma::vec& theta,
                                               std::function<double(const arma::vec&, const arma::vec&)> Cov,
                                               double factor = 1.0,
                                               const arma::vec& diag = arma::vec());
 
+  // Compute symmetric covariance matrix R directly from X
+  // R[i,j] = R[j,i] = factor * Cov(X.col(i) - X.col(j), theta) for i < j
+  // X is assumed to be (d x n) with observations in columns
+  LIBKRIGING_EXPORT static void covMat_sym_X(arma::mat* R,
+                                             const arma::mat& X,
+                                             const arma::vec& theta,
+                                             std::function<double(const arma::vec&, const arma::vec&)> Cov,
+                                             double factor = 1.0,
+                                             const arma::vec& diag = arma::vec());
+
   // Compute rectangular covariance matrix R between X1 and X2
   // R[i,j] = factor * Cov(X1.col(i) - X2.col(j), theta)
   // X1 is (d x n1), X2 is (d x n2) with observations in columns
   LIBKRIGING_EXPORT static void covMat_rect(arma::mat* R,
-                                             const arma::mat& X1,
-                                             const arma::mat& X2,
-                                             const arma::vec& theta,
-                                             std::function<double(const arma::vec&, const arma::vec&)> Cov,
-                                             double factor = 1.0);
+                                            const arma::mat& X1,
+                                            const arma::mat& X2,
+                                            const arma::vec& theta,
+                                            std::function<double(const arma::vec&, const arma::vec&)> Cov,
+                                            double factor = 1.0);
 
   // Matrix-free conjugate gradient solve of A*X = B, where the SPD matrix A
   // is applied only through the caller-supplied matrix-vector product
