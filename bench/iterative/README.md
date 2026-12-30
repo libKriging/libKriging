@@ -13,7 +13,35 @@ their defaults.
 
 `results_ablation.csv`: d = 2 is incomplete (stopped after 100 s); use d = 5 and 10.
 
-## Results
+## After the fixes (`results_fit_fixed.csv`)
+
+The section "Before the fixes" led to these corrections: solves, log-determinant and gradient probes
+in the coordinates of the preconditioner, automatic `precond_rank`, error instead of a model without
+theta. Same grid up to n = 1000, 300 s per fit; exact and GPyTorch unchanged. Relative RMSE /
+exact log-likelihood at the theta found:
+
+| d | n | exact | iterative, before | iterative | iterative(30,200) | gpytorch chol 1e-6 | gpytorch cg 1e-6 |
+|---|---|---|---|---|---|---|---|
+| 2 | 250 | 7e-6 / 1898 | 1e-3 / 1415 | 2e-5 / 1898 | 3e-5 / 1898 | 2e-4 / 1807 | 2e-2 / 1730 |
+| 2 | 500 | 4e-6 / 4411 | 3e-3 / 3804 | 4e-6 / 4411 | 1e-5 / 4064 | 1e-4 / 4369 | 1e-2 / 4238 |
+| 2 | 1000 | 3e-6 / 9883 | 9e-4 / 6579 | 3e-6 / 9874 | 5e-6 / 9828 | 6e-5 / 9832 | 1e-2 / 9697 |
+| 5 | 250 | 5e-4 / 921 | 5e-3 / 541 | 1e-3 / 828 | 1e-3 / 828 | 6e-3 / 558 | 4e-2 / 553 |
+| 5 | 500 | 1e-4 / 2497 | 3e-3 / 1451 | 2e-4 / 2386 | 2e-4 / 2386 | 2e-3 / 1782 | 4e-2 / 1707 |
+| 5 | 1000 | 2e-5 / 6164 | timeout | 6e-5 / 6052 | 6e-5 / 6053 | 8e-4 / 4831 | 4e-2 / 4758 |
+| 10 | 250 | 1e-2 / 165 | 4e-2 / -1 | 2e-2 / 45 | 2e-2 / 45 | 7e-2 / -51 | 7e-2 / -53 |
+| 10 | 500 | 4e-3 / 981 | 8e-3 / 590 | 5e-3 / 656 | 5e-3 / 656 | 2e-2 / 276 | 3e-2 / 270 |
+| 10 | 1000 | 5e-4 / 3242 | timeout | 2e-3 / 2584 | 2e-3 / 2585 | 1e-2 / 1424 | 2e-2 / 1374 |
+| 20 | 250 | 2e-1 / -348 | 4e-1 / -402 | 4e-1 / -396 | 3e-1 / -360 | 4e-1 / -390 | 4e-1 / -391 |
+| 20 | 500 | 1e-1 / -429 | 1e-1 / -524 | 1e-1 / -483 | 1e-1 / -483 | 2e-1 / -576 | 2e-1 / -576 |
+| 20 | 1000 | 2e-2 / 299 | 2e-1 / -1172 | 4e-2 / -253 | 4e-2 / -253 | 9e-2 / -639 | 9e-2 / -637 |
+
+- Every fit completes; no crash.
+- d >= 5: the exact fit reaches a higher likelihood partly because it extends the upper bound of
+  the ranges (theta > 10), which the iterative fit does not (ranges stuck at 9.99).
+- `iterative(30,200)`, d = 2, n = 500 still stops at a poor theta (4064 against 4411).
+- d = 2: the 95 % intervals cover 57 to 96 % (residual variance at the round-off level).
+
+## Before the fixes (`results_fit.csv`, `results_rank.csv`, `results_ablation.csv`)
 
 Fit time (s) at d = 5 / relative RMSE (`-`: over 120 s, or not run after a smaller n failed):
 
