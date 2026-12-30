@@ -754,7 +754,7 @@ TEST_CASE("iterative: the default gradient follows the exact one on ill-conditio
   // cond(R) from 1e9 to 1/eps: an estimate on z' R^-1 dR z is off by orders of
   // magnitude there (variance growing with cond(R), CG not converging)
   LinearAlgebra::set_cg_warning(false);
-  auto worst = [](arma::uword n, arma::uword d, const std::vector<double>& ranges) {
+  auto worst = [](arma::uword n, arma::uword d, const std::vector<double>& ranges, const std::string& method) {
     arma::arma_rng::set_seed(1);
     const arma::mat X(n, d, arma::fill::randu);
     const arma::vec w = arma::linspace(6, 1, d);
@@ -767,7 +767,7 @@ TEST_CASE("iterative: the default gradient follows the exact one on ill-conditio
       Kriging::Parameters p;
       p.theta = theta.t();
       p.is_theta_estim = false;
-      Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", p, "iterative");
+      Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", p, method);
       const arma::vec exact = std::get<1>(k.logLikelihoodFun(theta, true, false));
       const arma::vec g = std::get<1>(k.logLikelihoodIterativeFun(theta, true));
       const double err = arma::norm(g - exact) / arma::norm(exact);
@@ -776,8 +776,11 @@ TEST_CASE("iterative: the default gradient follows the exact one on ill-conditio
     }
     return e;
   };
-  CHECK(worst(200, 2, {0.2, 0.5, 1.0, 2.0, 5.0, 9.9}) < 0.15);
-  CHECK(worst(500, 5, {9.9}) < 0.15);  // heterogeneous preconditioner diagonal: CG diverged
+  CHECK(worst(200, 2, {0.2, 0.5, 1.0, 2.0, 5.0, 9.9}, "iterative") < 0.15);
+  CHECK(worst(500, 5, {9.9}, "iterative") < 0.15);
+  // CG at the round-off floor: a residual replacement that kept the search
+  // direction made it diverge (relative error 1e10 here)
+  CHECK(worst(400, 2, {2.0}, "iterative(100)") < 0.15);
   LinearAlgebra::set_cg_warning(true);
 }
 

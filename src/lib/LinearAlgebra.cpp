@@ -724,8 +724,8 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::conjugateGradient(const std::function
     // where plain CG reached 3e-10). Round-off drift of the recursive residual
     // is handled instead by (1) confirming convergence on the TRUE residual
     // b - A*x before stopping (one extra matvec, only when the recursive one
-    // says "converged") and, if it does not confirm, replacing r by the true
-    // residual while KEEPING the search direction (residual replacement), and
+    // says "converged") and, if it does not confirm, restarting from the true
+    // residual (at that point only, close to the solution), and
     // (2) stopping when successive true-residual confirmations stop
     // improving (round-off floor). No window-based stagnation test on the
     // recursive residual: on ill-conditioned GP covariances CG routinely
@@ -749,8 +749,16 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::conjugateGradient(const std::function
         if (rel < tol)
           break;
         if (rel >= cg_stall_factor * last_true_rel)
-          break;              // true residual no longer improving: round-off floor reached
-        last_true_rel = rel;  // residual replacement, search direction kept
+          break;  // true residual no longer improving: round-off floor reached
+        last_true_rel = rel;
+        // restart from the true residual: with the previous direction kept, r is
+        // no longer orthogonal to it and the recurrence can diverge
+        z = preconditioned ? Pinv(r) : r;
+        p = z;
+        rz_old = arma::dot(r, z);
+        if (!(rz_old > 0.0))
+          break;
+        continue;
       }
       if (!std::isfinite(rel))
         break;
@@ -1006,12 +1014,13 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::conjugateGradientBatched(
   }
 
   // No periodic restart (see LinearAlgebra::conjugateGradient for the
-  // measurements): true-residual confirmation + residual replacement keeping
-  // the search direction; a column stops unconverged when successive
+  // measurements): true-residual confirmation, restart from the true residual
+  // when it fails; a column stops unconverged when successive
   // confirmations stop improving (round-off floor).
   arma::rowvec alpha_it(ncols, arma::fill::zeros);  // this iteration's step lengths, pass 1 -> pass 2
   arma::rowvec last_true_rel(ncols, arma::fill::value(arma::datum::inf));
   std::vector<char> converged(ncols, 0);
+  std::vector<char> restart(ncols, 0);
   for (arma::uword c = 0; c < ncols; ++c) {
     if (!active[c])
       converged[c] = 1;  // zero RHS, or X0 already meets tol
@@ -1056,7 +1065,8 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::conjugateGradientBatched(
         } else if (rel >= cg_stall_factor * last_true_rel(c)) {
           active[c] = 0;  // round-off floor reached: not converged
         } else {
-          last_true_rel(c) = rel;  // residual replacement, search direction kept
+          last_true_rel(c) = rel;
+          restart[c] = 1;  // from the true residual (see LinearAlgebra::conjugateGradient)
         }
       }
     }
@@ -1080,7 +1090,11 @@ LIBKRIGING_EXPORT arma::mat LinearAlgebra::conjugateGradientBatched(
         active[c] = 0;
         continue;
       }
-      P.col(c) = z_c + (rz_new / rz_old(c)) * P.col(c);
+      if (restart[c]) {
+        P.col(c) = z_c;
+        restart[c] = 0;
+      } else
+        P.col(c) = z_c + (rz_new / rz_old(c)) * P.col(c);
       rz_old(c) = rz_new;
     }
   }
