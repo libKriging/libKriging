@@ -72,6 +72,7 @@ ALIASES = {
         "load_warp_kriging": "load",
         "load_mlp_kriging": "load",
         "load_nested_kriging": "load",
+        "load_multi_output_kriging": "load",
         # LinearAlgebra::check, a free function in every binding
         "linearalgebra_check": "check",
     },
@@ -87,7 +88,7 @@ ARG_IDIOMS = {
     "julia": {
         # keyword shortcuts of the entries of `parameters`
         "fit!": {"sigma2", "is_sigma2_estim", "theta", "is_theta_estim", "beta", "is_beta_estim",
-                 "nugget", "is_nugget_estim", "warp_params", "mlp_params"},
+                 "nugget", "is_nugget_estim", "warp_params", "mlp_params", "output_theta"},
         # Kriging nugget model: with_nugget=b is with_noise=b (Python / R)
         "simulate": {"with_nugget"},
     },

@@ -9,6 +9,7 @@
 
 #include "libKriging/Kriging.hpp"
 #include "libKriging/MLPKriging.hpp"
+#include "libKriging/MultiOutputKriging.hpp"
 #include "libKriging/NestedKriging.hpp"
 #include "libKriging/WarpKriging.hpp"
 
@@ -80,6 +81,8 @@ static SEXP handle_Serialized_state(SEXP h) {
       static_cast<libKriging::WarpKriging*>(R_ExternalPtrAddr(xptr))->save(filename);
     else if (type == "MLPKriging")
       static_cast<libKriging::MLPKriging*>(R_ExternalPtrAddr(xptr))->save(filename);
+    else if (type == "MultiOutputKriging")
+      static_cast<MultiOutputKriging*>(R_ExternalPtrAddr(xptr))->save(filename);
     else
       return R_NilValue;
   } catch (const std::exception& e) {
@@ -128,6 +131,8 @@ static SEXP handle_Unserialize(SEXP, SEXP state) {
               new libKriging::WarpKriging(libKriging::WarpKriging::load(filename)));
         } else if (type == "MLPKriging") {
           xptr = Rcpp::XPtr<libKriging::MLPKriging>(new libKriging::MLPKriging(libKriging::MLPKriging::load(filename)));
+        } else if (type == "MultiOutputKriging") {
+          xptr = Rcpp::XPtr<MultiOutputKriging>(new MultiOutputKriging(MultiOutputKriging::load(filename)));
         } else {
           std::snprintf(err, sizeof(err), "unknown model type %s", type.c_str());
         }
@@ -179,6 +184,7 @@ SEXP lk_xptr(SEXP object) {
     if (ALTREP(h) && R_altrep_inherits(h, lk_handle_class))
       return R_altrep_data1(h);
   }
-  Rcpp::stop("invalid libKriging object: the C++ model is missing (an unfitted model, or one serialized "
-             "by an older rlibkriging, cannot be restored by readRDS/load; use $save()/load.Kriging())");
+  Rcpp::stop(
+      "invalid libKriging object: the C++ model is missing (an unfitted model, or one serialized "
+      "by an older rlibkriging, cannot be restored by readRDS/load; use $save()/load.Kriging())");
 }

@@ -33,6 +33,9 @@ Predict with a fitted libKriging model. Context / arguments: $ARGUMENTS
    entries are filled, not the arity — with 1-D `mean` / `stdev` of shape
    `(n,)`; `NestedKriging.predict()` returns `(mean, stdev)`. R/Julia/Octave-MATLAB
    return the analogous named fields per their reference file.
+   `MultiOutputKriging` returns `(mean, stdev, cov, mean_deriv)` with `mean`
+   and `stdev` `npred × q`, `cov` `(npred·q) × (npred·q)` over `vec(Y)` and
+   `mean_deriv` `npred × d × q`.
 
 4. Report mean ± stdev (and cov/deriv if requested). Flag any `Xnew` rows
    outside the training design's per-column range: Kriging reverts toward

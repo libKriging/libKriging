@@ -12,6 +12,7 @@
 
 
 'libKriging' is a C++ library that provides most standard Kriging / Gaussian process features (fit, prediction, simulation, update) and many warping of input (affine, boxcox, kumaraswamy, neural_mono, knots, mlp, mlp_joint, categorical, ordinal).
+It fits several outputs at once (`MultiOutputKriging`: PCA reduction, shared correlation, intrinsic coregionalization or a kernel over the output coordinates).
 It also supports large designs (n up to ~10^5-10^6) through the `NestedKriging` divide-and-conquer class (PoE/gPoE/BCM/rBCM and the optimal nested-kriging aggregation) and the Vecchia (`method="vecchia(m)"`, with local prediction) and Nystrom low-rank (`method="nystrom(k)"`) approximations of the log-likelihood fit (neither ever builds the exact O(n^3) factorization; the exact / Vecchia / Nystrom method is explicit at every step: `fit` / `predict` / `simulate` / `logLikelihood` take `method="exact"` (default), `"vecchia"` or `"nystrom"`, see [bindings/README.md](bindings/README.md)), or by fitting on a k-means reduced design (`subsetOfData`).
 It targets to provide a fast, robust and easy to use implementation of Kriging / Gaussian process regression for industrial applications of Machine Learning, Design of Experiments, Bayesian Optimization, etc.
 
@@ -26,14 +27,14 @@ Many bindings are available to use 'libKriging' from Python, R, Octave, Matlab a
 
 ## Features
 
-- **Models**: `Kriging` (`noise_model`: `none`, `nugget`, `heterogeneous`), `WarpKriging` (input warping), `MLPKriging` (MLP feature mapping), and `NestedKriging` for large designs.
+- **Models**: `Kriging` (`noise_model`: `none`, `nugget`, `heterogeneous`), `WarpKriging` (input warping), `MLPKriging` (MLP feature mapping), `NestedKriging` for large designs, and `MultiOutputKriging` for several outputs on the same design (`"pca"`, `"shared"`, `"separable"` and `"separable(<kernel>)"` output models, see [docs/math/MultiOutput.md](docs/math/MultiOutput.md)).
 - **Covariance kernels**: `gauss`, `exp`, `matern3_2`, `matern5_2`.
 - **Fit objectives**: log-likelihood (`LL`), leave-one-out (`LOO`), log-marginal-posterior (`LMP`), computed exactly (`method="exact"`, default) or, for `LL`, with the scalable approximations `method="vecchia(m)"` (Vecchia) and `method="nystrom(k)"` (Nystrom low-rank).
 - **Input warpings** (`WarpKriging`, one per input column): affine, boxcox, kumaraswamy, neural_mono, knots, mlp, categorical, ordinal; `mlp_joint` (a joint feature map over all inputs) through `MLPKriging`.
 - **Large designs**: `NestedKriging`, the `vecchia(m)` and `nystrom(k)` fit methods, and `subsetOfData` (k-means pre-fit row selection); see [docs/math/Scalability.md](docs/math/Scalability.md).
 - **Operations**: fit, predict, simulate, update, save/load, and cross-language model exchange.
 - **Bindings**: Python, R, Octave, Matlab, Julia — see [bindings/README.md](bindings/README.md) for the full method reference.
-- **Python**: scikit-learn compatible estimators (`pylibkriging.sklearn`) for all four Kriging classes, usable in `Pipeline`/`GridSearchCV`.
+- **Python**: scikit-learn compatible estimators (`pylibkriging.sklearn`) for all the Kriging classes, usable in `Pipeline`/`GridSearchCV`.
 
 
 Table of contents

@@ -10,6 +10,8 @@ function obj = load_kriging(filename)
             obj = MLPKriging.load(filename);
         case 'NestedKriging'
             obj = NestedKriging.load(filename);
+        case 'MultiOutputKriging'
+            obj = MultiOutputKriging.load(filename);
         otherwise
             error('Unknown Kriging class in file: %s', filename);
     end

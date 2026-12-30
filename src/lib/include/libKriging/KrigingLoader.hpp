@@ -17,6 +17,7 @@ struct KrigingLoader {
     WarpKriging,
     MLPKriging,
     NestedKriging,
+    MultiOutputKriging,
     Unknown
   };
 

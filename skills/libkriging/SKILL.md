@@ -1,6 +1,6 @@
 ---
 name: libkriging
-description: Use whenever writing or reviewing code that fits, predicts, or simulates a Gaussian-process / Kriging model with libKriging, in C++, Python (pylibkriging), R (rlibkriging), Julia (jlibkriging), Octave, or MATLAB. Covers which class to use for a given problem (plain GP, noisy data, mixed/categorical inputs, large n), and which kernel/trend/objective/optimizer options to pass. Trigger on mentions of Kriging, GP regression, surrogate model, emulator, NestedKriging, WarpKriging, MLPKriging, Vecchia, Nystrom (method="vecchia"/"nystrom", or the LLVecchia/LLNystrom objectives of 1.2, removed in 2.0), or any of the libKriging bindings above.
+description: Use whenever writing or reviewing code that fits, predicts, or simulates a Gaussian-process / Kriging model with libKriging, in C++, Python (pylibkriging), R (rlibkriging), Julia (jlibkriging), Octave, or MATLAB. Covers which class to use for a given problem (plain GP, noisy data, mixed/categorical inputs, large n), and which kernel/trend/objective/optimizer options to pass. Covers multi-output responses (several outputs or a curve per run, MultiOutputKriging). Trigger on mentions of Kriging, GP regression, surrogate model, emulator, NestedKriging, WarpKriging, MLPKriging, MultiOutputKriging, Vecchia, Nystrom (method="vecchia"/"nystrom", or the LLVecchia/LLNystrom objectives of 1.2, removed in 2.0), or any of the libKriging bindings above.
 ---
 
 # libKriging usage
@@ -114,6 +114,37 @@ Ask, in order:
    `pylibkriging` (alongside `Kriging`/`WarpKriging`/`MLPKriging`), plus
    the other bindings (C++/R/Julia/Octave-MATLAB).
 
+7. **Does each run return several outputs (a few scalars, or a curve / field
+   sampled at q points), observed at the same design points?**
+   → `MultiOutputKriging`, with `Y` an `n × q` matrix (rows = observations,
+   like `X`). See [MultiOutput.md](../../docs/math/MultiOutput.md). Pick the
+   `output_model`:
+   - **Many correlated outputs (curves, time series, fields), possibly
+     q ≫ n** → `"pca"` (default, `"pca(0.99)"`; `"pca(K)"` or `"pca(v)"` to
+     set the number of components or the explained-variance fraction). One
+     `Kriging` per principal score, plus the truncation residual.
+   - **A few to many outputs of similar regularity, marginal predictions
+     wanted** → `"shared"`: one θ for all outputs (one Cholesky per
+     likelihood evaluation), β_j and σ_j² per output. With q = 1 it is
+     exactly `Kriging`.
+   - **A few correlated outputs whose joint covariance or joint simulations
+     matter** (e.g. a sum or a difference of outputs) → `"separable"`: free
+     q × q output covariance Σ. Needs n − p ≥ q; it refuses nearly linearly
+     dependent outputs (finely sampled smooth curves): use `"pca"` or the
+     next model there.
+   - **Outputs with coordinates (time steps, locations) whose joint
+     covariance matters, q possibly ≫ n** → `"separable(<kernel>)"`, e.g.
+     `"separable(matern5_2)"`: Σ = σ² R_t(φ), a kernel over the
+     `output_coordinates` (required), d_t + 1 parameters instead of
+     q(q+1)/2. Stationary in t: prefer `"pca"` (or `normalize=true`) for
+     curves whose amplitude changes a lot along t. Objective `"LL"` only.
+   Independent `Kriging` fits per output remain a valid baseline when the
+   outputs have very different regularities. `save`/`load` are available
+   (the generic `load` of each binding recognizes the file). Current
+   restrictions: isotopic design only (no missing value in `Y`), no
+   noise/nugget. Python: `pylibkriging.sklearn.MultiOutputKrigingRegressor`
+   for scikit-learn code with a 2-D `y`.
+
 Don't reach for `NestedKriging`, Vecchia or Nystrom by default — for the common case
 (n in the hundreds to low thousands), plain `Kriging` with default options
 is both simpler and, for NestedKriging's NK aggregation, actually a
@@ -127,8 +158,8 @@ is both simpler and, for NestedKriging's NK aggregation, actually a
 | `regmodel` / trend | `"constant"`, `"linear"`, `"interactive"`, `"quadratic"` (`"none"` = zero mean) | `"constant"` (ordinary kriging) is the default and usually the right start. Move to `"linear"` if the response has an obvious global trend the GP should not have to explain via short-range correlation. Avoid `"quadratic"`/`"interactive"` in high dimension — parameter count grows fast and can overfit the trend, starving the covariance part. |
 | `objective` | `"LL"` (log-likelihood, default), `"LOO"` (leave-one-out, [details](../../docs/math/LOO.md)), `"LMP"` (log marginal posterior, [details](../../docs/math/LMP.md)) | `"LL"` by default. `"LOO"` is a reasonable alternative when you specifically care about predictive accuracy at the design points rather than the full likelihood. `"LMP"` is a good alternative with few observations, where `"LL"` can drift θ into a degenerate (too small/too large) range. |
 | `method` | `"exact"` (default), `"vecchia"` / `"vecchia(m)"`, `"nystrom"` / `"nystrom(k)"` | How the covariance is evaluated, for the fit and afterwards. Approximate methods only for scaling, with any `objective` (see §1.5; the approximate `"LOO"` is the leave-one-out of the approximate joint law, not of the local Vecchia predictor); noise models (both methods) only with `objective="LL"`, `"LOO"` / `"LMP"` noise-free — they approximate the criterion, so don't use them on small problems expecting identical results to the exact fit. |
-| `optim` | `"BFGS4"` (default for `Kriging`: 4 random starts run in parallel, the best kept), `"BFGSk"` for k starts (e.g. `"BFGS10"`), `"BFGS"` (single start, the `Kriging` default up to 1.2; still the default of `WarpKriging` / `NestedKriging`; the 1.2 `MLPKriging` / `WarpKriging` default was `"BFGS+Adam"`), `"none"` | Use `"none"` only when supplying fixed/known hyperparameters via `parameters` (e.g. reusing a fit, or a controlled experiment). A single start misses the likelihood optimum on ~18 % of the benchmark data sets against ~5 % for `"BFGS4"` and ~1 % for `"BFGS10"` (docs/dev/rationalization/T3-default-multistart.md): for a difficult/multimodal likelihood (many or inactive inputs, LOO objective) or a suspicious fit, recommend `"BFGS10"`+; `"BFGS2"` when time is short (on the benchmark it is as good as the former restarted single start at a lower cost); `"BFGS"` only when fit time on a single core matters more than the optimum (x 1.6–3.7 cheaper there). Since 2.0 a single start is no longer restarted on a long-range solution (`Optim::set_long_range_restart` / `LK_LONG_RANGE_RESTART` removed, #466): code that relied on it should pass `"BFGS2"`. |
-| `normalize` | boolean, default off | Turn on when input dimensions have very different scales/units — it rescales `X`/`y` to `[0,1]` internally, which helps the optimizer's bounds and starting values. On `Kriging` everything public stays in the original scale of `X`/`y`: `parameters` in, `theta()`/`sigma2()`/`nugget()`/`noise()`/`beta()` and the `*Fun(theta)` objectives (values and gradients) out, so they round-trip and match a `normalize=false` fit (`X()`/`y()` are the internal normalized data). Not on `WarpKriging`/`MLPKriging` (warped feature space); not supported yet on `NestedKriging`. |
+| `optim` | `"BFGS4"` (default for `Kriging`, `MLPKriging` and `MultiOutputKriging`: 4 random starts run in parallel, the best kept), `"BFGSk"` for k starts (e.g. `"BFGS10"`), `"BFGS"` (single start, the `Kriging` default up to 1.2; still the default of `WarpKriging` / `NestedKriging`; the 1.2 `MLPKriging` / `WarpKriging` default was `"BFGS+Adam"`), `"none"` | Use `"none"` only when supplying fixed/known hyperparameters via `parameters` (e.g. reusing a fit, or a controlled experiment). A single start misses the likelihood optimum on ~18 % of the benchmark data sets against ~5 % for `"BFGS4"` and ~1 % for `"BFGS10"` (docs/dev/rationalization/T3-default-multistart.md): for a difficult/multimodal likelihood (many or inactive inputs, LOO objective) or a suspicious fit, recommend `"BFGS10"`+; `"BFGS2"` when time is short (on the benchmark it is as good as the former restarted single start at a lower cost); `"BFGS"` only when fit time on a single core matters more than the optimum (x 1.6–3.7 cheaper there). Since 2.0 a single start is no longer restarted on a long-range solution (`Optim::set_long_range_restart` / `LK_LONG_RANGE_RESTART` removed, #466): code that relied on it should pass `"BFGS2"`. |
+| `normalize` | boolean, default off | Turn on when input dimensions have very different scales/units — it rescales `X`/`y` to `[0,1]` internally, which helps the optimizer's bounds and starting values. On `Kriging` everything public stays in the original scale of `X`/`y`: `parameters` in, `theta()`/`sigma2()`/`nugget()`/`noise()`/`beta()` and the `*Fun(theta)` objectives (values and gradients) out, so they round-trip and match a `normalize=false` fit (`X()`/`y()` are the internal normalized data). Same on `MultiOutputKriging`. Not on `WarpKriging`/`MLPKriging` (warped feature space); not supported yet on `NestedKriging`. |
 | `noise` | vector, `"nugget"`, or absent | See §1.2. |
 | `parameters` | dict/struct with `sigma2`, `theta`, `beta`, plus per-argument `is_*_estim` flags | Use to seed the optimizer (multistart with multiple `theta` rows) or to fix a hyperparameter (`is_theta_estim=false` with a single `theta` row) rather than estimate it. A fixed `theta` stays fixed with any `optim`: with `"BFGS"` the other hyperparameters (nugget, heterogeneous-noise `sigma2`) are still optimized per their own `is_*_estim` flags, while `optim="none"` optimizes nothing. An `is_*_estim=false` flag without the matching value is ignored (the parameter is estimated). |
 
@@ -251,7 +282,7 @@ settings) must use `Parallel` / `parallel_*` since 2.0.
 For worked, end-to-end examples — fitting the same test function with
 libKriging and a competitor package, then mimicking one of the
 competitor's specific features (DiceKriging's `knots` warp, RobustGaSP's
-LMP objective, SMT's KPLS reduction, OpenTURNS's joint conditional
+LMP objective and `ppgasp()` functional outputs vs `MultiOutputKriging`, SMT's KPLS reduction, OpenTURNS's joint conditional
 simulation, GPy's inducing points, scikit-learn's `WhiteKernel`, GPflow's
 HMC hyperparameters, GaussianProcesses.jl's composable kernels, GPyTorch's
 iterative/GPU scalability vs. `method="nystrom(k)"`) — see the

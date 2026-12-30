@@ -15,6 +15,7 @@ add_library(Kriging
         KrigingImpl.cpp include/libKriging/KrigingImpl.hpp
         Kriging.cpp include/libKriging/Kriging.hpp
         NestedKriging.cpp include/libKriging/NestedKriging.hpp
+        MultiOutputKriging.cpp include/libKriging/MultiOutputKriging.hpp
         WarpKriging.cpp include/libKriging/WarpKriging.hpp
         TaskPool.cpp TaskPool.hpp
         ThreadBudget.cpp ThreadBudget.hpp

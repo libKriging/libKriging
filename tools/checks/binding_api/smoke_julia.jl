@@ -91,6 +91,29 @@ if haskey(models, "Kriging")
     check("Kriging.subsetOfData", () -> subsetOfData(X, 5))
 end
 
+# several outputs: Y is n x q; no copy, the accessors depend on the output model
+Y, Yu = hcat(y, y .^ 2), hcat(yu, yu .^ 2)
+const MO_ACCESSORS = Dict(
+    "pca" => [:nb_components, :pca_basis, :pca_explained, :pca_residual],
+    "shared" => [:theta, :sigma2, :beta, :output_cov, :log_likelihood],
+)
+for (output_model, accessors) in sort(collect(MO_ACCESSORS); by=first)
+    label = "MultiOutputKriging(\"$output_model\")"
+    mo = Ref{Any}(nothing)
+    check("$label fit", () -> mo[] = MultiOutputKriging(Y, X, "gauss"; output_model=output_model))
+    mo[] === nothing && continue
+    for name in vcat(accessors, [:kernel, :output_model, :nb_outputs, :regmodel, :optim, :objective, :centerY,
+                                 :scaleY, :leave_one_out, :leave_one_out_mat])
+        check("$label.$name()", () -> getfield(jlibkriging, name)(mo[]))
+    end
+    check("$label.summary", () -> jlibkriging.summary(mo[]))
+    check("$label.predict", () -> predict(mo[], Xn))
+    check("$label.update_simulate", () -> (simulate(mo[], 2, 123, Xn; will_update=true); update_simulate(mo[], Yu, Xu)))
+    check("$label.update!", () -> update!(mo[], Yu, Xu))
+    path = joinpath(tmp, "mo_$output_model.json")
+    check("$label.save/load", () -> (save(mo[], path); load(path)))
+end
+
 println("\n$(ncalls[]) call(s), $(length(failures)) failure(s)")
 if !isempty(ARGS)
     open(ARGS[1], "a") do io

@@ -8,7 +8,7 @@ classdef Kriging < handle
         function obj = Kriging(varargin)
             % fprintf("New Kriging\n");
             if nargin == 2 && ischar(varargin{1}) && strcmp(varargin{1}, '__ref__')
-                obj.ref = varargin{2};  % wrap an existing mex reference (see load)
+                obj.ref = varargin{2};  % wrap an existing mex reference (see load, MultiOutputKriging.component)
             else
                 obj.ref = mLibKriging("Kriging::new", varargin{:});
             end

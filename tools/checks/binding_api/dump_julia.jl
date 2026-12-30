@@ -9,6 +9,7 @@ const SCOPES = Dict(
     "WarpKriging" => jlibkriging.WarpKriging,
     "MLPKriging" => jlibkriging.MLPKriging,
     "NestedKriging" => jlibkriging.NestedKriging,
+    "MultiOutputKriging" => jlibkriging.MultiOutputKriging,
 )
 
 lines = Tuple{String,String}[]
@@ -30,6 +31,7 @@ const STATICS = Dict(
     "WarpKriging" => ["load_warp_kriging"],
     "MLPKriging" => ["load_mlp_kriging"],
     "NestedKriging" => ["load_nested_kriging"],
+    "MultiOutputKriging" => ["load_multi_output_kriging"],
 )
 for (scope, fns) in STATICS
     append!(lines, [(scope, f) for f in fns if isdefined(jlibkriging, Symbol(f))])

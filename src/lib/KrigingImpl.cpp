@@ -88,6 +88,10 @@ arma::mat trend_affine_map(const Trend::RegressionModel& regmodel,
 }  // namespace
 
 arma::vec KrigingImpl::beta_to_original(const arma::vec& beta_n) const {
+  return beta_to_original(beta_n, m_centerY, m_scaleY);
+}
+
+arma::vec KrigingImpl::beta_to_original(const arma::vec& beta_n, double centerY, double scaleY) const {
   if (!m_normalize || beta_n.is_empty())
     return beta_n;
   // F(x_n) = F(x) * A with x_n = (x - centerX) / scaleX, hence
@@ -97,8 +101,8 @@ arma::vec KrigingImpl::beta_to_original(const arma::vec& beta_n) const {
   if (A.n_cols != beta_n.n_elem)
     throw std::invalid_argument("beta has " + std::to_string(beta_n.n_elem) + " coefficients, the "
                                 + Trend::toString(m_regmodel) + " trend needs " + std::to_string(A.n_cols));
-  arma::vec beta_o = m_scaleY * (A * beta_n);
-  beta_o(0) += m_centerY;
+  arma::vec beta_o = scaleY * (A * beta_n);
+  beta_o(0) += centerY;
   return beta_o;
 }
 
@@ -170,7 +174,8 @@ void KrigingImpl::populate_Model(KModel& m,
                                  const double alpha,
                                  const arma::vec& diag_norm,
                                  const bool update_eligible,
-                                 std::map<std::string, double>* bench) const {
+                                 std::map<std::string, double>* bench,
+                                 const arma::mat* Y) const {
   auto t0 = Bench::tic();
   // m_dX may have been skipped at fit time for objectives that never call
   // populate_Model (Nystrom, light Vecchia) -- if a caller reaches here
@@ -206,7 +211,8 @@ void KrigingImpl::populate_Model(KModel& m,
 
   // Direct GLS: compute whitened matrices using triangular solves
   m.Fstar = LinearAlgebra::solve_lower(m.L, m_F);
-  m.ystar = LinearAlgebra::solve_lower(m.L, m_y);
+  const arma::mat& y = (Y != nullptr) ? *Y : static_cast<const arma::mat&>(m_y);
+  m.ystar = LinearAlgebra::solve_lower(m.L, y);
   t0 = Bench::toc(bench, "F* = L \\ F, y* = L \\ y", t0);
 
   // Gram matrix and its upper Cholesky
@@ -219,27 +225,34 @@ void KrigingImpl::populate_Model(KModel& m,
 
   // Always compute GLS β̂ for residual and SSE (even when beta is fixed
   // externally). Derived wrappers overwrite m.betahat afterwards if needed.
-  arma::vec betahat_gls
+  arma::mat betahat_gls
       = LinearAlgebra::solve_upper(m.Rstar, LinearAlgebra::solve_lower(m.Rstar.t(), m.Fstar.t() * m.ystar));
   t0 = Bench::toc(bench, "^b = R*^-1 R*'^-1 F*'y*", t0);
   m.betahat = betahat_gls;
 
-  arma::vec residual = m_y - m_F * betahat_gls;
+  arma::mat residual = y - m_F * betahat_gls;
   m.Estar = LinearAlgebra::solve_lower(m.L, residual);
   m.SSEstar = arma::dot(m.Estar, m.Estar);
   t0 = Bench::toc(bench, "z = L \\ (y - F*b), SSE = z'z", t0);
 }
 
-double KrigingImpl::interpolation_residual(const KModel& m, double nugget) const {
-  const arma::vec b
+double KrigingImpl::interpolation_residual(const KModel& m, double nugget, const arma::mat* Y) const {
+  const arma::mat& y = (Y != nullptr) ? *Y : static_cast<const arma::mat&>(m_y);
+  const arma::mat b
       = LinearAlgebra::solve_upper(m.Rstar, LinearAlgebra::solve_lower(m.Rstar.t(), m.Fstar.t() * m.ystar));
-  const arma::vec r = m_y - m_F * b;
-  const arma::vec alpha = LinearAlgebra::solve_upper(m.L.t(), m.Estar);
-  const double sd = arma::stddev(m_y);
-  return arma::abs(r - m.R * alpha - nugget * alpha).max() / (sd > 0.0 ? sd : 1.0);
+  const arma::mat r = y - m_F * b;
+  const arma::mat alpha = LinearAlgebra::solve_upper(m.L.t(), m.Estar);
+  arma::rowvec sd = arma::stddev(y, 0, 0);
+  sd.transform([](double v) { return v > 0.0 ? v : 1.0; });
+  arma::mat e = arma::abs(r - m.R * alpha - nugget * alpha);
+  e.each_row() /= sd;
+  return e.max();
 }
 
-void KrigingImpl::populate_committed(KModel& m, bool check_residual, const std::function<void()>& populate) const {
+void KrigingImpl::populate_committed(KModel& m,
+                                     bool check_residual,
+                                     const std::function<void()>& populate,
+                                     const arma::mat* Y) const {
   LinearAlgebra::reset_committed_factor();
   {
     LinearAlgebra::CommittedCholScope committed;
@@ -252,7 +265,7 @@ void KrigingImpl::populate_committed(KModel& m, bool check_residual, const std::
     return;
   // against the matrix factorized, R + nugget I: the round-off of the
   // factorization, not the deliberate effect of a retry nugget
-  const double res = interpolation_residual(m, nugget);
+  const double res = interpolation_residual(m, nugget, Y);
   const bool fallback = !(res <= LinearAlgebra::chol_residual_tol);
   LinearAlgebra::record_committed_residual(res, fallback);
   if (fallback)
@@ -269,12 +282,38 @@ KrigingImpl::KModel KrigingImpl::allocate_KModel() const {
   m.Linv = arma::mat();  // filled on demand in gradient computation
   m.Rinv = arma::mat();  // computed lazily, on demand, by whichever gradient consumer first needs it
   m.Fstar = arma::mat(n, p, arma::fill::none);
-  m.ystar = arma::vec(n, arma::fill::none);
+  m.ystar = arma::mat(n, 1, arma::fill::none);
   m.Rstar = arma::mat(p, p, arma::fill::none);
   m.Qstar = arma::mat(n, p, arma::fill::none);
-  m.Estar = arma::vec(n, arma::fill::none);
-  m.betahat = arma::vec(p, arma::fill::none);
+  m.Estar = arma::mat(n, 1, arma::fill::none);
+  m.betahat = arma::mat(p, 1, arma::fill::none);
   return m;
+}
+
+arma::mat KrigingImpl::cross_corr(const arma::mat& Xn_o,
+                                  const arma::mat& Xn_n,
+                                  double factor,
+                                  bool coincident_to_one) const {
+  const arma::uword n_o = Xn_o.n_cols;
+  const arma::uword n_n = Xn_n.n_cols;
+  arma::mat R_on = arma::mat(n_o, n_n, arma::fill::none);
+  libKriging::detail::parallel_for(
+      0,
+      static_cast<long>(n_o * n_n),
+      512,
+      libKriging::detail::omp_threads(),
+      n_o * n_n >= 40000,
+      [&](long lo, long hi) {
+        for (arma::uword idx = static_cast<arma::uword>(lo); idx < static_cast<arma::uword>(hi); idx++) {
+          const arma::uword i = idx / n_n, j = idx % n_n;
+          arma::vec dij = Xn_o.col(i) - Xn_n.col(j);
+          if (coincident_to_one && dij.is_zero(arma::datum::eps))
+            R_on.at(i, j) = 1.0;
+          else
+            R_on.at(i, j) = _Cov(dij, m_theta) * factor;
+        }
+      });
+  return R_on;
 }
 
 std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> KrigingImpl::predict_impl(
@@ -329,23 +368,7 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> KrigingImpl::p
   }
 
   auto t0 = Bench::tic();
-  arma::mat R_on = arma::mat(n_o, n_n, arma::fill::none);
-  libKriging::detail::parallel_for(
-      0,
-      static_cast<long>(n_o * n_n),
-      512,
-      libKriging::detail::omp_threads(),
-      n_o * n_n >= 40000,
-      [&](long lo, long hi) {
-        for (arma::uword idx = static_cast<arma::uword>(lo); idx < static_cast<arma::uword>(hi); idx++) {
-          const arma::uword i = idx / n_n, j = idx % n_n;
-          arma::vec dij = Xn_o.col(i) - Xn_n.col(j);
-          if (dij.is_zero(arma::datum::eps))
-            R_on.at(i, j) = 1.0;
-          else
-            R_on.at(i, j) = _Cov(dij, m_theta) * R_on_factor;
-        }
-      });
+  arma::mat R_on = cross_corr(Xn_o, Xn_n, R_on_factor, true);
   t0 = Bench::toc(nullptr, "R_on       ", t0);
 
   arma::mat Rstar_on = LinearAlgebra::solve_lower(m_T, R_on);
@@ -484,23 +507,7 @@ arma::mat KrigingImpl::simulate_impl(int nsim,
   LinearAlgebra::covMat_sym_X(&R_nn, Xn_n, m_theta, _Cov, R_nn_factor, R_nn_diag);
   t0 = Bench::toc(nullptr, "R_nn          ", t0);
 
-  arma::mat R_on = arma::mat(n_o, n_n, arma::fill::none);
-  libKriging::detail::parallel_for(
-      0,
-      static_cast<long>(n_o * n_n),
-      512,
-      libKriging::detail::omp_threads(),
-      n_o * n_n >= 40000,
-      [&](long lo, long hi) {
-        for (arma::uword idx = static_cast<arma::uword>(lo); idx < static_cast<arma::uword>(hi); idx++) {
-          const arma::uword i = idx / n_n, j = idx % n_n;
-          arma::vec dij = Xn_o.col(i) - Xn_n.col(j);
-          if (R_on_coincident_to_one && dij.is_zero(arma::datum::eps))
-            R_on.at(i, j) = 1.0;
-          else
-            R_on.at(i, j) = _Cov(dij, m_theta) * R_on_factor;
-        }
-      });
+  arma::mat R_on = cross_corr(Xn_o, Xn_n, R_on_factor, R_on_coincident_to_one);
   t0 = Bench::toc(nullptr, "R_on        ", t0);
 
   arma::mat Rstar_on = LinearAlgebra::solve_lower(m_T, R_on);
@@ -886,41 +893,63 @@ arma::mat KrigingImpl::fit_setup_impl(const arma::vec& y,
                                       const std::optional<arma::vec>& beta,
                                       const std::optional<arma::mat>& theta,
                                       bool build_dX) {
+  // Normalization of output
+  double centerY = 0;
+  double scaleY = 1;
+  if (normalize) {
+    centerY = min(y);
+    scaleY = max(y) - min(y);
+    // a constant output has a zero range: keep it unscaled (only centered)
+    // instead of dividing by zero
+    if (scaleY == 0.0)
+      scaleY = 1.0;
+  }
+  m_centerY = centerY;
+  m_scaleY = scaleY;
+  m_y = (y - centerY) / scaleY;
+
+  arma::mat theta0 = fit_setup_X_impl(X, regmodel, normalize, theta, build_dX);
+
+  m_est_beta = is_beta_estim && (m_regmodel != Trend::RegressionModel::None);
+  if (!m_est_beta && beta.has_value() && beta.value().n_elem > 0) {  // Force beta fixed (not estimated, no variance)
+    m_est_beta = false;
+    // given in the original scale: exact affine transform to the normalized one
+    // (needs m_regmodel and the normalization constants, both set above)
+    m_beta = beta_from_original(beta.value());
+  } else
+    m_est_beta = true;
+
+  return theta0;
+}
+
+arma::mat KrigingImpl::fit_setup_X_impl(const arma::mat& X,
+                                        const Trend::RegressionModel& regmodel,
+                                        bool normalize,
+                                        const std::optional<arma::mat>& theta,
+                                        bool build_dX) {
   const arma::uword d = X.n_cols;
 
-  // Normalization of inputs and output
+  // Normalization of inputs
   arma::rowvec centerX;
   arma::rowvec scaleX;
-  double centerY;
-  double scaleY;
   m_normalize = normalize;
   if (m_normalize) {
     centerX = min(X, 0);
     scaleX = max(X, 0) - min(X, 0);
-    centerY = min(y);
-    scaleY = max(y) - min(y);
-    // a constant column / output has a zero range: keep it unscaled (only
-    // centered) instead of dividing by zero
+    // a constant column has a zero range: keep it unscaled (only centered)
+    // instead of dividing by zero
     scaleX.replace(0.0, 1.0);
-    if (scaleY == 0.0)
-      scaleY = 1.0;
   } else {
     centerX = arma::rowvec(d, arma::fill::zeros);
     scaleX = arma::rowvec(d, arma::fill::ones);
-    centerY = 0;
-    scaleY = 1;
   }
   m_centerX = centerX;
   m_scaleX = scaleX;
-  m_centerY = centerY;
-  m_scaleY = scaleY;
   {
     arma::mat newX = X;
     newX.each_row() -= centerX;
     newX.each_row() /= scaleX;
-    arma::vec newy = (y - centerY) / scaleY;
     m_X = newX;
-    m_y = newy;
   }
 
   // Distance matrix between points (transposed compared to m_X)
@@ -938,14 +967,6 @@ arma::mat KrigingImpl::fit_setup_impl(const arma::vec& y,
   // Regression matrix
   m_regmodel = regmodel;
   m_F = Trend::regressionModelMatrix(regmodel, m_X);
-  m_est_beta = is_beta_estim && (m_regmodel != Trend::RegressionModel::None);
-  if (!m_est_beta && beta.has_value() && beta.value().n_elem > 0) {  // Force beta fixed (not estimated, no variance)
-    m_est_beta = false;
-    // given in the original scale: exact affine transform to the normalized one
-    // (needs m_regmodel and the normalization constants, both set above)
-    m_beta = beta_from_original(beta.value());
-  } else
-    m_est_beta = true;
 
   // Normalize theta0 if provided
   arma::mat theta0;
@@ -1008,6 +1029,10 @@ void KrigingImpl::compute_ll_grad_theta_vecs(const arma::mat& R,
   // dR/dtheta_k = R % D_k (zero diagonal), so over the pairs j < i:
   //   term1_k = x' dR/dtheta_k x  = sum 2 x_i x_j R_ij D_k(i, j)
   //   term2_k = -tr(R^-1 dR/dtheta_k) = sum -2 Rinv_ij R_ij D_k(i, j)
+  // With q > 1 columns, x_i x_j is the dot product of the rows i and j of x
+  // (columns of xt, contiguous).
+  const arma::uword q = x.n_cols;
+  const arma::mat xt = (q > 1) ? arma::mat(x.t()) : arma::mat();
   arma::vec out(2 * d);
   libKriging::detail::with_dln(m_covType, theta, [&](const auto& dln) {
     libKriging::detail::sum_pairs_dln<2>(
@@ -1018,6 +1043,14 @@ void KrigingImpl::compute_ll_grad_theta_vecs(const arma::mat& R,
         pair_loop_threads(n),
         [&](arma::uword i, arma::uword j) {
           const double R_ij = R.at(j, i);  // symmetric: column i, contiguous in j
+          if (q > 1) {
+            const double* xi = xt.colptr(i);
+            const double* xj = xt.colptr(j);
+            double xx = 0.0;
+            for (arma::uword l = 0; l < q; l++)
+              xx += xi[l] * xj[l];
+            return std::array<double, 2>{2.0 * xx * R_ij, -2.0 * Rinv.at(j, i) * R_ij};
+          }
           return std::array<double, 2>{2.0 * x.at(i) * x.at(j) * R_ij, -2.0 * Rinv.at(j, i) * R_ij};
         },
         out.memptr());

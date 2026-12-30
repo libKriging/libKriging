@@ -92,3 +92,4 @@ WarpKriging	warp	PENDING (#435): accessor of the warp object, to expose or to de
 WarpKriging	warping_strings	PENDING (#435): accessor of the warping, to expose or to decide
 NestedKriging	submodel	PENDING (#435): accessor of the submodels, to expose or to decide
 NestedKriging	warped	PENDING (#435): accessor of the warped path, to expose or to decide
+MultiOutputKriging	output_model_string	string form of output_model(), exposed as output_model

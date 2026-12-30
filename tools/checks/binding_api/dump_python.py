@@ -16,6 +16,7 @@ SCOPES = {
     "WarpKriging": lk.WarpKriging,
     "MLPKriging": lk.MLPKriging,
     "NestedKriging": lk.NestedKriging,
+    "MultiOutputKriging": lk.MultiOutputKriging,
     "Optim": lk.Optim,
     "Parallel": lk.Parallel,
     "LinearAlgebra": lk.LinearAlgebra,

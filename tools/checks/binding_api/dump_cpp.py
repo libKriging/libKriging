@@ -28,6 +28,7 @@ CLASSES = [
     ("WarpKriging", "WarpKriging.hpp", "WarpKriging"),
     ("MLPKriging", "MLPKriging.hpp", "MLPKriging"),
     ("NestedKriging", "NestedKriging.hpp", "NestedKriging"),
+    ("MultiOutputKriging", "MultiOutputKriging.hpp", "MultiOutputKriging"),
     ("Optim", "Optim.hpp", "Optim"),
     ("Parallel", "Parallel.hpp", "Parallel"),
     ("LinearAlgebra", "LinearAlgebra.hpp", "LinearAlgebra"),

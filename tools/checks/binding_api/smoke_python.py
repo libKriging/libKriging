@@ -137,6 +137,26 @@ if k is not None:
     check("Kriging.leaveOneOutVec", lambda: k.leaveOneOutVec(np.array([0.5, 0.5])))
     check("Kriging.subsetOfData", lambda: lk.Kriging.subsetOfData(X, 5))
 
+# several outputs: Y is n x q; no copy(), the accessors depend on the output model
+Y, Yu = np.column_stack([y, y ** 2]), np.column_stack([yu, yu ** 2])
+MO_ACCESSORS = {
+    "pca": ["nb_components", "pca_basis", "pca_explained", "pca_residual"],
+    "shared": ["theta", "sigma2", "beta", "output_cov", "logLikelihood"],
+}
+for output_model, accessors in MO_ACCESSORS.items():
+    label = 'MultiOutputKriging("%s")' % output_model
+    make = lambda om=output_model: lk.MultiOutputKriging(Y, X, "gauss", output_model=om)
+    check("%s fit" % label, make)
+    mo = make()
+    for name in accessors + ["kernel", "output_model", "nb_outputs", "X", "Y", "regmodel", "normalize", "optim",
+                             "objective", "centerY", "scaleY", "summary", "leaveOneOut", "leaveOneOutMat"]:
+        check("%s.%s()" % (label, name), getattr(mo, name))
+    check("%s.predict" % label, lambda: mo.predict(Xn, True))
+    check("%s.update_simulate" % label, lambda: (mo.simulate(2, 123, Xn, True), mo.update_simulate(Yu, Xu)))
+    check("%s.update" % label, lambda: mo.update(Yu, Xu))
+    path = os.path.join(tmp, "mo_%s.json" % output_model)
+    check("%s.save/load" % label, lambda: (mo.save(path), lk.load(path)))
+
 print("\n%d call(s), %d failure(s)" % (calls, len(failures)))
 if len(sys.argv) > 1:
     with open(sys.argv[1], "a") as f:

@@ -45,7 +45,8 @@ models <- list(
   Kriging = Kriging(y, X, "gauss"),
   WarpKriging = WarpKriging(y, X, warping = c("none", "none"), kernel = "gauss"),
   MLPKriging = MLPKriging(y, X, hidden_dims = 2),
-  NestedKriging = NestedKriging(y, X, "gauss", nb_groups = 2)
+  NestedKriging = NestedKriging(y, X, "gauss", nb_groups = 2),
+  MultiOutputKriging = MultiOutputKriging(cbind(y, y^2), X, "gauss", output_model = "shared")
 )
 internals <- ls(ns, all.names = TRUE)
 exports <- getNamespaceExports(ns)

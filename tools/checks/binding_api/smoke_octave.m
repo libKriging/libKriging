@@ -73,6 +73,35 @@ function nfail = smoke_octave(tsv_dir, md_file)
         smoke_check('Kriging.subsetOfData', @() Kriging.subsetOfData(X, 5));
     end
 
+    % several outputs: Y is n x q; no copy, the accessors depend on the output model
+    Y = [y, y.^2];
+    Yu = [yu, yu.^2];
+    output_models = {'pca', 'shared'};
+    accessors = {{'nb_components', 'pca_basis', 'pca_explained', 'pca_residual'}, ...
+                 {'theta', 'sigma2', 'beta', 'output_cov', 'logLikelihood'}};
+    common = {'kernel', 'output_model', 'nb_outputs', 'X', 'Y', 'regmodel', 'normalize', 'optim', ...
+              'objective', 'centerY', 'scaleY', 'summary', 'leaveOneOut', 'leaveOneOutMat'};
+    for i = 1:numel(output_models)
+        label = ['MultiOutputKriging("' output_models{i} '")'];
+        try
+            mo = MultiOutputKriging(Y, X, 'gauss', output_models{i});
+            smoke_check0([label ' fit'], @() true);
+        catch e
+            smoke_check0([label ' fit'], @() error('%s', e.message));
+            continue
+        end
+        names = [accessors{i}, common];
+        for j = 1:numel(names)
+            smoke_check([label '.' names{j} '()'], @() feval(names{j}, mo));
+        end
+        smoke_check([label '.predict'], @() mo.predict(Xn));
+        smoke_check([label '.simulate'], @() mo.simulate(2, 123, Xn, true));
+        smoke_check([label '.update_simulate'], @() mo.update_simulate(Yu, Xu));
+        smoke_check0([label '.update'], @() mo.update(Yu, Xu, true));
+        path = fullfile(tmp, ['mo_' output_models{i} '.json']);
+        smoke_check([label '.save/load'], @() save_load(mo, path, 'MultiOutputKriging'));
+    end
+
     nfail = numel(SMOKE_FAILURES);
     printf('\n%d call(s), %d failure(s)\n', SMOKE_CALLS, nfail);
     if nargin > 1

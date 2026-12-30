@@ -39,6 +39,8 @@ KrigingLoader::KrigingType KrigingLoader::describe(std::string filename) {
     return KrigingType::MLPKriging;
   } else if (content == "NestedKriging") {
     return KrigingType::NestedKriging;
+  } else if (content == "MultiOutputKriging") {
+    return KrigingType::MultiOutputKriging;
   } else {
     return KrigingType::Unknown;
   }

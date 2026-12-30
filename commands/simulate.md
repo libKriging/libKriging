@@ -26,7 +26,8 @@ Simulate sample paths from a fitted libKriging model. Context / arguments: $ARGU
    fit for many points) — no `will_update` with the approximate methods.
 
 3. Result is `npred × nsim` in every binding (one row per point of `Xnew`,
-   one column per path). For a smooth path picture, use a dense ordered `Xnew`.
+   one column per path); `MultiOutputKriging` returns an `npred × q × nsim`
+   array (one slice per joint draw of all outputs). For a smooth path picture, use a dense ordered `Xnew`.
 
 4. Report the result shape and a summary (per-point mean and an empirical
    band across paths). If the user then wants to condition on further

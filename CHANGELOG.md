@@ -14,6 +14,46 @@ past release, see the corresponding entry on the
 Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are moved into the
 2.0.0 section below (RELEASE.md, "Pre-releases").
 
+### Added
+- `MultiOutputKriging`: Kriging of several outputs observed at the same design
+  points, `Y` being an `n × q` matrix (rows = observations, as for `X`). Four
+  output models: `"pca"` / `"pca(K)"` / `"pca(v)"` (Karhunen-Loève reduction,
+  one `Kriging` per principal score, truncation residual kept as white noise;
+  Higdon et al. 2008), `"shared"` (one θ for all outputs, β_j and σ_j² per
+  output, `LL` or `LOO` objective; Gu & Berger 2016, checked against
+  `RobustGaSP::ppgasp`) and `"separable"` (intrinsic coregionalization model
+  with a free q × q output covariance, joint covariance and joint simulations;
+  Conti & O'Hagan 2010) and `"separable(<kernel>)"` (output covariance
+  σ² R_t(φ) of a kernel over the output coordinates, φ estimated with θ, so
+  q may exceed n; Rougier 2008). `predict`, `simulate`, `update`,
+  `update_simulate`, closed-form leave-one-out, `predictCovFactors`
+  (Kronecker factors of the predictive covariance) and `save`/`load` (JSON,
+  recognized by the generic loaders of the bindings; `pickle` in Python, `saveRDS` in R). The conventions
+  are those of `Kriging`: `BFGS4` by default, accessors and `*Fun(theta)` on the original scale of `X` and
+  `Y` with `normalize=true`, computations without the GIL in Python. Available in C++ and in every binding
+  (Python, R, Octave/MATLAB, Julia), with one worked notebook per binding
+  (`bindings/*/multioutputkriging_*.ipynb`) and
+  [docs/math/MultiOutput.md](docs/math/MultiOutput.md). Not yet: noise /
+  nugget.
+- `pylibkriging.sklearn.MultiOutputKrigingRegressor`: scikit-learn
+  multi-output regressor wrapping `MultiOutputKriging` (`y` of shape
+  `(n, q)`, `predict` returning `(m, q)` arrays, `return_cov` one `m × m`
+  covariance per target as `GaussianProcessRegressor` does, `sample_y`
+  `(m, q, n_samples)`).
+- `KrigingLoader::KrigingType::MultiOutputKriging`.
+- Octave/MATLAB: `Kriging('__ref__', ref)` wraps an existing backend object
+  (used by `MultiOutputKriging.component`).
+
+### Fixed
+- Documentation: `docs/math/Update.md` describes the `update_simulate` algorithm in use.
+
+### Development (CI, tests, benchmarks, studies)
+- `KrigingImpl`: the factorization layer accepts an `n x q` right-hand side
+  (`KModel::ystar/Estar/betahat` are matrices, `populate_Model(..., &Y)`, the LL
+  gradient takes several columns); `cross_corr` and `fit_setup_X_impl` are
+  factored out, and the flat start helpers move to `src/lib/FlatStart.hpp`. The
+  public API of `Kriging` is unchanged and its results are identical.
+
 ## [2.0.0] - unreleased
 
 First major version since 1.0. The date is set at the release; the release candidates

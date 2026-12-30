@@ -23,18 +23,23 @@ class KrigingImpl {
   /// of the covariance matrix (plain correlation / nugget / per-point noise)
   /// is handled by the owning class in its populate_Model override; what this
   /// struct carries is identical across the three variants.
+  ///
+  /// `ystar`, `Estar` and `betahat` have one column per output: a single
+  /// column for Kriging, q columns when `populate_Model` is given an n × q
+  /// right-hand side (MultiOutputKriging). `SSEstar` is then the total over
+  /// all columns.
   struct KModel {
     arma::mat R;      ///< normalized covariance (correlation + optional diag)
     arma::mat L;      ///< Cholesky lower of R
     arma::mat Linv;   ///< L⁻¹
     arma::mat Rinv;   ///< R⁻¹ = L⁻ᵀ L⁻¹
     arma::mat Fstar;  ///< L \ F (whitened trend)
-    arma::vec ystar;  ///< L \ y (whitened observations)
+    arma::mat ystar;  ///< L \ y (whitened observations)
     arma::mat Rstar;  ///< chol_upper(F' R⁻¹ F)
     arma::mat Qstar;  ///< Q factor from QR of Fstar (LOO path)
-    arma::vec Estar;  ///< L \ (y - F β̂) (whitened residual)
-    double SSEstar;   ///< Estar' Estar
-    arma::vec betahat;
+    arma::mat Estar;  ///< L \ (y - F β̂) (whitened residual)
+    double SSEstar;   ///< Estar' Estar (summed over columns)
+    arma::mat betahat;
   };
 
   [[nodiscard]] const std::string& kernel() const { return m_covType; };
@@ -181,12 +186,17 @@ class KrigingImpl {
   /// On return, `m.betahat` holds the GLS estimate regardless of
   /// `m_est_beta`; derived wrappers are responsible for zeroing it (and
   /// optionally recomputing SSE) when `m_est_beta` is false.
+  ///
+  /// `Y` (n × q, normalized) replaces `m_y` as right-hand side when given:
+  /// the factorization is shared and every KModel field depending on y gets
+  /// q columns.
   void populate_Model(KModel& m,
                       const arma::vec& theta,
                       double alpha,
                       const arma::vec& diag_norm,
                       bool update_eligible,
-                      std::map<std::string, double>* bench) const;
+                      std::map<std::string, double>* bench,
+                      const arma::mat* Y = nullptr) const;
 
   /// Preallocate a `KModel` sized from (n=m_X.n_rows, p=m_F.n_cols).
   /// `Linv` and `Rinv` are left empty -- both are computed on demand, lazily,
@@ -195,11 +205,19 @@ class KrigingImpl {
   /// `refit=false` update, neither of which touches either one).
   KModel allocate_KModel() const;
 
+  /// Correlation block R_on (n_o × n_n) between observation and new points,
+  /// both given column-wise in kernel space (d × n_o, d × n_n). Entries are
+  /// `_Cov(dij, m_theta) * factor`; when `coincident_to_one`, coincident
+  /// points get exactly 1.
+  arma::mat cross_corr(const arma::mat& Xn_o, const arma::mat& Xn_n, double factor, bool coincident_to_one) const;
+
   /// Interpolation residual of a factorized model at the training points,
   /// against the matrix factorized R + nugget I:
   /// max |y - F b - (R + nugget I) alpha| / sd(y), with alpha = L^-T L^-1 (y - F b)
   /// and b the GLS estimate (criterion for the committed model, #496).
-  double interpolation_residual(const KModel& m, double nugget = 0.0) const;
+  /// `Y` as in populate_Model: the largest residual over the columns, each
+  /// divided by its own sd.
+  double interpolation_residual(const KModel& m, double nugget = 0.0, const arma::mat* Y = nullptr) const;
 
   /// Committed factorization (#465, #496). `populate` fills `m` inside a
   /// LinearAlgebra::CommittedCholScope: noise-free, no rcond test in the
@@ -207,7 +225,11 @@ class KrigingImpl {
   /// factorization, the model is kept only if its interpolation residual
   /// against R + (retry nugget) I is <= LinearAlgebra::chol_residual_tol;
   /// otherwise `populate` runs again with the rcond test.
-  void populate_committed(KModel& m, bool check_residual, const std::function<void()>& populate) const;
+  /// `Y`: the right-hand side given to populate_Model, if any.
+  void populate_committed(KModel& m,
+                          bool check_residual,
+                          const std::function<void()>& populate,
+                          const arma::mat* Y = nullptr) const;
 
   /// Unified predict implementation shared by Kriging / NuggetKriging /
   /// NoiseKriging.  The three variants only differ in:
@@ -333,6 +355,16 @@ class KrigingImpl {
                            const std::optional<arma::mat>& theta,
                            bool build_dX = true);
 
+  /// The X part of `fit_setup_impl` (everything but y and beta): sets
+  /// `m_normalize`, `m_centerX/m_scaleX`, `m_X`, `m_dX/m_maxdX`,
+  /// `m_regmodel/m_F`, and returns the normalized `theta0`. Used directly by
+  /// models that normalize several outputs themselves.
+  arma::mat fit_setup_X_impl(const arma::mat& X,
+                             const Trend::RegressionModel& regmodel,
+                             bool normalize,
+                             const std::optional<arma::mat>& theta,
+                             bool build_dX = true);
+
   /// Trend coefficients between the internal (normalized) scale and the
   /// original scale of X and y: `beta_o` is such that, for every x,
   ///   F(x) * beta_o == scaleY * F((x - centerX) / scaleX) * beta_n + centerY
@@ -341,6 +373,8 @@ class KrigingImpl {
   /// normalize=true its (implicit) mean is centerY in the original scale.
   /// Throw std::invalid_argument if the length does not match the trend.
   [[nodiscard]] arma::vec beta_to_original(const arma::vec& beta_n) const;
+  /// Same with the given output centering / scaling instead of m_centerY / m_scaleY
+  [[nodiscard]] arma::vec beta_to_original(const arma::vec& beta_n, double centerY, double scaleY) const;
   [[nodiscard]] arma::vec beta_from_original(const arma::vec& beta_o) const;
   /// log|det A| of the trend basis change F(x_n) = F(x) * A (0 when not
   /// normalized): the constant relating the normalized and original-scale
@@ -439,7 +473,9 @@ class KrigingImpl {
   /// m_dX and the per-dimension factors of the kernel's ∂ln k/∂θ
   /// (SeparableDln.hpp).  Same summation order whatever the thread count.
   /// Caller is responsible for pre-sizing both output vectors to d and
-  /// zeroing them.
+  /// zeroing them.  `x` is R⁻¹(y − Fβ) (n × 1); with q > 1 columns (each
+  /// pre-divided by its √σ_j²), term1 is Σ_j x_jᵀ ∂R/∂θ_k x_j and term2 is
+  /// unchanged (the caller multiplies it by q).
   void compute_ll_grad_theta_vecs(const arma::mat& R,
                                   const arma::mat& Rinv,
                                   const arma::mat& x,

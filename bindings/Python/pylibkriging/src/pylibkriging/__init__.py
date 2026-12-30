@@ -48,6 +48,7 @@ _cpp_load = load
 # Type alias to switch to the right binding
 Kriging = WrappedPyKriging
 NestedKriging = WrappedPyNestedKriging
+MultiOutputKriging = WrappedPyMultiOutputKriging
 MLPKriging = WrappedPyMLPKriging
 
 import warnings as _warnings
@@ -75,7 +76,8 @@ def _lk_reduce(self):
     return (_lk_unpickle, (type(self), content))
 
 
-for _cls in (WrappedPyKriging, WrappedPyWarpKriging, WrappedPyMLPKriging, WrappedPyNestedKriging):
+for _cls in (WrappedPyKriging, WrappedPyWarpKriging, WrappedPyMLPKriging, WrappedPyNestedKriging,
+             WrappedPyMultiOutputKriging):
     _cls.__reduce__ = _lk_reduce
 del _cls
 

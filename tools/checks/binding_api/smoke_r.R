@@ -101,6 +101,33 @@ if (!is.null(models$Kriging)) {
   check("Kriging.subsetOfData", subsetOfData(X, 5L))
 }
 
+# several outputs: Y is n x q; no copy(), the accessors depend on the output model
+Y <- cbind(y, y^2)
+Yu <- cbind(yu, yu^2)
+mo_accessors <- list(
+  pca = c("nb_components", "pca_basis", "pca_explained", "pca_residual"),
+  shared = c("theta", "sigma2", "beta", "output_cov", "logLikelihood")
+)
+for (output_model in names(mo_accessors)) {
+  label <- sprintf('MultiOutputKriging("%s")', output_model)
+  mo <- NULL
+  check(paste(label, "fit"), mo <<- MultiOutputKriging(Y, X, "gauss", output_model = output_model))
+  if (is.null(mo)) next
+  for (name in c(mo_accessors[[output_model]], "kernel", "output_model", "nb_outputs", "X", "Y", "regmodel",
+                 "normalize", "optim", "objective", "centerY", "scaleY", "leaveOneOut", "leaveOneOutMat")) {
+    check(sprintf("%s.%s()", label, name), mo[[name]]())
+  }
+  check(paste0(label, ".summary"), summary(mo))
+  check(paste0(label, ".predict"), predict(mo, Xn))
+  check(paste0(label, ".update_simulate"), {
+    simulate(mo, nsim = 2L, seed = 123L, x = Xn, will_update = TRUE)
+    update_simulate(mo, Yu, Xu)
+  })
+  check(paste0(label, ".update"), update(mo, Yu, Xu))
+  path <- file.path(tmp, paste0("mo_", output_model, ".json"))
+  check(paste0(label, ".save/load"), { save(mo, path); rlibkriging::load(path) })
+}
+
 cat(sprintf("\n%d call(s), %d failure(s)\n", ncalls, length(failures)))
 if (length(args) > 0) {
   cat(sprintf("\n## Smoke calls: R\n\n%d call(s), **%d failure(s)**\n\n", ncalls, length(failures)),

@@ -114,3 +114,18 @@ def test_pickle_roundtrip_all_classes():
         for a, b in zip(p1, p2):
             assert a.shape == (7,)  # vector outputs are 1-D for every class
             np.testing.assert_allclose(b, a, rtol=0, atol=1e-12)
+
+
+def test_pickle_roundtrip_multi_output():
+    import pickle
+
+    rng = np.random.default_rng(3)
+    X = rng.uniform(size=(30, 2))
+    Y = np.column_stack([np.sin(3 * X[:, 0]) + X[:, 1], np.cos(4 * X[:, 1]) * X[:, 0]])
+    Xt = rng.uniform(size=(7, 2))
+    for output_model in ("pca", "shared", "separable"):
+        k = m.MultiOutputKriging(Y, X, "matern5_2", output_model=output_model, normalize=True)
+        k2 = pickle.loads(pickle.dumps(k))
+        assert type(k2) is type(k)
+        for a, b in zip(k.predict(Xt, True, True, False)[:3], k2.predict(Xt, True, True, False)[:3]):
+            np.testing.assert_allclose(b, a, rtol=0, atol=1e-12)
