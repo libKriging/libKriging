@@ -1,4 +1,4 @@
-# `method="iterative"`: implementation and performance notes
+# `method="cg"`: implementation and performance notes
 
 Companion of [Iterative.md](../math/Iterative.md), which describes the method.
 These notes keep the measurements behind the fixed settings and the CPU / GPU
@@ -105,7 +105,7 @@ Rank, probes and Lanczos steps: [bench/iterative/README.md](../../bench/iterativ
   to the front of their buffers and scattering finished columns' values
   into the output. ~7.4x on the matrix-free path (large `n`, many
   right-hand-side columns converging at different rates — the probe
-  solve above, or `predict(..., method="iterative")`'s hundreds of test points); no
+  solve above, or `predict(..., method="cg")`'s hundreds of test points); no
   effect on the dense fast path (its matvec is memory-bandwidth-bound
   on `R` itself, not on the column count). See `CHANGELOG.md`.
 - **CUDA batched CG scalar/vector kernels stay hand-written, not cuBLAS**:

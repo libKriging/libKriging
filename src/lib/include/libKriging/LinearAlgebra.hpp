@@ -53,7 +53,7 @@ class LinearAlgebra {
   LIBKRIGING_EXPORT static bool warn_cg;
   LIBKRIGING_EXPORT static void set_cg_warning(bool warn);
 
-  // Automatic Nystrom preconditioning of predict method "iterative"'s CG solves when the
+  // Automatic Nystrom preconditioning of predict method "cg"'s CG solves when the
   // caller did not request it explicitly (use_nystrom_precond=false). The
   // rank-k Nystrom factor is built (O(n*k^2), cheaper than a handful of
   // O(n^2) matvecs) and KEPT only if it captures at least
@@ -195,7 +195,7 @@ class LinearAlgebra {
   // single apply -- makes each "cheap" preconditioner application cost as
   // much as (or more than) the O(n^2) matvec it's meant to make cheaper to
   // skip, silently erasing any iteration-count benefit from preconditioning
-  // (found by profiling: a 79s unpreconditioned predict method "iterative" solve
+  // (found by profiling: a 79s unpreconditioned predict method "cg" solve
   // became 137s "preconditioned" at n=500, k=50, despite genuinely
   // converging in fewer iterations -- see git history). Build ONE of these
   // per CG solve (not per iteration) and call solve() from the Pinv

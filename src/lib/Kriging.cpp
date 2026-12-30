@@ -1717,7 +1717,7 @@ void Kriging::check_exact_available(const char* what, const char* alternative) c
                              + alternative + "Nystrom), or fit with method=\"exact\"");
   if (m_iterative_light)
     throw std::runtime_error(std::string(what) + ": no exact factorization on an iterative fit; use method "
-                             + (std::string(alternative) == "predict" ? "\"iterative\", or " : "")
+                             + (std::string(alternative) == "predict" ? "\"cg\", or " : "")
                              + "fit with method=\"exact\"");
 }
 
@@ -1732,7 +1732,7 @@ struct ApproxMethod {
 ApproxMethod parse_approx_method(const std::string& method, const char* what) {
   if (method == "exact")
     return {ApproxMethod::Exact, 0};
-  if (method == "iterative" || method.rfind("iterative(", 0) == 0)
+  if (method == "cg" || method.rfind("cg(", 0) == 0)
     return {ApproxMethod::Iterative, 0};  // spec parsed by the caller (Kriging::parse_iterative_method)
   for (const auto kind : {ApproxMethod::Vecchia, ApproxMethod::Nystrom}) {
     const std::string name = (kind == ApproxMethod::Vecchia) ? "vecchia" : "nystrom";
@@ -1750,14 +1750,14 @@ ApproxMethod parse_approx_method(const std::string& method, const char* what) {
   }
   throw std::invalid_argument(std::string(what) + ": unknown method '" + method
                               + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\", "
-                                "\"nystrom(k)\" (m, k >= 1), \"iterative\" or \"iterative(rank)\"");
+                                "\"nystrom(k)\" (m, k >= 1), \"cg\" or \"cg(rank)\"");
 }
 
 // The iterative method implements the log-likelihood and the predictor only
 void reject_iterative(const ApproxMethod& am, const char* what) {
   if (am.kind == ApproxMethod::Iterative)
     throw std::invalid_argument(std::string(what)
-                                + ": not implemented with method \"iterative\" (log-likelihood and predict only); "
+                                + ": not implemented with method \"cg\" (log-likelihood and predict only); "
                                   "use method \"exact\", \"vecchia\" or \"nystrom\"");
 }
 
@@ -1799,10 +1799,10 @@ LIBKRIGING_EXPORT double Kriging::logLikelihood(const std::string& method) {
       return _logLikelihoodNystrom(current_gamma()) + ll_offset();
     case ApproxMethod::Iterative:
       if (m_iterative_nprobe == 0)
-        throw std::runtime_error("logLikelihood: model was not fitted with method=\"iterative\"");
-      if (method != "iterative" && iterative_method_string(parse_iterative_method(method)) != m_method)
+        throw std::runtime_error("logLikelihood: model was not fitted with method=\"cg\"");
+      if (method != "cg" && iterative_method_string(parse_iterative_method(method)) != m_method)
         throw std::invalid_argument("logLikelihood: the iterative criterion uses the fitted spec (" + m_method
-                                    + "): use method \"iterative\"");
+                                    + "): use method \"cg\"");
       if (m_iterative_probes.n_rows != m_X.n_rows)
         set_iterative_spec(parse_iterative_method(m_method));  // not stored by save(): rebuilt after load
       return _logLikelihoodIterative(m_theta) + ll_offset();
@@ -3515,7 +3515,7 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::leaveOneOutVec(const
 }
 
 // =============================================================================
-// Iterative (matrix-free) method: method="iterative" or "iterative(rank)",
+// Iterative (matrix-free) method: method="cg" or "cg(rank)",
 // objective "LL", noise model None (docs/math/Iterative.md). beta / sigma2 from conjugate-gradient
 // solves R^-1 [F | y], log|R| from a stochastic Lanczos quadrature (SLQ)
 // estimate, gradient by the envelope theorem and a Hutchinson trace estimate
@@ -3526,17 +3526,17 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::leaveOneOutVec(const
 
 Kriging::IterativeSpec Kriging::parse_iterative_method(const std::string& method) {
   IterativeSpec spec;
-  if (method == "iterative")
+  if (method == "cg")
     return spec;
   auto fail = [&method](const std::string& why) {
     return std::invalid_argument("unknown method '" + method + "' (" + why
-                                 + "): expected \"iterative\" or \"iterative(rank)\", rank >= 0 of the Nystrom "
+                                 + "): expected \"cg\" or \"cg(rank)\", rank >= 0 of the Nystrom "
                                    "preconditioner of the conjugate gradient (0 = none, automatic if not given), e.g. "
-                                   "\"iterative(400)\"");
+                                   "\"cg(400)\"");
   };
-  if (method.rfind("iterative(", 0) != 0 || method.back() != ')')
-    throw fail("not an iterative method");
-  const std::string inside = method.substr(10, method.size() - 11);
+  if (method.rfind("cg(", 0) != 0 || method.back() != ')')
+    throw fail("not a conjugate gradient method");
+  const std::string inside = method.substr(3, method.size() - 4);
   if (inside.find(',') != std::string::npos)
     throw fail(
         "a single argument, the rank: the numbers of probes and Lanczos steps, the CG budget and tolerances are fixed");
@@ -3557,7 +3557,7 @@ Kriging::IterativeSpec Kriging::parse_iterative_method(const std::string& method
 }
 
 std::string Kriging::iterative_method_string(const IterativeSpec& spec) {
-  return spec.auto_rank ? "iterative" : "iterative(" + std::to_string(spec.precond_rank) + ")";
+  return spec.auto_rank ? "cg" : "cg(" + std::to_string(spec.precond_rank) + ")";
 }
 
 void Kriging::set_iterative_spec(const IterativeSpec& spec) {
@@ -3679,8 +3679,8 @@ double Kriging::_logLikelihoodIterative(const arma::vec& _theta,
   };
 
   // Opt-in Nystrom preconditioner (objective="LLIterative(m,precond_rank)"),
-  // same principle as predict method "iterative"'s: rebuilt at the CURRENT theta on every
-  // call (unlike predict method "iterative", which only ever precondition-solves at one
+  // same principle as predict method "cg"'s: rebuilt at the CURRENT theta on every
+  // call (unlike predict method "cg", which only ever precondition-solves at one
   // fixed, already-fitted m_theta) but over the FIXED landmark set chosen
   // once in make_iterative_precond_landmarks -- keeping the preconditioner,
   // and hence the CG-converged objective/gradient, smooth in theta.
@@ -4171,7 +4171,7 @@ LIBKRIGING_EXPORT std::tuple<double, arma::vec> Kriging::logLikelihoodIterativeF
                                                                                    bool return_grad) {
   libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   if (m_iterative_nprobe == 0)
-    throw std::runtime_error("logLikelihoodIterativeFun: model was not fitted with method=\"iterative\"");
+    throw std::runtime_error("logLikelihoodIterativeFun: model was not fitted with method=\"cg\"");
   if (theta.n_elem != m_X.n_cols)
     throw std::invalid_argument("logLikelihoodIterativeFun: expected " + std::to_string(m_X.n_cols)
                                 + " theta values, got " + std::to_string(theta.n_elem));
@@ -4208,7 +4208,7 @@ std::tuple<arma::vec, arma::vec> Kriging::predictIterative(const arma::mat& X_n,
                                                            const IterativeSpec& spec) const {
   if (m_noise_model != NoiseModel::None)
     throw std::invalid_argument(
-        "predict: method \"iterative\" is not implemented for Nugget/Heterogeneous noise models; use method "
+        "predict: method \"cg\" is not implemented for Nugget/Heterogeneous noise models; use method "
         "\"exact\"");
   if (m_X.n_rows == 0)
     throw std::runtime_error("predict: model is not fitted");
@@ -4569,7 +4569,7 @@ namespace {
 std::string canonical_fit_method(const std::string& method) {
   if (method == "exact")
     return method;
-  if (method == "iterative" || method.rfind("iterative(", 0) == 0) {
+  if (method == "cg" || method.rfind("cg(", 0) == 0) {
     try {
       return Kriging::iterative_method_string(Kriging::parse_iterative_method(method));
     } catch (const std::invalid_argument& e) {
@@ -4593,7 +4593,7 @@ std::string canonical_fit_method(const std::string& method) {
   }
   throw std::invalid_argument("fit: unknown method '" + method
                               + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\", \"nystrom(k)\" "
-                                "(m, k >= 1), \"iterative\" or \"iterative(rank)\"");
+                                "(m, k >= 1), \"cg\" or \"cg(rank)\"");
 }
 }  // namespace
 
@@ -4624,16 +4624,16 @@ LIBKRIGING_EXPORT std::pair<std::string, std::string> Kriging::fit_objective_met
 std::string Kriging::internal_fit_objective(const std::string& objective, const std::string& method) const {
   if (method == "exact")
     return objective;
-  if (method.rfind("iterative", 0) == 0) {
+  if (method.rfind("cg", 0) == 0) {
     // log-likelihood only, without noise: explicit errors, no fallback
     if (objective != "LL")
       throw std::invalid_argument("fit: objective \"" + objective
-                                  + "\" is not implemented with method \"iterative\"; use objective \"LL\"");
+                                  + "\" is not implemented with method \"cg\"; use objective \"LL\"");
     if (m_noise_model != NoiseModel::None)
       throw std::invalid_argument(
-          "fit: method \"iterative\" is not implemented for Nugget/Heterogeneous noise models; use method "
+          "fit: method \"cg\" is not implemented for Nugget/Heterogeneous noise models; use method "
           "\"exact\", \"vecchia\" or \"nystrom\"");
-    return "LLIterative" + method.substr(9);  // e.g. "LLIterative(30)"
+    return "LLIterative" + method.substr(2);  // e.g. "LLIterative(30)"
   }
   if (m_noise_model != NoiseModel::None && objective != "LL")
     throw std::invalid_argument("fit: objective \"" + objective + "\" with method \"" + method
@@ -4740,7 +4740,7 @@ void Kriging::fit_impl(const arma::vec& y,
   // never build the exact factorization that would need it.
   const bool vecchia_method = m_method.rfind("vecchia", 0) == 0;
   const bool nystrom_method = m_method.rfind("nystrom", 0) == 0;
-  const bool iterative_method = m_method.rfind("iterative", 0) == 0;
+  const bool iterative_method = m_method.rfind("cg", 0) == 0;
   const bool build_dX = !vecchia_method && !nystrom_method && !iterative_method;
   arma::mat theta0 = fit_setup_impl(
       y, X, regmodel, normalize, parameters.is_beta_estim, parameters.beta, parameters.theta, build_dX);
@@ -4840,7 +4840,7 @@ void Kriging::fit_impl(const arma::vec& y,
     };
 
     if (m_iterative_nprobe > 0) {
-      // method "iterative" with optim="none": commit an iterative fit at the
+      // method "cg" with optim="none": commit an iterative fit at the
       // given theta (beta / sigma2 from the iterative likelihood), never an
       // exact factorization
       commit_iterative();
@@ -5766,10 +5766,10 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::m
   if (return_cov || return_deriv)
     throw std::invalid_argument("predict: return_cov / return_deriv are only available with method \"exact\"");
   if (am.kind == ApproxMethod::Iterative) {
-    // "iterative": the fitted spec on an iterative fit, else the defaults;
-    // "iterative(rank)": that spec (CG budget and preconditioner)
-    const IterativeSpec spec = (method == "iterative" && m_iterative_nprobe > 0) ? parse_iterative_method(m_method)
-                                                                                 : parse_iterative_method(method);
+    // "cg": the fitted spec on an iterative fit, else the defaults;
+    // "cg(rank)": that spec (CG budget and preconditioner)
+    const IterativeSpec spec = (method == "cg" && m_iterative_nprobe > 0) ? parse_iterative_method(m_method)
+                                                                          : parse_iterative_method(method);
     auto [mean, stdev] = predictIterative(X_n, return_stdev, spec);
     return {mean, stdev, arma::mat(), arma::mat(), arma::mat()};
   }

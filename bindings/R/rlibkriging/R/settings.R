@@ -52,7 +52,7 @@ NULL
 #' \code{linalg_set_chol_warning}: warn when the fallback adds that nugget.
 #' \code{linalg_check_chol_rcond}: check the reciprocal condition number of the
 #' factorizations.
-#' Iterative method (\code{method = "iterative(rank)"}):
+#' Iterative method (\code{method = "cg(rank)"}):
 #' \code{linalg_set_cg_warning}: warn when a conjugate-gradient solve stops
 #' before its tolerance; \code{linalg_set_cg_auto_precond}: automatic Nystrom
 #' preconditioner of the iterative predictor (default \code{TRUE}), kept when it
@@ -125,7 +125,7 @@ NULL
 #' GPU backend of the iterative method
 #'
 #' Process-wide settings of the GPU acceleration of \code{method =
-#' "iterative(rank)"}, the same as the \code{Gpu} static methods of the Python,
+#' "cg(rank)"}, the same as the \code{Gpu} static methods of the Python,
 #' Octave / MATLAB and Julia bindings (\code{gpu_<name>} in R for
 #' \code{Gpu.<name>}). The default (CRAN) package is CPU only: no backend is
 #' compiled in and the settings have no effect; the "-gpu" source package is

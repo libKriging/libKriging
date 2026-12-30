@@ -1,7 +1,7 @@
 library(testthat)
 library(rlibkriging)
 
-context("Kriging method \"iterative(rank)\" (matrix-free CG / SLQ) and Gpu settings")
+context("Kriging method \"cg(rank)\" (matrix-free CG / SLQ) and Gpu settings")
 
 f2d <- function(x1, x2) sin(3 * x1) + cos(5 * x2) + x1 * x2
 
@@ -19,50 +19,50 @@ make_model <- function(y, X, method = "exact", theta_val = 0.1) {
           method = method)
 }
 
-test_that("predict method iterative matches the exact predictor on an exact fit", {
+test_that("predict method cg matches the exact predictor on an exact fit", {
   d <- make_data(60)
   k <- make_model(d$y, d$X)
   Xt <- make_data(20, seed = 456)$X
   p_ex <- predict(k, Xt, return_stdev = TRUE)
-  p_cg <- predict(k, Xt, return_stdev = TRUE, method = "iterative")
+  p_cg <- predict(k, Xt, return_stdev = TRUE, method = "cg")
   expect_lt(max(abs(p_ex$mean - p_cg$mean)), 1e-5 * sd(d$y))
   expect_lt(max(abs(p_ex$stdev - p_cg$stdev)), 1e-4 * sd(d$y))
-  p_pc <- predict(k, Xt, return_stdev = TRUE, method = "iterative(20)")
+  p_pc <- predict(k, Xt, return_stdev = TRUE, method = "cg(20)")
   expect_lt(max(abs(p_ex$mean - p_pc$mean)), 1e-5 * sd(d$y))
 })
 
 test_that("iterative fit: no exact factorization, explicit method, save / load", {
   d <- make_data(40)
-  k <- make_model(d$y, d$X, method = "iterative(4)")
-  expect_equal(k$method(), "iterative(4)")
+  k <- make_model(d$y, d$X, method = "cg(4)")
+  expect_equal(k$method(), "cg(4)")
   Xt <- make_data(5, seed = 789)$X
   expect_error(predict(k, Xt))
-  p <- predict(k, Xt, method = "iterative")
+  p <- predict(k, Xt, method = "cg")
   expect_true(all(is.finite(p$mean)))
   expect_error(simulate(k, nsim = 2, seed = 1, x = Xt))
-  ll <- logLikelihood(k, method = "iterative")
+  ll <- logLikelihood(k, method = "cg")
   expect_true(is.finite(ll))
   f <- tempfile(fileext = ".json")
   save(k, filename = f)
   kl <- load(filename = f)
   expect_equal(kl$method(), k$method())
-  expect_equal(logLikelihood(kl, method = "iterative"), ll, tolerance = 1e-10)
+  expect_equal(logLikelihood(kl, method = "cg"), ll, tolerance = 1e-10)
 })
 
 test_that("iterative restrictions raise", {
   d <- make_data(20)
-  expect_error(Kriging(d$y, d$X, "matern5_2", objective = "LOO", method = "iterative"))
-  expect_error(Kriging(d$y, d$X, "matern5_2", noise = "nugget", method = "iterative"))
+  expect_error(Kriging(d$y, d$X, "matern5_2", objective = "LOO", method = "cg"))
+  expect_error(Kriging(d$y, d$X, "matern5_2", noise = "nugget", method = "cg"))
 })
 
-test_that("WarpKriging predict method iterative matches the exact predictor", {
+test_that("WarpKriging predict method cg matches the exact predictor", {
   X <- as.matrix(seq(0.01, 0.99, length.out = 8))
   y <- sin(6 * X[, 1])
   xp <- as.matrix(seq(0.01, 0.99, length.out = 20))
   wk <- WarpKriging(y, X, warping = "kumaraswamy", kernel = "gauss", optim = "none",
                     parameters = list(theta = 0.3))
   p_ex <- predict(wk, xp, return_stdev = TRUE)
-  p_cg <- predict(wk, xp, return_stdev = TRUE, method = "iterative")
+  p_cg <- predict(wk, xp, return_stdev = TRUE, method = "cg")
   expect_lt(max(abs(p_ex$mean - p_cg$mean)), 1e-4 * sd(y))
   expect_lt(max(abs(p_ex$stdev - p_cg$stdev)), 1e-4 * sd(y))
 })

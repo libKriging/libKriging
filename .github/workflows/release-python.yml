@@ -252,7 +252,7 @@ jobs:
           import numpy as np, pylibkriging as lk
           X = np.random.default_rng(0).random((10, 2)); y = np.sin(3 * X[:, 0]) + X[:, 1]
           k = lk.Kriging(y, X, 'gauss')
-          assert np.allclose(k.predict(X, True, False, False, 'iterative')[0], y, atol=1e-5)
+          assert np.allclose(k.predict(X, True, False, False, 'cg')[0], y, atol=1e-5)
           print('pylibkriging-gpu', lk.__version__, 'backends:', repr(lk.Gpu.compiled_backends()), 'OK')"
 
       - name: Archive build artifacts

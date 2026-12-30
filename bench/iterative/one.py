@@ -2,7 +2,7 @@
 """One fit + predict of the iterative study: one.py <method> <n> <d> <seed>
 
 Prints one CSV line. Methods: any libKriging fit method ("exact",
-"iterative", "iterative(100)"...), or gpytorch-<chol|cg>-<noise>.
+"cg", "cg(100)"...), or gpytorch-<chol|cg>-<noise>.
 Same tensor-product Matern 5/2 kernel, constant trend, one optimizer start,
 float64, one thread (set OMP_NUM_THREADS=1).
 """
@@ -23,7 +23,7 @@ def f(X):
 
 def fit_libkriging(method, X, y, T):
     import pylibkriging as lk
-    pm = "exact" if method == "exact" else "iterative"
+    pm = "exact" if method == "exact" else "cg"
     t0 = time.time()
     k = lk.Kriging(y, X, "matern5_2", optim="BFGS", method=method)
     t1 = time.time()

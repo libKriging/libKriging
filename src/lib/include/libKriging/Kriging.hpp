@@ -189,7 +189,7 @@ class Kriging : public KrigingImpl {
    *        neighbors, default 30: O(n m^3), no O(n^2) matrix; see
    *        docs/math/Vecchia.md) or 'nystrom'/'nystrom(k)' (rank-k Nystrom
    *        approximation, default 50: O(n k^2); see docs/math/Nystrom.md)
-   *        or 'iterative'/'iterative(rank)' (matrix-free: conjugate gradient
+   *        or 'cg'/'cg(rank)' (matrix-free: conjugate gradient
    *        solves, stochastic Lanczos log-determinant, O(n^2) per
    *        matrix-vector product, no O(n^3) factorization; rank of the
    *        Nystrom preconditioner, default min(n, 200), 0 = none; see
@@ -203,7 +203,7 @@ class Kriging : public KrigingImpl {
    *        log det R and R^-1). With objective 'LL', both 'vecchia(m)'
    *        (response Vecchia) and 'nystrom(k)' support every noise model
    *        (None, Nugget, Heterogeneous); 'LOO' / 'LMP' with an approximate
-   *        method require noise model None. 'iterative' is implemented for
+   *        method require noise model None. 'cg' is implemented for
    *        objective 'LL' and noise model None only. Other combinations raise
    *        std::invalid_argument.
    */
@@ -393,16 +393,16 @@ class Kriging : public KrigingImpl {
   [[nodiscard]] bool is_nystrom_light() const { return m_nystrom_light; }
 
   /** Matrix-free approximated log-likelihood at given theta (fit method
-   * "iterative(rank)"): conjugate-gradient solves for beta / sigma2 and a
+   * "cg(rank)"): conjugate-gradient solves for beta / sigma2 and a
    * stochastic Lanczos quadrature (SLQ) estimate of log|R| on the fixed probes
    * of the fit. Requires the model to have been fitted with method
-   * "iterative" or "iterative(rank)"; noise model None only.
+   * "cg" or "cg(rank)"; noise model None only.
    * @return (ll, gradient) ; gradient empty if return_grad=false. Gradient via
    *         the envelope theorem and a Hutchinson trace estimate sharing the
    *         SLQ probes (docs/math/Iterative.md). */
   LIBKRIGING_EXPORT std::tuple<double, arma::vec> logLikelihoodIterativeFun(const arma::vec& theta, bool return_grad);
 
-  /// Settings of method "iterative". The method string "iterative" / "iterative(rank)" only sets the
+  /// Settings of method "cg". The method string "cg" / "cg(rank)" only sets the
   /// preconditioner rank; the other ones are fixed (varied by the tests and benchmarks, IterativeTestAccess).
   struct IterativeSpec {
     static constexpr arma::uword max_auto_rank = 200;
@@ -422,12 +422,12 @@ class Kriging : public KrigingImpl {
       return auto_rank ? std::min(arma::uword(max_auto_rank), n / 2) : precond_rank;
     }
   };
-  /// Parse "iterative" or "iterative(rank)"; throws std::invalid_argument on a malformed spec
+  /// Parse "cg" or "cg(rank)"; throws std::invalid_argument on a malformed spec
   LIBKRIGING_EXPORT static IterativeSpec parse_iterative_method(const std::string& method);
-  /// Canonical method string of a spec: "iterative", or "iterative(rank)" if the rank is given
+  /// Canonical method string of a spec: "cg", or "cg(rank)" if the rank is given
   LIBKRIGING_EXPORT static std::string iterative_method_string(const IterativeSpec& spec);
 
-  /// Number of SLQ / Hutchinson probes of the fit (0 = not fitted with method "iterative")
+  /// Number of SLQ / Hutchinson probes of the fit (0 = not fitted with method "cg")
   [[nodiscard]] arma::uword iterative_nprobe() const { return m_iterative_nprobe; }
   /// True when the current fit is an iterative (no exact O(n^3) factorization) fit
   [[nodiscard]] bool is_iterative_light() const { return m_iterative_light; }
@@ -482,8 +482,8 @@ class Kriging : public KrigingImpl {
                                                                                               bool return_deriv);
   /** Prediction with an explicit method: "exact" (predict above), "vecchia"
    * or "vecchia(m)" (predictVecchia, m = 0 -> vecchia_neighbors() or 30),
-   * "nystrom" (predictNystrom, requires a method="nystrom" fit), "iterative"
-   * or "iterative(rank)" (matrix-free conjugate gradient, no O(n^3)
+   * "nystrom" (predictNystrom, requires a method="nystrom" fit), "cg"
+   * or "cg(rank)" (matrix-free conjugate gradient, no O(n^3)
    * factorization: available on any fit with noise model None; the
    * preconditioner rank, the CG budget and the cg_tol field, if given, are
    * the fitted ones, or those of the given spec; default CG tolerance 1e-8). The approximate methods return mean /
@@ -738,7 +738,7 @@ class Kriging : public KrigingImpl {
   void commit_nystrom(const arma::vec& gamma);
   bool m_nystrom_light = false;  ///< true whenever m_nystrom_k > 0 (no exact factorization ever exists)
 
-  // --- Iterative (matrix-free) likelihood (method="iterative(rank)") --------
+  // --- Iterative (matrix-free) likelihood (method="cg(rank)") --------
   // CG solves + SLQ log-determinant + Hutchinson gradient on probes drawn once
   // per fit (fixed seed): the objective stays smooth in theta. No exact
   // factorization is ever built (see docs/math/Iterative.md).
@@ -757,7 +757,7 @@ class Kriging : public KrigingImpl {
   /// Commit beta / sigma2 at m_theta from the iterative likelihood (and the
   /// R^-1 [F | y] warm-start cache of predict / update)
   LIBKRIGING_EXPORT void commit_iterative();
-  /// Matrix-free predict (method "iterative"): CG budget / preconditioner from spec
+  /// Matrix-free predict (method "cg"): CG budget / preconditioner from spec
   LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> predictIterative(const arma::mat& X_n,
                                                                       bool return_stdev,
                                                                       const IterativeSpec& spec) const;

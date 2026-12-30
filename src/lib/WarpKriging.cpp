@@ -3348,9 +3348,8 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> WarpKriging::p
     const std::string& method) const {
   if (method == "exact")
     return predict(X_n, return_stdev, return_cov, return_deriv);
-  if (method != "iterative" && method.rfind("iterative(", 0) != 0)
-    throw std::invalid_argument("predict: unknown method '" + method
-                                + "': expected \"exact\", \"iterative\" or \"iterative(rank)\"");
+  if (method != "cg" && method.rfind("cg(", 0) != 0)
+    throw std::invalid_argument("predict: unknown method '" + method + "': expected \"exact\", \"cg\" or \"cg(rank)\"");
   const Kriging::IterativeSpec spec = Kriging::parse_iterative_method(method);
   libKriging::detail::BudgetScope budget_scope(m_y.n_elem);  // BLAS at the thread budget for the call
   if (!m_fitted)
@@ -3358,7 +3357,7 @@ std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat> WarpKriging::p
   if (return_cov || return_deriv)
     throw std::invalid_argument("predict: return_cov / return_deriv are only available with method \"exact\"");
   if (!m_noise.is_empty())
-    throw std::invalid_argument("predict: method \"iterative\" is only available without per-point noise");
+    throw std::invalid_argument("predict: method \"cg\" is only available without per-point noise");
   validate_discrete_columns(X_n, "predict");
   // same feature map as the exact predict (no Jacobian: no derivatives)
   auto phi_fn = [this](const arma::mat& Xnorm) -> arma::mat { return apply_warping(Xnorm); };

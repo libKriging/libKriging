@@ -21,7 +21,7 @@ They should be used as `-D<option>=<value>` in `cmake` command line.
 | `ENABLE_PYTHON_BINDING`      |           `AUTO`            | `ON`, `OFF`, `AUTO` (if available)                  |                                                   |
 | `ENABLE_JULIA_BINDING`       |            `OFF`            | `ON`, `OFF`                                         | Requires Julia ≥ 1.10                             |
 | `ENABLE_GPU_ITERATIVE`       |        &lt;empty&gt;        | `AUTO`, `OFF`, empty                                | Overrides the four options below at once: `AUTO` detects every GPU backend, `OFF` = CPU only; see below |
-| `ENABLE_CUDA_ITERATIVE`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if a CUDA toolkit is found)    | GPU (CUDA) backend of method `"iterative(rank)"`, see below |
+| `ENABLE_CUDA_ITERATIVE`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if a CUDA toolkit is found)    | GPU (CUDA) backend of method `"cg(rank)"`, see below |
 | `ENABLE_HIP_ITERATIVE`       |            `OFF`            | `ON`, `OFF`, `AUTO` (if ROCm and an AMD GPU are found) | GPU (AMD ROCm/HIP) backend; CMake ≥ 3.21 |
 | `ENABLE_SYCL_ITERATIVE`      |            `OFF`            | `ON`, `OFF`, `AUTO` (if the compiler accepts `-fsycl`) | GPU (Intel oneAPI/SYCL) backend, unverified |
 | `ENABLE_METAL_ITERATIVE`     |            `OFF`            | `ON`, `OFF`, `AUTO` (macOS with metal-cpp headers)  | GPU (Apple Metal) backend; `METAL_CPP_DIR` |
@@ -36,7 +36,7 @@ They should be used as `-D<option>=<value>` in `cmake` command line.
 
 ## GPU backends
 
-Only the iterative method (`method = "iterative(rank)"` at `fit`, `predict`,
+Only the iterative method (`method = "cg(rank)"` at `fit`, `predict`,
 `update`) uses the GPU; every other method runs on the CPU.
 
 ### Variants

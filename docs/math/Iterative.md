@@ -1,4 +1,4 @@
-# Conjugate gradient fit (`method="iterative(rank)"`)
+# Conjugate gradient fit (`method="cg(rank)"`)
 
 ## Idea
 
@@ -19,11 +19,11 @@ A Nystrom factorization of rank `rank` is used as well, but only as a
 the estimates, not the model. `rank` is not a number of iterations.
 
 libKriging exposes it as a fit method of the log-likelihood objective,
-`method="iterative"` (rank min(n, 200)) or `method="iterative(rank)"`, in C++
+`method="cg"` (rank min(n, 200)) or `method="cg(rank)"`, in C++
 and every binding. `method()` then returns the same string.
 
 ```r
-k <- Kriging(y, X, "matern5_2", method = "iterative")   # or "iterative(400)"
+k <- Kriging(y, X, "matern5_2", method = "cg")   # or "cg(400)"
 ```
 
 The benefit is not automatic. On CPU, for n = 500 to 2000, an evaluation is
@@ -174,8 +174,8 @@ saved outweigh the O(n·rank²) cost of P: at n = 500, rank 400 is slower than 2
 - The default, min(n, 200), suits n up to about 1000: over 8 complete fits
   (n = 500 and 1000, d = 2 to 20), the exact log-likelihood at the estimated θ
   stays within 0.5 of the exact optimum.
-- The rank needed grows with n: from n = 2000, `"iterative(400)"` is better.
-- `"iterative(0)"` disables the preconditioner.
+- The rank needed grows with n: from n = 2000, `"cg(400)"` is better.
+- `"cg(0)"` disables the preconditioner.
 - Even at rank 400, an evaluation takes about 6 to 12 times as long as an exact one
   at these sizes.
 
@@ -201,13 +201,13 @@ entries of R are recomputed at each product and the memory is O(n·(rank + 30·6
 
 ## Prediction, update, save
 
-- **predict**: `predict(…, method="iterative")` solves with the same
+- **predict**: `predict(…, method="cg")` solves with the same
   preconditioned CG, to 1e-8. The mean needs one solve, the standard deviation
   one *per prediction point*: slow for many points. It is also available after
   an exact fit. See [PredictIterative.md](PredictIterative.md).
 - **No exact factorization is kept**, as for Vecchia and Nystrom: `predict` /
   `simulate` with method `"exact"` (the default) raise an error.
-  `logLikelihood(method="iterative")` gives the fitted objective,
+  `logLikelihood(method="cg")` gives the fitted objective,
   `logLikelihood()` recomputes the exact one in O(n³).
 - **update** keeps the landmarks, redraws the probes at the new size, and
   starts from the current θ (`refit=true`) or keeps it (`refit=false`).
@@ -225,12 +225,12 @@ n <- 1000
 X <- matrix(runif(2 * n), ncol = 2)
 y <- sin(3 * X[, 1]) * cos(3 * X[, 2]) + rnorm(n, sd = 0.05)
 
-k <- Kriging(y, X, "matern5_2", method = "iterative")          # rank min(n, 200)
-k2 <- Kriging(y, X, "matern5_2", method = "iterative(400)")    # rank 400
+k <- Kriging(y, X, "matern5_2", method = "cg")          # rank min(n, 200)
+k2 <- Kriging(y, X, "matern5_2", method = "cg(400)")    # rank 400
 
 Xnew <- matrix(runif(2 * 10), ncol = 2)
-pred <- predict(k, Xnew, return_stdev = TRUE, method = "iterative")  # explicit method
-k$method()  # "iterative"
+pred <- predict(k, Xnew, return_stdev = TRUE, method = "cg")  # explicit method
+k$method()  # "cg"
 ```
 
 ## GPU

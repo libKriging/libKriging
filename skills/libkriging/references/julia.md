@@ -195,10 +195,10 @@ including a full argument-correspondence table.
 ## Iterative (matrix-free) method and GPU
 
 ```julia
-k = Kriging(y, X, "matern5_2"; method="iterative")   # objective "LL", noise None only
-p = predict(k, Xnew; return_stdev=true, method="iterative")
-log_likelihood(k; method="iterative")
-# "iterative(400)": rank of the preconditioner, the only argument (default min(n, 200)); raise it when n is large
+k = Kriging(y, X, "matern5_2"; method="cg")   # objective "LL", noise None only
+p = predict(k, Xnew; return_stdev=true, method="cg")
+log_likelihood(k; method="cg")
+# "cg(400)": rank of the preconditioner, the only argument (default min(n, 200)); raise it when n is large
 jlibkriging.Gpu.active_backend()   # "none" in a CPU-only build
 jlibkriging.Gpu.set_enabled(false)
 set_iterative_dense_max_mb(0)      # CPU matrix-free products

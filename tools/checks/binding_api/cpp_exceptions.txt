@@ -29,8 +29,8 @@ Kriging	iterative_nprobe	PENDING (#435): inspection of light fits, to expose or 
 Kriging	iterative_cg_converged	PENDING (#435): inspection of light fits, to expose or to decide
 Kriging	iterative_cg_n_unconverged	PENDING (#435): inspection of light fits, to expose or to decide
 Kriging	logLikelihoodIterativeFun	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
-Kriging	parse_iterative_method	internal parsing of the method argument ("iterative(rank)")
-Kriging	iterative_method_string	internal parsing of the method argument ("iterative(rank)")
+Kriging	parse_iterative_method	internal parsing of the method argument ("cg(rank)")
+Kriging	iterative_method_string	internal parsing of the method argument ("cg(rank)")
 Kriging	predictVecchia	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
 Kriging	simulateVecchia	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
 Kriging	predictNystrom	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide

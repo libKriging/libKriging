@@ -131,15 +131,15 @@ conditioning neighbors of a Vecchia fit (0 otherwise). `WarpKriging` and `MLPKri
 > `objective="LL", method="vecchia(m)"` / `objective="LL", method="nystrom(k)"`; they are never reinterpreted.
 > `"VLL"` / `"VLL(m)"`, the pre-1.2 spelling of the Vecchia objective, is not accepted either.
 
-**Exact / Vecchia / Nystrom / iterative methods — always explicit.** The method is passed at each step, never inferred from the
+**Exact / Vecchia / Nystrom / cg methods — always explicit.** The method is passed at each step, never inferred from the
 fit:
 
-| Step | exact | Vecchia | Nystrom | iterative |
+| Step | exact | Vecchia | Nystrom | cg (conjugate gradient) |
 |---|---|---|---|---|
-| fit (`method=`) | `"exact"` (default), any `objective`, any `noise` | `"vecchia(m)"`, any `objective`: Vecchia estimation, no exact factorization is kept; `noise` (none, `"nugget"`, known variances: response Vecchia) with `objective="LL"` only | `"nystrom(k)"`, any `objective`: no exact factorization is kept; `noise` (none, `"nugget"`, known variances) with `objective="LL"` only | `"iterative"` / `"iterative(rank)"` (rank of the preconditioner, default `min(n, 200)`): CG solves + SLQ log det, no exact factorization is kept; `objective="LL"` and no noise only (raises otherwise) |
-| `predict(…, method=)` | `"exact"` (default): after an exact fit | `"vecchia"` / `"vecchia(m)"`: after any fit (m = fitted m, or 30) | `"nystrom"` / fitted `"nystrom(k)"`: after a Nystrom fit | `"iterative"` / `"iterative(rank)"`: after any noise-free fit (spec: fitted, or given) |
+| fit (`method=`) | `"exact"` (default), any `objective`, any `noise` | `"vecchia(m)"`, any `objective`: Vecchia estimation, no exact factorization is kept; `noise` (none, `"nugget"`, known variances: response Vecchia) with `objective="LL"` only | `"nystrom(k)"`, any `objective`: no exact factorization is kept; `noise` (none, `"nugget"`, known variances) with `objective="LL"` only | `"cg"` / `"cg(rank)"` (rank of the preconditioner, default `min(n, 200)`): CG solves + SLQ log det, no exact factorization is kept; `objective="LL"` and no noise only (raises otherwise) |
+| `predict(…, method=)` | `"exact"` (default): after an exact fit | `"vecchia"` / `"vecchia(m)"`: after any fit (m = fitted m, or 30) | `"nystrom"` / fitted `"nystrom(k)"`: after a Nystrom fit | `"cg"` / `"cg(rank)"`: after any noise-free fit (spec: fitted, or given) |
 | `simulate(…, method=)` | `"exact"` (default); `will_update`, `with_noise` / nugget | `"vecchia"` / `"vecchia(m)"`: after any fit; `with_noise` / nugget | `"nystrom"`: after a Nystrom fit; `with_noise` / nugget | — (raises) |
-| `logLikelihood(method=)` | `"exact"` (default; after an approximate fit, recomputed in O(n³) at the fitted θ) | `"vecchia"`: after a Vecchia fit | `"nystrom"`: after a Nystrom fit | `"iterative"`: after an iterative fit |
+| `logLikelihood(method=)` | `"exact"` (default; after an approximate fit, recomputed in O(n³) at the fitted θ) | `"vecchia"`: after a Vecchia fit | `"nystrom"`: after a Nystrom fit | `"cg"`: after an iterative fit |
 | `leaveOneOut(method=)`, `leaveOneOutVec(θ, method=)`, `logMargPost(method=)` | `"exact"` (default; O(n³), on any fit) | `"vecchia"`: after a Vecchia fit, noise model none only (raises otherwise) | `"nystrom"`: after a Nystrom fit, noise model none only (raises otherwise) | — (raises) |
 | `update` | exact refit (heterogeneous noise: `update` needs the new `noise`, raises without it) | Vecchia refit (still no exact factorization) | Nystrom update (same landmarks; with heterogeneous noise, `update` with `noise` refits on the joined data) | iterative update (CG warm start; refit: one BFGS from the current θ) |
 | `update_simulate` | yes (heterogeneous noise: needs `noise_u`, raises without it; `fit` / `update` drop the last `simulate(…, will_update=true)`) | — | — | — |

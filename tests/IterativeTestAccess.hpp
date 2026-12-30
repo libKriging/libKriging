@@ -5,7 +5,7 @@
 
 #include <tuple>
 
-// Settings of method "iterative" that the method string does not give (friend of Kriging)
+// Settings of method "cg" that the method string does not give (friend of Kriging)
 struct IterativeTestAccess {
   // rank < 0: automatic
   static Kriging::IterativeSpec spec(arma::uword nprobe,

@@ -1,10 +1,10 @@
-# Why `iterative`'s log-determinant is NOT read off the CG solve (mBCG)
+# Why `cg`'s log-determinant is NOT read off the CG solve (mBCG)
 
 ## TL;DR
 
 GPyTorch's BBMM gets its stochastic log-determinant "for free" by reading
 it directly off the coefficients of the CG solve it already has to run —
-no separate Lanczos pass needed (mBCG, Gardner et al. 2018). `iterative`
+no separate Lanczos pass needed (mBCG, Gardner et al. 2018). `cg`
 does not do this: it runs a *dedicated* batched Lanczos recurrence
 (`LinearAlgebra::stochasticLogDetBatched` /
 `LinearAlgebraCuda::stochasticLogDetBatched`, see [Iterative.md](Iterative.md))
@@ -20,7 +20,7 @@ document is the record of that investigation, so it isn't repeated from
 scratch next time someone reads the "tried and reverted" comment and
 wonders whether today's codebase would fare better.
 
-## Background: what mBCG buys, and what `iterative` does instead
+## Background: what mBCG buys, and what `cg` does instead
 
 For an SPD matrix `A` and starting vector `b`, running CG to solve `Ax = b`
 and running the (mathematically equivalent) Lanczos tridiagonalization
@@ -40,7 +40,7 @@ log-determinant comes out of the CG solve you were already running for
 `R⁻¹·probes` — no extra matvecs, no extra kernel launches, nothing. This is
 exactly GPyTorch's mBCG: **the log-determinant is "free"** because CG and
 SLQ share one Krylov subspace instead of exploring two independent ones
-(`iterative` currently uses `nprobe` probes for a *dedicated* fixed-step
+(`cg` currently uses `nprobe` probes for a *dedicated* fixed-step
 Lanczos recurrence — 60 steps, `m_iterative_lanczos_steps` — entirely separate from the CG solve on those
 same probes needed for the gradient's Hutchinson trace — see
 `Kriging.cpp:_logLikelihoodIterative`).
@@ -107,7 +107,7 @@ This flatly contradicts the old finding — 0.5% at n=2000, not 40%, and
 *shrinking* as n grows, not growing. Pushing further, at n=4000/8000
 against a dedicated fixed-40-step Lanczos — i.e. *twice* the production
 default of 20 steps, so the last column is, if anything, an optimistic
-bound on what `iterative` ships by default:
+bound on what `cg` ships by default:
 
 | n | exact | mBCG (no reorthog) | mBCG error | fixed-40-step Lanczos error |
 |--:|--:|--:|--:|--:|
@@ -116,7 +116,7 @@ bound on what `iterative` ships by default:
 
 At n=8000 the naive mBCG estimate is **~35× more accurate** than the
 40-step dedicated Lanczos (and expectedly more so against the 20-step
-default `iterative` ships today). The reason is intuitive once you see the CG
+default `cg` ships today). The reason is intuitive once you see the CG
 iteration counts: mBCG's implicit Lanczos runs for however many iterations
 CG actually needs (hundreds to low thousands here), while the dedicated
 Lanczos is capped at a *fixed* step count regardless of `n` (20 by

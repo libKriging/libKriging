@@ -266,7 +266,7 @@ class KrigingImpl {
   /// `LinearAlgebra::conjugateGradient` instead of the stored Cholesky
   /// factor: needs only m_X/m_y/m_F/m_theta/m_beta/m_sigma2 (O(n) storage),
   /// at the cost of O(n^2 * iters) compute per solve instead of a single
-  /// O(n^2) triangular solve. See `Kriging::predict method "iterative"` for the parameter
+  /// O(n^2) triangular solve. See `Kriging::predict method "cg"` for the parameter
   /// docs (max_iter/tol/use_nystrom_precond/precond_rank); `phi` is the same
   /// optional feature map as `predict_impl` (pass {} for identity -- m_X
   /// must already store Φ(X_normalized) when phi is set).

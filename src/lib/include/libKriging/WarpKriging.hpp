@@ -740,7 +740,7 @@ class WarpKriging : protected KrigingImpl {
                                                                                               = false) const;
 
   /** Prediction with an explicit method: "exact" (predict above) or
-   * "iterative" / "iterative(rank)" (matrix-free conjugate gradient on the
+   * "cg" / "cg(rank)" (matrix-free conjugate gradient on the
    * warped inputs, no use of the stored factorization; CG budget,
    * preconditioner rank and cg_tol from the spec, as Kriging::predict). The
    * iterative method returns mean / stdev only (return_cov / return_deriv

@@ -46,7 +46,7 @@ int main(int, char** v) {
         for (int m : {5, 10, 30, 100}) {
           if (steps == 60 && m != 30)
             continue;
-          Kriging k(y, X, "matern5_2", trend, false, "none", "LL", p, "iterative(" + std::to_string(rank) + ")");
+          Kriging k(y, X, "matern5_2", trend, false, "none", "LL", p, "cg(" + std::to_string(rank) + ")");
           IterativeTestAccess::set(k, IterativeTestAccess::spec(m, rank, steps));
           double l;
           arma::vec g;

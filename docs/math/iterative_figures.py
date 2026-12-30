@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Explanatory figures of method="iterative" (docs/math/images/iterative_*.png).
+"""Explanatory figures of method="cg" (docs/math/images/iterative_*.png).
 
   overview       what is coupled, what is stored, what the preconditioner does
   preconditioner spectrum of the solved operator and convergence of the CG
@@ -173,7 +173,7 @@ def fig_overview(outdir, X, R, land):
         cb = fig.colorbar(m, ax=a, fraction=0.046, pad=0.02)
         cb.ax.tick_params(labelsize=7, colors=INK)
         cb.set_label(t, fontsize=7, color=INK)
-    save(fig, outdir, "overview", 'method="iterative"', TOY + " (b), (c): points grouped by k-means clusters.",
+    save(fig, outdir, "overview", 'method="cg"', TOY + " (b), (c): points grouped by k-means clusters.",
          left=0.01, right=0.955, top=0.80, bottom=0.08, wspace=0.12)
 
 

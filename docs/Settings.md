@@ -78,7 +78,7 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Parallel::set_blas_threads_min_n` / `get_blas_threads_min_n` | -1 (automatic) | performance | OpenBLAS on 1 thread below this number of observations; 0 off (>= -1) | `LK_BLAS_THREADS_MIN_N` |
 | `Parallel::set_omp_min_rows` / `get_omp_min_rows` | build value (200 on Linux / MSVC, 800 elsewhere) | performance | rows from which the covariance and gradient loops run on the OpenMP threads | `LK_OMP_MIN_ROWS` |
 
-Method `"iterative(rank)"` (`docs/math/Iterative.md`); the variables of the last
+Method `"cg(rank)"` (`docs/math/Iterative.md`); the variables of the last
 column were only read by its development versions, never by a release:
 
 | Setter / getter | Default | Kind | Effect | Former variable (ignored) |

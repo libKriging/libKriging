@@ -563,7 +563,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   const arma::uword n = m_X.n_rows;
   const arma::uword d = m_X.n_cols;
   if (!phi && X_n.n_cols != d)
-    throw std::invalid_argument("predict (method iterative): X_n has wrong dimension: " + std::to_string(X_n.n_cols)
+    throw std::invalid_argument("predict (method cg): X_n has wrong dimension: " + std::to_string(X_n.n_cols)
                                 + " instead of " + std::to_string(d));
 
   if (max_iter == 0)

@@ -15,7 +15,7 @@ find_dependency(lbfgsb_cpp)
 if (@OpenMP_CXX_FOUND@)
     find_dependency(OpenMP COMPONENTS CXX)
 endif ()
-# GPU backends (method "iterative"): static CUDA runtime of a static
+# GPU backends (method "cg"): static CUDA runtime of a static
 # libKriging.a, HIP runtime
 if (@LIBKRIGING_CONFIG_NEEDS_CUDATOOLKIT@)
     find_dependency(CUDAToolkit)

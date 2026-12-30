@@ -32,7 +32,7 @@ def test_predict_iterative_matches_exact_predict_on_an_exact_fit():
     k = make_fixed_theta_model(y, X, theta_val=0.1)
     Xt, _ = make_data(20, seed=456)
     m_ex, s_ex, _, _, _ = k.predict(Xt, True, False, False)
-    m_cg, s_cg, _, _, _ = k.predict(Xt, True, False, False, method="iterative")
+    m_cg, s_cg, _, _, _ = k.predict(Xt, True, False, False, method="cg")
     assert m_cg.shape == (20,)  # 1-D outputs, as the other methods
     sdy = np.std(y)
     assert np.max(np.abs(m_ex - m_cg)) < 1e-5 * sdy
@@ -44,7 +44,7 @@ def test_predict_iterative_nystrom_preconditioner_spec():
     k = make_fixed_theta_model(y, X, theta_val=0.1)
     Xt, _ = make_data(20, seed=456)
     m_ex, s_ex, _, _, _ = k.predict(Xt, True, False, False)
-    m_pc, s_pc, _, _, _ = k.predict(Xt, True, False, False, method="iterative(20)")
+    m_pc, s_pc, _, _, _ = k.predict(Xt, True, False, False, method="cg(20)")
     sdy = np.std(y)
     assert np.max(np.abs(m_ex - m_pc)) < 1e-5 * sdy
     assert np.max(np.abs(s_ex - s_pc)) < 1e-4 * sdy
@@ -52,47 +52,47 @@ def test_predict_iterative_nystrom_preconditioner_spec():
 
 def test_iterative_fit_light_and_explicit():
     X, y = make_data(40)
-    k = make_fixed_theta_model(y, X, method="iterative(8)")
-    assert k.method() == "iterative(8)"
+    k = make_fixed_theta_model(y, X, method="cg(8)")
+    assert k.method() == "cg(8)"
     Xt, _ = make_data(5, seed=789)
     with pytest.raises(Exception):  # no exact factorization: no implicit switch
         k.predict(Xt, True, False, False)
-    mean, stdev, _, _, _ = k.predict(Xt, True, False, False, method="iterative")
+    mean, stdev, _, _, _ = k.predict(Xt, True, False, False, method="cg")
     assert np.all(np.isfinite(mean)) and np.all(np.isfinite(stdev))
     with pytest.raises(Exception):  # return_cov: exact only
-        k.predict(Xt, True, True, False, method="iterative")
+        k.predict(Xt, True, True, False, method="cg")
     with pytest.raises(Exception):
         k.simulate(3, 123, Xt)
-    assert np.isfinite(k.logLikelihood("iterative"))
+    assert np.isfinite(k.logLikelihood("cg"))
 
 
 def test_iterative_restrictions_raise():
     X, y = make_data(20)
     with pytest.raises(Exception):
-        lk.Kriging(y, X, "matern5_2", objective="LOO", method="iterative")
+        lk.Kriging(y, X, "matern5_2", objective="LOO", method="cg")
     with pytest.raises(Exception):
-        lk.Kriging(y, X, "matern5_2", noise="nugget", method="iterative")
+        lk.Kriging(y, X, "matern5_2", noise="nugget", method="cg")
     with pytest.raises(Exception):
-        make_fixed_theta_model(y, X, method="iterative(30,8)")  # the rank only
+        make_fixed_theta_model(y, X, method="cg(30,8)")  # the rank only
 
 
 def test_iterative_save_load_round_trip(tmp_path):
     X, y = make_data(30)
-    k = make_fixed_theta_model(y, X, method="iterative(4)")
+    k = make_fixed_theta_model(y, X, method="cg(4)")
     f = str(tmp_path / "iterative.json")
     k.save(f)
     kl = lk.Kriging.load(f)
     assert kl.method() == k.method()
-    assert kl.logLikelihood("iterative") == pytest.approx(k.logLikelihood("iterative"), rel=1e-10)
+    assert kl.logLikelihood("cg") == pytest.approx(k.logLikelihood("cg"), rel=1e-10)
 
 
 def test_iterative_update():
     X, y = make_data(30)
-    k = make_fixed_theta_model(y, X, method="iterative(8)")
+    k = make_fixed_theta_model(y, X, method="cg(8)")
     Xu, yu = make_data(5, seed=11)
     k.update(yu, Xu, False)
     assert k.X().shape[0] == 35
-    mean, _, _, _, _ = k.predict(Xu, False, False, False, method="iterative")
+    mean, _, _, _, _ = k.predict(Xu, False, False, False, method="cg")
     assert np.all(np.isfinite(mean))
 
 
@@ -103,7 +103,7 @@ def test_warp_mlp_predict_iterative_matches_exact():
     w = lk.WarpKriging(["kumaraswamy"], "gauss")
     w.fit(y, X, "constant", False, "none", "LL", {"theta": np.array([0.3])})
     m_ex, s_ex, _, _, _ = w.predict(xp, True, False, False)
-    m_cg, s_cg, _, _, _ = w.predict(xp, True, False, False, method="iterative")
+    m_cg, s_cg, _, _, _ = w.predict(xp, True, False, False, method="cg")
     assert np.max(np.abs(m_ex - m_cg)) < 1e-4 * np.std(y)
     assert np.max(np.abs(s_ex - s_cg)) < 1e-4 * np.std(y)
 

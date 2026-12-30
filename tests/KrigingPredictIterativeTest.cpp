@@ -29,11 +29,11 @@ static void make_data(arma::uword n, arma::mat& X, arma::vec& y, unsigned seed =
 // rather than letting BFGS free-fit it. This test function is deterministic
 // (noise-free), and its exact MLE is known to drift toward a very large
 // theta (a well-documented GP-MLE degeneracy on noise-free data, unrelated
-// to predict method "iterative" -- see KrigingNystromTest.cpp's history for the same issue).
+// to predict method "cg" -- see KrigingNystromTest.cpp's history for the same issue).
 // A large theta makes the correlation matrix extremely ill-conditioned,
 // which is a genuinely hard regime for ANY iterative solver (not a
-// predict method "iterative"-specific weakness); fixing theta at a moderate, well-conditioned
-// value isolates predict method "iterative"'s own correctness from that unrelated fit issue.
+// predict method "cg"-specific weakness); fixing theta at a moderate, well-conditioned
+// value isolates predict method "cg"'s own correctness from that unrelated fit issue.
 static Kriging make_fixed_theta_model(const arma::vec& y,
                                       const arma::mat& X,
                                       const std::string& cov,
@@ -49,7 +49,7 @@ static Kriging make_fixed_theta_model(const arma::vec& y,
 static std::tuple<arma::vec, arma::vec> pit(Kriging& k,
                                             const arma::mat& Xt,
                                             bool return_stdev,
-                                            const std::string& method = "iterative") {
+                                            const std::string& method = "cg") {
   auto [mean, stdev, cov, dm, ds] = k.predict(Xt, return_stdev, false, false, method);
   return {mean, stdev};
 }
@@ -63,10 +63,9 @@ static std::tuple<arma::vec, arma::vec> pit(Kriging& k, const arma::mat& Xt, int
 
 // -----------------------------------------------------------------------------
 
-TEST_CASE("predict method iterative mean/stdev match exact predict at a moderate theta",
-          "[predictiterative][kriging]") {
-  // n/n_n kept small on purpose: predict method "iterative"'s return_stdev path runs one CG
-  // solve PER prediction point (O(n^2 * iters * n_n), see predict method "iterative"'s own
+TEST_CASE("predict method cg mean/stdev match exact predict at a moderate theta", "[predictiterative][kriging]") {
+  // n/n_n kept small on purpose: predict method "cg"'s return_stdev path runs one CG
+  // solve PER prediction point (O(n^2 * iters * n_n), see predict method "cg"'s own
   // comment in Kriging.cpp), which is fine at these sizes natively but adds
   // up to real minutes under Valgrind/TSan's 20-100x instrumentation
   // overhead -- large enough here to previously time out the CI memcheck/tsan
@@ -85,14 +84,14 @@ TEST_CASE("predict method iterative mean/stdev match exact predict at a moderate
 
   INFO("max |mean diff| = " << arma::abs(m_cg - m_ex).max());
   INFO("max |stdev diff| = " << arma::abs(s_cg - s_ex).max());
-  // predict method "iterative" solves the same exact system as predict() (same
+  // predict method "cg" solves the same exact system as predict() (same
   // objective/theta), via CG instead of a stored Cholesky factor -- at this
   // well-conditioned theta, default settings converge to ~1e-9.
   CHECK(arma::abs(m_cg - m_ex).max() < 1e-5 * arma::stddev(y));
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method iterative: the dense fast path matches the matrix-free path", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg: the dense fast path matches the matrix-free path", "[predictiterative][kriging]") {
   // For a separable kernel and small enough n, predictIterative_impl
   // materializes R once (KrigingImpl::build_separable_cov, shared with
   // Kriging::_logLikelihoodIterative) and solves via BLAS-3 R*V instead of
@@ -144,7 +143,7 @@ TEST_CASE("predict method iterative: the dense fast path matches the matrix-free
   CHECK(arma::abs(s_mf_pc - s_de_pc).max() < 1e-6 * arma::stddev(y));
 }
 
-TEST_CASE("predict method iterative defaults to mean only (stdev empty)", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg defaults to mean only (stdev empty)", "[predictiterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(60, X, y);
@@ -156,8 +155,8 @@ TEST_CASE("predict method iterative defaults to mean only (stdev empty)", "[pred
   CHECK(stdev.n_elem == 0);
 }
 
-TEST_CASE("predict method iterative interpolates the training data", "[predictiterative][kriging]") {
-  // Small n on purpose -- see the sizing comment on the first predict method "iterative" test
+TEST_CASE("predict method cg interpolates the training data", "[predictiterative][kriging]") {
+  // Small n on purpose -- see the sizing comment on the first predict method "cg" test
   // case above (predicts at X itself here, so n_n = n too).
   arma::mat X;
   arma::vec y;
@@ -169,8 +168,8 @@ TEST_CASE("predict method iterative interpolates the training data", "[predictit
   CHECK(stdev.max() < 0.05 * arma::stddev(y));
 }
 
-TEST_CASE("predict method iterative matches predict for a different kernel/trend", "[predictiterative][kriging]") {
-  // Small n/n_n on purpose -- see the sizing comment on the first predict method "iterative"
+TEST_CASE("predict method cg matches predict for a different kernel/trend", "[predictiterative][kriging]") {
+  // Small n/n_n on purpose -- see the sizing comment on the first predict method "cg"
   // test case above.
   arma::mat X;
   arma::vec y;
@@ -194,7 +193,7 @@ TEST_CASE("predict method iterative matches predict for a different kernel/trend
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method iterative rejects wrong dimension and Nugget models", "[predictiterative][kriging]") {
+TEST_CASE("predict method cg rejects wrong dimension and Nugget models", "[predictiterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(50, X, y);
@@ -209,8 +208,7 @@ TEST_CASE("predict method iterative rejects wrong dimension and Nugget models", 
   CHECK_THROWS_AS(pit(knug, Xt, false), std::invalid_argument);
 }
 
-TEST_CASE("predict method iterative with Nystrom preconditioning matches exact predict",
-          "[predictiterative][kriging]") {
+TEST_CASE("predict method cg with Nystrom preconditioning matches exact predict", "[predictiterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(40, X, y);
@@ -221,7 +219,7 @@ TEST_CASE("predict method iterative with Nystrom preconditioning matches exact p
   make_data(10, Xt, yt, 456);
 
   auto [m_ex, s_ex, c, dm, ds] = k.predict(Xt, true, false, false);
-  auto [m_cg, s_cg] = pit(k, Xt, true, "iterative(20)");
+  auto [m_cg, s_cg] = pit(k, Xt, true, "cg(20)");
 
   INFO("max |mean diff| = " << arma::abs(m_cg - m_ex).max());
   INFO("max |stdev diff| = " << arma::abs(s_cg - s_ex).max());
@@ -231,7 +229,7 @@ TEST_CASE("predict method iterative with Nystrom preconditioning matches exact p
   CHECK(arma::abs(s_cg - s_ex).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method iterative with an iterative fit matches exact predict (cache warm start)",
+TEST_CASE("predict method cg with an iterative fit matches exact predict (cache warm start)",
           "[predictiterative][kriging][iterative]") {
   arma::mat X;
   arma::vec y;
@@ -242,7 +240,7 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   params.is_theta_estim = false;
 
   Kriging k_exact(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params);
-  Kriging k_iter(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params, "iterative");
+  Kriging k_iter(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params, "cg");
   REQUIRE(k_iter.is_iterative_light());
 
   arma::mat Xt1, Xt2;
@@ -258,7 +256,7 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   CHECK(arma::abs(s_cg1 - s_ex1).max() < 1e-5 * arma::stddev(y));
 
   // Second call, different X_n, same model/cache -- the cache is read-only
-  // from predict method "iterative"'s point of view (only fit/update write it), so
+  // from predict method "cg"'s point of view (only fit/update write it), so
   // this must be just as accurate as the first call.
   auto [m_ex2, s_ex2, c2, dm2, ds2] = k_exact.predict(Xt2, true, false, false);
   auto [m_cg2, s_cg2] = pit(k_iter, Xt2, 0, 2, 1e-10);
@@ -268,7 +266,7 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   CHECK(arma::abs(s_cg2 - s_ex2).max() < 1e-5 * arma::stddev(y));
 }
 
-TEST_CASE("predict method iterative: neither the mean nor the stdev depends on the preconditioner rank",
+TEST_CASE("predict method cg: neither the mean nor the stdev depends on the preconditioner rank",
           "[predictiterative][kriging]") {
   // Smooth data, long ranges: relative variances about 1e-10. A preconditioner
   // close to R (high rank) stopped the solves early (round-off floor of the
@@ -289,7 +287,7 @@ TEST_CASE("predict method iterative: neither the mean nor the stdev depends on t
     const double sd_floor = std::sqrt(LinearAlgebra::num_nugget * k.sigma2());
 
     arma::vec m_ref, s_ref;
-    for (const char* method : {"iterative(100)", "iterative(200)", "iterative(280)"}) {
+    for (const char* method : {"cg(100)", "cg(200)", "cg(280)"}) {
       auto [m, s] = pit(k, Xt, true, method);
       const double rmse = std::sqrt(arma::mean(arma::square(m - yt)));
       const double cover = arma::mean(arma::conv_to<arma::vec>::from(arma::abs(m - yt) <= 1.96 * s));
@@ -307,7 +305,7 @@ TEST_CASE("predict method iterative: neither the mean nor the stdev depends on t
   }
 }
 
-TEST_CASE("predict method iterative benchmark", "[.benchmark]") {
+TEST_CASE("predict method cg benchmark", "[.benchmark]") {
   arma::mat X;
   arma::vec y;
   make_data(300, X, y);
@@ -318,7 +316,7 @@ TEST_CASE("predict method iterative benchmark", "[.benchmark]") {
   BENCHMARK("Kriging::predict (exact, stored Cholesky) n=300") {
     return k.predict(Xt, true, false, false);
   };
-  BENCHMARK("Kriging::predict method iterative (matrix-free) n=300") {
+  BENCHMARK("Kriging::predict method cg (matrix-free) n=300") {
     return pit(k, Xt, true);
   };
 }

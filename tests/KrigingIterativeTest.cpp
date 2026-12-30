@@ -90,47 +90,46 @@ TEST_CASE("iterative objective spec parsing and validation", "[iterative][krigin
   make_data(25, X, y);
 
   // the rank is the only argument
-  for (const std::string good : {"iterative", "iterative(8)", "iterative(0)", "iterative(1000)"})
+  for (const std::string good : {"cg", "cg(8)", "cg(0)", "cg(1000)"})
     CHECK_NOTHROW(make_fixed_theta_iterative(y, X, good));
-  for (const std::string bad : {"iterative()",
-                                "iterative(x)",
-                                "iterative(-3)",
-                                "iterative(10",
-                                "iterative(8x)",
-                                "iterative(8.5)",
-                                "iterative(8,)",
-                                "iterative(30,8)",
-                                "iterative(30,8,20,2,1e-4,1e-4)"})
+  for (const std::string bad :
+       {"cg()", "cg(x)", "cg(-3)", "cg(10", "cg(8x)", "cg(8.5)", "cg(8,)", "cg(30,8)", "cg(30,8,20,2,1e-4,1e-4)"})
     CHECK_THROWS_AS(make_fixed_theta_iterative(y, X, bad), std::invalid_argument);
-  CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, "iterative(30,8)"),
-                    Catch::Contains("a single argument, the rank"));
-  CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, "exact").predict(X, false, false, false, "iterative(30,8)"),
+  CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, "cg(30,8)"), Catch::Contains("a single argument, the rank"));
+  CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, "exact").predict(X, false, false, false, "cg(30,8)"),
                     Catch::Contains("a single argument, the rank"));
 
+  // former name (never released), and near misses: refused, the error names "cg(rank)"
+  Kriging k_exact = make_fixed_theta_iterative(y, X, "exact");
+  for (const std::string bad : {"iterative", "iterative(8)", "cg8", "cgs"}) {
+    CHECK_THROWS_WITH(make_fixed_theta_iterative(y, X, bad), Catch::Contains("\"cg(rank)\""));
+    CHECK_THROWS_WITH(k_exact.predict(X, false, false, false, bad), Catch::Contains("\"cg(rank)\""));
+  }
+
   // defaults: 30 probes, rank min(n, 200) at fit, min(n / 2, 200) at predict
-  const Kriging::IterativeSpec def = Kriging::parse_iterative_method("iterative");
+  const Kriging::IterativeSpec def = Kriging::parse_iterative_method("cg");
   CHECK(def.nprobe == 30);
   CHECK(def.fit_rank(1000) == 200);
   CHECK(def.fit_rank(150) == 150);
   CHECK(def.predict_rank(1000) == 200);
   CHECK(def.predict_rank(150) == 75);
-  CHECK(Kriging::parse_iterative_method("iterative(0)").fit_rank(1000) == 0);
-  CHECK(Kriging::parse_iterative_method("iterative(0)").predict_rank(1000) == 0);
-  CHECK(Kriging::parse_iterative_method("iterative(400)").predict_rank(1000) == 400);
+  CHECK(Kriging::parse_iterative_method("cg(0)").fit_rank(1000) == 0);
+  CHECK(Kriging::parse_iterative_method("cg(0)").predict_rank(1000) == 0);
+  CHECK(Kriging::parse_iterative_method("cg(400)").predict_rank(1000) == 400);
 
-  // method "iterative": noise model None and objective "LL" only, explicit errors
+  // method "cg": noise model None and objective "LL" only, explicit errors
   Kriging knug("matern5_2", Kriging::NoiseModel::Nugget);
-  CHECK_THROWS_AS(knug.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "iterative(8)"),
+  CHECK_THROWS_AS(knug.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "cg(8)"),
                   std::invalid_argument);
   Kriging kloo("matern5_2");
-  CHECK_THROWS_AS(kloo.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LOO", {}, "iterative(8)"),
+  CHECK_THROWS_AS(kloo.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LOO", {}, "cg(8)"),
                   std::invalid_argument);
-  CHECK_THROWS_AS(kloo.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LMP", {}, "iterative(8)"),
+  CHECK_THROWS_AS(kloo.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LMP", {}, "cg(8)"),
                   std::invalid_argument);
 
   // canonical method string
-  CHECK(make_fixed_theta_iterative(y, X, "iterative").method() == "iterative");
-  CHECK(make_fixed_theta_iterative(y, X, "iterative( 8 )").method() == "iterative(8)");
+  CHECK(make_fixed_theta_iterative(y, X, "cg").method() == "cg");
+  CHECK(make_fixed_theta_iterative(y, X, "cg( 8 )").method() == "cg(8)");
 }
 
 TEST_CASE("iterative: a looser CG tolerance costs no accuracy", "[iterative][kriging]") {
@@ -296,7 +295,7 @@ TEST_CASE("iterative analytic gradient approximately matches finite differences"
   }
 }
 
-TEST_CASE("iterative(rank) Nystrom-preconditioned CG matches the unpreconditioned objective/gradient",
+TEST_CASE("cg(rank) Nystrom-preconditioned CG matches the unpreconditioned objective/gradient",
           "[iterative][kriging]") {
   // The preconditioner changes both stochastic estimators: the log-determinant
   // is logdetP_pc + SLQ(Rtilde) instead of SLQ(R), and the trace of the gradient
@@ -371,8 +370,8 @@ TEST_CASE("iterative(rank) Nystrom-preconditioned CG matches the unpreconditione
   CHECK(arma::norm(grad_many - grad_exact) < 0.02 * arma::norm(grad_exact));
 }
 
-TEST_CASE("iterative(rank): the Nystrom preconditioner is applied to the SLQ log-determinant", "[iterative][kriging]") {
-  // With method "iterative(rank)" the SLQ Lanczos runs on the
+TEST_CASE("cg(rank): the Nystrom preconditioner is applied to the SLQ log-determinant", "[iterative][kriging]") {
+  // With method "cg(rank)" the SLQ Lanczos runs on the
   // whitened Rtilde = L^-1 R L^-T (L L' = P = D + U U', LinearAlgebra::
   // WoodburyFactorization::whitenL/whitenLt), and log|P| is added back
   // exactly (LinearAlgebra::woodbury_logdet). The identity
@@ -455,7 +454,7 @@ TEST_CASE("iterative: the dense fast path matches the matrix-free path", "[itera
   CHECK(std::abs(llp_mf - llp_de) < 1e-6 * std::abs(llp_mf) + 1e-6);
 }
 
-// The "light fit" flag (and everything gated behind it: predict method "iterative" routing,
+// The "light fit" flag (and everything gated behind it: predict method "cg" routing,
 // blocking simulate/update/save) is set on BOTH the multistart-BFGS commit
 // path and the optim="none" fixed-theta commit path -- exactly like
 // m_nystrom_light (iterative has no exact-commit toggle, unlike
@@ -470,10 +469,10 @@ TEST_CASE("iterative fit is a permanent light fit: no exact factorization", "[it
   arma::vec y;
   make_data(15, X, y);
 
-  Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "iterative(6)");
+  Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "cg(6)");
   CHECK(k.iterative_nprobe() == 30);
   CHECK(k.is_iterative_light());
-  CHECK(k.method() == "iterative(6)");
+  CHECK(k.method() == "cg(6)");
 
   arma::mat Xt;
   arma::vec yt;
@@ -481,15 +480,15 @@ TEST_CASE("iterative fit is a permanent light fit: no exact factorization", "[it
 
   // explicit method: no implicit switch from the exact predictor
   CHECK_THROWS_AS(k.predict(Xt, true, false, false), std::runtime_error);
-  auto [m_cg, s_cg, c_cg, dm_cg, ds_cg] = k.predict(Xt, true, false, false, "iterative");
+  auto [m_cg, s_cg, c_cg, dm_cg, ds_cg] = k.predict(Xt, true, false, false, "cg");
   CHECK(m_cg.is_finite());
   CHECK(s_cg.is_finite());
   // the fitted spec string is accepted as is
   auto [m_cg2, s_cg2, c_cg2, dm_cg2, ds_cg2] = k.predict(Xt, true, false, false, k.method());
   CHECK(arma::approx_equal(m_cg, m_cg2, "absdiff", 1e-12));
 
-  CHECK_THROWS_AS(k.predict(Xt, true, true, false, "iterative"), std::invalid_argument);  // return_cov
-  CHECK_THROWS_AS(k.predict(Xt, true, false, true, "iterative"), std::invalid_argument);  // return_deriv
+  CHECK_THROWS_AS(k.predict(Xt, true, true, false, "cg"), std::invalid_argument);  // return_cov
+  CHECK_THROWS_AS(k.predict(Xt, true, false, true, "cg"), std::invalid_argument);  // return_deriv
 }
 
 TEST_CASE("iterative fit: simulate / update_simulate / LOO / LMP raise, save / load round trip",
@@ -498,14 +497,14 @@ TEST_CASE("iterative fit: simulate / update_simulate / LOO / LMP raise, save / l
   arma::vec y;
   make_data(15, X, y);
 
-  Kriging k = make_fixed_theta_iterative(y, X, "iterative(4)");
+  Kriging k = make_fixed_theta_iterative(y, X, "cg(4)");
   REQUIRE(k.is_iterative_light());
 
   CHECK_THROWS_AS(k.simulate(5, 123, X), std::runtime_error);
-  CHECK_THROWS_AS(k.simulate(5, 123, X, "iterative"), std::invalid_argument);
+  CHECK_THROWS_AS(k.simulate(5, 123, X, "cg"), std::invalid_argument);
   CHECK_THROWS_AS(k.update_simulate(y.head(2), X.head_rows(2)), std::runtime_error);
-  CHECK_THROWS_AS(k.leaveOneOut("iterative"), std::invalid_argument);
-  CHECK_THROWS_AS(k.logMargPost("iterative"), std::invalid_argument);
+  CHECK_THROWS_AS(k.leaveOneOut("cg"), std::invalid_argument);
+  CHECK_THROWS_AS(k.logMargPost("cg"), std::invalid_argument);
 
   // the method spec is stored: probes and preconditioner landmarks are rebuilt identically
   const std::string file = "KrigingIterativeTest_save.json";
@@ -514,17 +513,17 @@ TEST_CASE("iterative fit: simulate / update_simulate / LOO / LMP raise, save / l
   std::remove(file.c_str());
   CHECK(kl.is_iterative_light());
   CHECK(kl.method() == k.method());
-  CHECK(kl.logLikelihood("iterative") == Approx(k.logLikelihood("iterative")).epsilon(1e-10));
+  CHECK(kl.logLikelihood("cg") == Approx(k.logLikelihood("cg")).epsilon(1e-10));
   arma::mat Xt;
   arma::vec yt;
   make_data(8, Xt, yt, 456);
-  auto [m1, s1, c1, d1, e1] = k.predict(Xt, true, false, false, "iterative");
-  auto [m2, s2, c2, d2, e2] = kl.predict(Xt, true, false, false, "iterative");
+  auto [m1, s1, c1, d1, e1] = k.predict(Xt, true, false, false, "cg");
+  auto [m2, s2, c2, d2, e2] = kl.predict(Xt, true, false, false, "cg");
   CHECK(arma::approx_equal(m1, m2, "absdiff", 1e-6));
   CHECK(arma::approx_equal(s1, s2, "absdiff", 1e-6));
 }
 
-TEST_CASE("predict method iterative on an exact fit matches the exact predictor", "[iterative][kriging]") {
+TEST_CASE("predict method cg on an exact fit matches the exact predictor", "[iterative][kriging]") {
   arma::mat X;
   arma::vec y;
   make_data(30, X, y);
@@ -533,7 +532,7 @@ TEST_CASE("predict method iterative on an exact fit matches the exact predictor"
   arma::vec yt;
   make_data(8, Xt, yt, 456);
   auto [m_ex, s_ex, c_ex, dm_ex, ds_ex] = k.predict(Xt, true, false, false);
-  auto [m_it, s_it, c_it, dm_it, ds_it] = k.predict(Xt, true, false, false, "iterative");
+  auto [m_it, s_it, c_it, dm_it, ds_it] = k.predict(Xt, true, false, false, "cg");
   CHECK(arma::abs(m_it - m_ex).max() < 1e-5 * arma::stddev(y));
   CHECK(arma::abs(s_it - s_ex).max() < 1e-3 * arma::stddev(y));
 }
@@ -556,7 +555,7 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
   arma::vec y;
   make_data(10, X, y);
 
-  Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "iterative(8)");
+  Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "cg(8)");
   REQUIRE(k.is_iterative_light());
   const arma::uword n0 = k.X().n_rows;
 
@@ -573,11 +572,11 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
     CHECK(k.y().n_elem == n0 + 3);
     CHECK(arma::approx_equal(k.theta(), theta_before, "absdiff", 1e-12));  // theta untouched
 
-    // predict method "iterative" should still give finite, sane predictions after the update.
+    // predict method "cg" should still give finite, sane predictions after the update.
     arma::mat Xt;
     arma::vec yt;
     make_data(6, Xt, yt, 321);
-    auto [m_pred, s_pred, m_pred_cov, m_pred_dm, m_pred_ds] = k.predict(Xt, true, false, false, "iterative");
+    auto [m_pred, s_pred, m_pred_cov, m_pred_dm, m_pred_ds] = k.predict(Xt, true, false, false, "cg");
     CHECK(m_pred.n_elem == 6);
     CHECK(m_pred.is_finite());
     CHECK(s_pred.is_finite());
@@ -592,7 +591,7 @@ TEST_CASE("iterative update() extends the fit without a full re-fit", "[iterativ
     arma::mat Xt;
     arma::vec yt;
     make_data(6, Xt, yt, 321);
-    auto [m_pred, s_pred, m_pred_cov, m_pred_dm, m_pred_ds] = k.predict(Xt, true, false, false, "iterative");
+    auto [m_pred, s_pred, m_pred_cov, m_pred_dm, m_pred_ds] = k.predict(Xt, true, false, false, "cg");
     CHECK(m_pred.n_elem == 6);
     CHECK(m_pred.is_finite());
     CHECK(s_pred.is_finite());
@@ -636,23 +635,22 @@ TEST_CASE("iterative update() warm start does not change the converged answer", 
   CHECK(arma::approx_equal(k_seq.beta(), k_direct.beta(), "absdiff", 1e-4));
   CHECK(std::abs(k_seq.sigma2() - k_direct.sigma2()) < 1e-4 * k_direct.sigma2());
 
-  // predict method "iterative" from the warm-started sequential model should also
+  // predict method "cg" from the warm-started sequential model should also
   // agree with the directly-fitted one at a handful of query points.
   arma::mat Xt;
   arma::vec yt;
   make_data(5, Xt, yt, 555);
-  auto [m_seq, s_seq, m_seq_cov, m_seq_dm, m_seq_ds] = k_seq.predict(Xt, true, false, false, "iterative");
-  auto [m_direct, s_direct, m_direct_cov, m_direct_dm, m_direct_ds]
-      = k_direct.predict(Xt, true, false, false, "iterative");
+  auto [m_seq, s_seq, m_seq_cov, m_seq_dm, m_seq_ds] = k_seq.predict(Xt, true, false, false, "cg");
+  auto [m_direct, s_direct, m_direct_cov, m_direct_dm, m_direct_ds] = k_direct.predict(Xt, true, false, false, "cg");
   CHECK(arma::approx_equal(m_seq, m_direct, "absdiff", 1e-3));
 }
 
-TEST_CASE("iterative at a fixed theta: predict method iterative is broadly consistent with the exact MLE",
+TEST_CASE("iterative at a fixed theta: predict method cg is broadly consistent with the exact MLE",
           "[iterative][kriging]") {
   // Fixed theta, optim="none" (which now also sets the light flag -- see the
   // cross-optim regression test below -- so k.predict() would work here too;
-  // predict method "iterative" is called directly anyway to isolate the CG-based
-  // beta/sigma2 estimation + predict method "iterative"'s own accuracy, already covered
+  // predict method "cg" is called directly anyway to isolate the CG-based
+  // beta/sigma2 estimation + predict method "cg"'s own accuracy, already covered
   // in isolation by KrigingPredictIterativeTest, from Optim.cpp's free-fit
   // convergence behaviour, which on this deterministic test function is
   // prone to the well-documented GP-MLE degeneracy (see docs/math/Nystrom.md's
@@ -670,7 +668,7 @@ TEST_CASE("iterative at a fixed theta: predict method iterative is broadly consi
   arma::vec yt;
   make_data(20, Xt, yt, 789);
 
-  auto [m_it, s_it, m_it_cov, m_it_dm, m_it_ds] = k.predict(Xt, true, false, false, "iterative");
+  auto [m_it, s_it, m_it_cov, m_it_dm, m_it_ds] = k.predict(Xt, true, false, false, "cg");
   auto [m_ex, s_ex, c2, d3, d4] = k_exact.predict(Xt, true, false, false);
 
   INFO("max |mean diff| = " << arma::abs(m_it - m_ex).max());
@@ -702,12 +700,12 @@ TEST_CASE("iterative honors optim=none identically to optim=BFGS", "[iterative][
   params.theta = arma::mat(1, X.n_cols, arma::fill::value(0.3));
   params.is_theta_estim = (optim != "none");  // optim="none" requires a fixed theta
 
-  Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, optim, "LL", params, "iterative(6)");
+  Kriging k(y, X, "matern5_2", Trend::RegressionModel::Constant, false, optim, "LL", params, "cg(6)");
   CHECK(k.is_iterative_light());
 
   // no exact factorization, however the fit was reached
   CHECK_THROWS_AS(k.predict(Xt, true, false, false), std::runtime_error);
-  auto [m_cg, s_cg, m_cg_cov, m_cg_dm, m_cg_ds] = k.predict(Xt, true, false, false, "iterative");
+  auto [m_cg, s_cg, m_cg_cov, m_cg_dm, m_cg_ds] = k.predict(Xt, true, false, false, "cg");
   CHECK(m_cg.is_finite());
   CHECK(s_cg.is_finite());
   CHECK_THROWS_AS(k.simulate(3, 123, Xt.rows(0, 2), false), std::runtime_error);
@@ -770,11 +768,11 @@ TEST_CASE("iterative: the default gradient follows the exact one on ill-conditio
     }
     return e;
   };
-  CHECK(worst(200, 2, {0.2, 0.5, 1.0, 2.0, 5.0, 9.9}, "iterative") < 0.15);
-  CHECK(worst(500, 5, {9.9}, "iterative") < 0.15);
+  CHECK(worst(200, 2, {0.2, 0.5, 1.0, 2.0, 5.0, 9.9}, "cg") < 0.15);
+  CHECK(worst(500, 5, {9.9}, "cg") < 0.15);
   // CG at the round-off floor: a residual replacement that kept the search
   // direction made it diverge (relative error 1e10 here)
-  CHECK(worst(400, 2, {2.0}, "iterative(100)") < 0.15);
+  CHECK(worst(400, 2, {2.0}, "cg(100)") < 0.15);
   LinearAlgebra::set_cg_warning(true);
 }
 
@@ -783,7 +781,7 @@ TEST_CASE("fit raises when the objective is not finite, instead of leaving theta
   arma::vec y;
   make_data(30, X, y);
   y *= 1e160;  // y'y overflows
-  for (const std::string method : {"exact", "iterative"}) {
+  for (const std::string method : {"exact", "cg"}) {
     INFO(method);
     CHECK_THROWS(Kriging(
         y, X, "matern5_2", Trend::RegressionModel::Constant, false, "BFGS", "LL", Kriging::Parameters{}, method));

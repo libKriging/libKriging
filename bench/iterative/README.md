@@ -1,4 +1,4 @@
-# Method `"iterative(rank)"` against exact and GPyTorch, n x d
+# Method `"cg(rank)"` against exact and GPyTorch, n x d
 
 Smooth noise-free function (`one.py: f`), tensor-product Matern 5/2, constant trend, one optimizer
 start, float64, CPU, **1 thread per fit** (4 fits at a time on 4 cores), one design per (n, d),
@@ -11,10 +11,10 @@ their defaults.
         --methods "iterative(30,200)" "iterative(30,300,60)" --timeout 55   # interrupted: d = 10, n = 1000 missing
     python3 ablation.py 500 <d> out.csv                                # results_ablation.csv, fixed theta
 
-**Notation**: `"iterative(rank)"` is now the only argument (30 probes, 60 Lanczos steps, the rest fixed).
-The tables and CSV files below use the former `iterative(probes,rank,lanczos_steps,...)`, 20 Lanczos steps
+**Notation**: the method is now `"cg"` / `"cg(rank)"`, the rank its only argument (30 probes, 60 Lanczos steps, the rest fixed).
+The tables and CSV files below use the former name and arguments, `iterative(probes,rank,lanczos_steps,...)`, 20 Lanczos steps
 by default, refused today: run them again at commit 17937736 (`ablation.py`, removed since, is there too).
-`iterative(30,200)` below is close to today's `"iterative(200)"`. `rank_probes.cpp` still varies them all.
+`iterative(30,200)` below is close to today's `"cg(200)"`. `rank_probes.cpp` still varies them all.
 
 `results_ablation.csv`: d = 2 is incomplete (stopped after 100 s); use d = 5 and 10.
 

@@ -284,7 +284,7 @@ int lk_warp_kriging_predict(void* ptr,
                             double* cov_out,
                             double* mean_deriv_out,
                             double* stdev_deriv_out,
-                            const char* method); /* "exact" (NULL), "iterative" or "iterative(rank)" */
+                            const char* method); /* "exact" (NULL), "cg" or "cg(rank)" */
 
 /* with_noise: observation-noise VARIANCES (raw y scale, like the fit's noise),
  * noise_n = 1 (common) or m (one per row of X_n); NULL / noise_n = 0 for no
@@ -415,7 +415,7 @@ int lk_mlp_kriging_predict(void* ptr,
                            double* cov_out,
                            double* mean_deriv_out,
                            double* stdev_deriv_out,
-                           const char* method); /* "exact" (NULL), "iterative" or "iterative(rank)" */
+                           const char* method); /* "exact" (NULL), "cg" or "cg(rank)" */
 
 /* with_noise: observation-noise VARIANCES (raw y scale, like the fit's noise),
  * noise_n = 1 (common) or m (one per row of X_n); NULL / noise_n = 0 for no

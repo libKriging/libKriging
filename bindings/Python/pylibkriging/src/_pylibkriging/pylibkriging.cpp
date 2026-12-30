@@ -271,7 +271,7 @@ ValueError: use objective="LL" with method="vecchia(m)" / "nystrom(k)".)pbdoc")
            py::arg("method") = "exact",
            R"pbdoc(Prediction at X. method: "exact" (default, needs a method="exact" fit),
 "vecchia" / "vecchia(m)" (local Vecchia predictor, usable after any fit), "nystrom" (needs a
-method="nystrom" fit) or "iterative" / "iterative(rank)" (matrix-free conjugate gradient, usable
+method="nystrom" fit) or "cg" / "cg(rank)" (matrix-free conjugate gradient, usable
 after any fit without noise); the approximate methods return mean / stdev only. Nothing is
 chosen implicitly: on a Vecchia, Nystrom or iterative fit, "exact" raises.)pbdoc")
       .def_static("subsetOfData",
@@ -511,7 +511,7 @@ VARIANCES, like fit's noise).)pbdoc")
            py::arg("return_cov") = false,
            py::arg("return_deriv") = false,
            py::arg("method") = "exact",
-           R"pbdoc(Prediction at X. method: "exact" (default) or "iterative" / "iterative(rank)" (matrix-free
+           R"pbdoc(Prediction at X. method: "exact" (default) or "cg" / "cg(rank)" (matrix-free
 conjugate gradient on the warped inputs, mean / stdev only, no per-point noise).)pbdoc")
       .def("simulate",
            &PyWarpKriging::simulate,
@@ -615,7 +615,7 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
            py::arg("return_cov") = false,
            py::arg("return_deriv") = false,
            py::arg("method") = "exact",
-           R"pbdoc(Prediction at X. method: "exact" (default) or "iterative" / "iterative(rank)" (matrix-free
+           R"pbdoc(Prediction at X. method: "exact" (default) or "cg" / "cg(rank)" (matrix-free
 conjugate gradient on the warped inputs, mean / stdev only, no per-point noise).)pbdoc")
       .def("simulate",
            &PyMLPKriging::simulate,

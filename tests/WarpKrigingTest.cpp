@@ -222,11 +222,11 @@ static void test_continuous_kumaraswamy() {
 //  Test 3: categorical-only
 // ==========================================================================
 // ==========================================================================
-//  predict(..., method "iterative(rank)") matches the exact predict
+//  predict(..., method "cg(rank)") matches the exact predict
 //  (matrix-free CG on the warped inputs vs Cholesky)
 // ==========================================================================
 static void test_predict_iterative() {
-  std::cout << "=== WarpKriging: predict method iterative matches predict() ===" << std::endl;
+  std::cout << "=== WarpKriging: predict method cg matches predict() ===" << std::endl;
 
   arma::vec X_train = arma::linspace(0.01, 0.99, 8);
   arma::mat X_mat(X_train.n_elem, 1);
@@ -248,7 +248,7 @@ static void test_predict_iterative() {
 
   auto [mean_ex, stdev_ex, _cov, _md, _sd] = model.predict(xp, true, false);
   // converged CG (250 n iterations, tol 1e-12): the formulas, not the default budget, are checked
-  auto [mean_cg, stdev_cg, _c2, _m2, _s2] = model.predict(xp, true, false, false, "iterative");
+  auto [mean_cg, stdev_cg, _c2, _m2, _s2] = model.predict(xp, true, false, false, "cg");
 
   double mean_err = arma::abs(mean_cg - mean_ex).max();
   double stdev_err = arma::abs(stdev_cg - stdev_ex).max();
@@ -269,7 +269,7 @@ static void test_predict_iterative() {
 
   bool threw = false;
   try {
-    model.predict(xp, true, true, false, "iterative");  // return_cov: exact only
+    model.predict(xp, true, true, false, "cg");  // return_cov: exact only
   } catch (const std::invalid_argument&) {
     threw = true;
   }

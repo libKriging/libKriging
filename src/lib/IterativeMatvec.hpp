@@ -1,7 +1,7 @@
 #ifndef LIBKRIGING_SRC_LIB_ITERATIVEMATVEC_HPP
 #define LIBKRIGING_SRC_LIB_ITERATIVEMATVEC_HPP
 // Private (not installed): matrix-free products of the iterative method
-// (method "iterative": CG solves, SLQ log-determinant, Hutchinson gradient).
+// (method "cg": CG solves, SLQ log-determinant, Hutchinson gradient).
 //
 //   symmetric_pair_sum(n, dimX, ncols, [&](i, j, dx, acc) { ... });
 //

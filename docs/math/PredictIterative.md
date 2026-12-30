@@ -1,4 +1,4 @@
-# Matrix-free conjugate-gradient prediction (`predict(..., method="iterative")`)
+# Matrix-free conjugate-gradient prediction (`predict(..., method="cg")`)
 
 ## Idea
 
@@ -8,7 +8,7 @@ from a stored dense O(n²) Cholesky factor -- fast to reuse across many
 `predict` calls, but O(n²) memory, and it has to have been computed and
 kept resident in the first place.
 
-`predict(..., method="iterative")` is a predict-*only* alternative: it solves `R x = v` with
+`predict(..., method="cg")` is a predict-*only* alternative: it solves `R x = v` with
 conjugate gradient (`LinearAlgebra::conjugateGradientBatched`) instead of a
 stored factor -- matrix-free by default (evaluating `R * p` on the fly,
 O(n²) time per matvec, O(n) memory, R itself never materialized), or
@@ -22,7 +22,7 @@ an otherwise ordinary exact fit.
 
 ```cpp
 Kriging model(y, X, "matern5_2");  // ordinary exact fit
-auto [mean, stdev, cov, dm, ds] = model.predict(Xnew, true, false, false, "iterative");  // matrix-free predict
+auto [mean, stdev, cov, dm, ds] = model.predict(Xnew, true, false, false, "cg");  // matrix-free predict
 ```
 
 Also available on `WarpKriging`/`MLPKriging` (`predict(..., method)`, same semantics)
@@ -78,9 +78,9 @@ model with a per-point noise channel (`m_noise` non-empty).
   as GPyTorch's pivoted-Cholesky preconditioner: fewer CG iterations needed to
   reach `tol` on the typically ill-conditioned R, at a one-time O(n·rank²) setup
   cost. Rank `min(200, n/2)` by default, kept if it captures enough of R (see
-  *Current limitations*); `"iterative(rank)"` forces it. Since the iterative
+  *Current limitations*); `"cg(rank)"` forces it. Since the iterative
   predictor is only ever called at one fixed θ*, the factor is built once per
-  call and doesn't need the fixed-landmark-set machinery `nystrom(k)`/`iterative`
+  call and doesn't need the fixed-landmark-set machinery `nystrom(k)`/`cg`
   use to stay smooth across varying θ.
 - **Refinement**: the preconditioned solves run in the whitened coordinates
   of `P = U U' + δI`, whose round-off floor grows as `1/δ`: with a high
@@ -100,13 +100,13 @@ model with a per-point noise channel (`m_noise` non-empty).
   for a separable kernel (`gauss`/`exp`/`matern3_2`/`matern5_2`) and an `n`
   whose dense `n×n` `R` fits a memory budget (`LinearAlgebra::set_iterative_dense_max_mb`,
   default 6144 MiB; `0` forces matrix-free), `R` is materialized ONCE per
-  `predict(..., method="iterative")` call and every CG iteration becomes a BLAS-3 `R·V`
+  `predict(..., method="cg")` call and every CG iteration becomes a BLAS-3 `R·V`
   instead of a fresh covariance sweep -- all of the mean solve, the
   per-point stdev solves, and the GLS-correction solve share it. Measured
   ~40x faster at `n=4000` (50.7s → 1.3s) with results unchanged to ~1e-7;
   skipped when a GPU backend is bound (it has its own dense fast path, next).
 - **Dense fast path (CUDA)**: `LinearAlgebraCuda::conjugateGradient`
-  materializes `R` once per `predict(..., method="iterative")` call (its own
+  materializes `R` once per `predict(..., method="cg")` call (its own
   `build_cov_kernel` + `cublasDgemm`, governed by
   `Gpu::set_dense_max_mb`, default 4096 MiB) instead of
   recomputing every covariance entry's transcendentals on every CG
@@ -114,7 +114,7 @@ model with a per-point noise channel (`m_noise` non-empty).
   build over): ~1.4x at `n≤1000` up to ~3x at `n=4000` in this project's
   own measurements, on top of the CUDA backend's existing per-iteration
   launch/host-sync savings. See [IterativePerformance.md](../dev/IterativePerformance.md#execution-paths)
-  for the same fast path applied to `iterative`'s objective/gradient,
+  for the same fast path applied to `cg`'s objective/gradient,
   where the effect is much larger (~25x at `n=2000`) because that path
   runs many more matvecs per evaluation (SLQ Lanczos + multiple CG solves)
   to amortize the build over.
@@ -128,17 +128,17 @@ Kriging model(y, X, "matern5_2");
 
 // Mean only (cheap: one shared CG solve, same asymptotic cost class as
 // the exact predictor's O(n^2), just with a larger constant).
-auto [mean, s0, c0, d0, e0] = model.predict(Xnew, false, false, false, "iterative");
+auto [mean, s0, c0, d0, e0] = model.predict(Xnew, false, false, false, "cg");
 
 // Mean + stdev (one extra CG solve PER point in Xnew).
-auto [mean2, stdev, c1, d1, e1] = model.predict(Xnew, true, false, false, "iterative");
+auto [mean2, stdev, c1, d1, e1] = model.predict(Xnew, true, false, false, "cg");
 
 // Nystrom preconditioner of rank 400 (default: automatic, at most 200): fewer
 // iterations on an ill-conditioned R, at a one-time O(n*400^2) setup cost.
-auto [mean3, stdev3, c2, d2, e2] = model.predict(Xnew, true, false, false, "iterative(400)");
+auto [mean3, stdev3, c2, d2, e2] = model.predict(Xnew, true, false, false, "cg(400)");
 ```
 
-On an iterative fit, `"iterative"` uses the fitted rank.
+On an iterative fit, `"cg"` uses the fitted rank.
 
 ## Current limitations
 
@@ -147,7 +147,7 @@ On an iterative fit, `"iterative"` uses the fitted rank.
   q; prefer the exact `predict` when a factorization is resident.
 - Without a rank in the method, an automatic Nystrom
   preconditioner of rank `min(200, n/2)` is built and kept only when it captures enough
-  of R (`LinearAlgebra::set_cg_auto_precond`); `"iterative(0)"`: none.
+  of R (`LinearAlgebra::set_cg_auto_precond`); `"cg(0)"`: none.
 
 ## See also
 

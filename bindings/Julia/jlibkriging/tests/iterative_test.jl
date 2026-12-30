@@ -3,7 +3,7 @@ using Test
 std_y(v) = sqrt(sum((v .- sum(v) / length(v)) .^ 2) / (length(v) - 1))
 using jlibkriging
 
-# Method "iterative(rank)": matrix-free fit / predict (CG, SLQ log-determinant),
+# Method "cg(rank)": matrix-free fit / predict (CG, SLQ log-determinant),
 # objective "LL" and noise model None only; Gpu and LinearAlgebra settings.
 
 f2d(x1, x2) = sin(3 * x1) + cos(5 * x2) + x1 * x2
@@ -12,30 +12,30 @@ X = hcat(mod.(0.3819660 .* (1:n), 1.0), mod.(0.7548777 .* (1:n), 1.0))
 y = f2d.(X[:, 1], X[:, 2])
 Xn = [0.15 0.3; 0.45 0.6; 0.75 0.2]
 
-@testset "predict method iterative on an exact fit" begin
+@testset "predict method cg on an exact fit" begin
     # fixed moderate theta: a free fit on this noise-free function drifts to a
     # near-singular R (theta ~ 3-6) where CG does not reach its tolerance
     k = Kriging(y, X, "matern5_2"; optim="none", theta=[0.1, 0.1], is_theta_estim=false)
     pe = predict(k, Xn; return_stdev=true)
-    pc = predict(k, Xn; return_stdev=true, method="iterative")
+    pc = predict(k, Xn; return_stdev=true, method="cg")
     @test maximum(abs.(pe.mean .- pc.mean)) < 1e-5 * std_y(y)
     @test maximum(abs.(pe.stdev .- pc.stdev)) < 1e-4 * std_y(y)
 end
 
 @testset "iterative fit" begin
-    k = Kriging(y, X, "matern5_2"; optim="BFGS", method="iterative(8)")
-    @test method(k) == "iterative(8)"
-    p = predict(k, Xn; method="iterative")
+    k = Kriging(y, X, "matern5_2"; optim="BFGS", method="cg(8)")
+    @test method(k) == "cg(8)"
+    p = predict(k, Xn; method="cg")
     @test all(isfinite, p.mean)
-    @test isfinite(log_likelihood(k; method="iterative"))
+    @test isfinite(log_likelihood(k; method="cg"))
     @test_throws Exception predict(k, Xn)  # no exact factorization
-    @test_throws Exception Kriging(y, X, "matern5_2"; objective="LOO", method="iterative")
+    @test_throws Exception Kriging(y, X, "matern5_2"; objective="LOO", method="cg")
 end
 
-@testset "WarpKriging predict method iterative" begin
+@testset "WarpKriging predict method cg" begin
     w = WarpKriging(y, X, ["kumaraswamy", "kumaraswamy"], "matern5_2"; optim="none", theta=[0.3, 0.3])
     pe = predict(w, Xn; return_stdev=true)
-    pc = predict(w, Xn; return_stdev=true, method="iterative")
+    pc = predict(w, Xn; return_stdev=true, method="cg")
     @test maximum(abs.(pe.mean .- pc.mean)) < 1e-4 * std_y(y)
 end
 

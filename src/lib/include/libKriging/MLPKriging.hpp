@@ -125,7 +125,7 @@ class MLPKriging {
                                                                                               bool return_deriv
                                                                                               = false) const;
 
-  /// Prediction with an explicit method: "exact" or "iterative(rank)" (see WarpKriging::predict)
+  /// Prediction with an explicit method: "exact" or "cg(rank)" (see WarpKriging::predict)
   LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::mat>
   predict(const arma::mat& X_n, bool return_stdev, bool return_cov, bool return_deriv, const std::string& method) const;
 

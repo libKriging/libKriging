@@ -106,7 +106,7 @@ option(ENABLE_COVERAGE "Enable coverage target" OFF)
 option(ENABLE_MEMCHECK "Enable memcheck on tests" OFF)
 option(SANITIZE "Enable sanitize feature" OFF) # could be THREAD, ADDRESS or LEAK
 option(LBFGSB_SHOW_BUILD OFF)
-# GPU acceleration of the iterative method (method "iterative(...)"), one
+# GPU acceleration of the iterative method (method "cg(...)"), one
 # option per backend, each ON / OFF / AUTO (AUTO: enabled iff its toolchain --
 # and, for HIP, an AMD GPU -- is found at configure time). Default OFF for
 # every backend: the default build and the published packages are CPU only;

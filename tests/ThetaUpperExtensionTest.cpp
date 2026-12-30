@@ -103,7 +103,7 @@ TEST_CASE("theta upper bound: extended for the iterative fit too", "[thetaupper]
     Kriging::Parameters p;
     p.theta = start;
     Kriging k("matern5_2");
-    k.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", p, "iterative");
+    k.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", p, "cg");
     return std::make_pair(arma::vec(k.theta() / range), std::get<0>(k.logLikelihoodFun(k.theta(), false, false)));
   };
   const auto before = run(0.0);
