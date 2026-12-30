@@ -28,7 +28,7 @@ Changes after 2.0.0-rc6. At the 2.0.0 release, the entries of this section are m
   `MLPKriging`. `Kriging::logLikelihoodIterativeFun`, `iterative_nprobe`, `is_iterative_light`,
   `iterative_cg_converged`. The matrix-vector products run under the thread budget with a
   result independent of the number of threads. The fit is preconditioned (Nystrom, rank
-  `min(n, 100)` unless `precond_rank` is given, 0: none) and the trace of the gradient is
+  `min(n, 200)` unless `precond_rank` is given, 0: none) and the trace of the gradient is
   estimated in the preconditioner's coordinates: within a few percent of the exact gradient up to
   cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
   (`Optim::set_theta_upper_limit_factor`).

@@ -668,6 +668,8 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   // single precision: not with the preconditioner (see Kriging::_logLikelihoodIterative)
   if (!gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType))
     LK_PRED_GPU_BIND(LinearAlgebraMetal);
+  if (gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled())
+    gpuRmul = nullptr;  // residuals below in double precision, on the host
 #endif
 #undef LK_PRED_GPU_BIND
 
@@ -708,6 +710,44 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
     if (gpuCgSolve)
       return gpuCgSolve(B, solve_tol, x0);
     return LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, solve_tol, nullptr, nullptr, x0);
+  };
+
+  // True residual B - (R + nugget I) V
+  const auto residual = [&](const arma::mat& V, const arma::mat& B) -> arma::mat {
+    return gpuRmul ? arma::mat(B - gpuRmul(V) - nugget * V) : arma::mat(B - RmulBatched(V));
+  };
+
+  // cgSolve, then iterative refinement of the preconditioned solves. The
+  // round-off floor of cgSolve is relative to its right-hand side and grows as
+  // the preconditioner gets closer to R (delta small): it can stop the solve
+  // well above solve_tol. Solving again for the true residual makes this floor
+  // relative to what is left. Stops at solve_tol (whitened residual), or when a
+  // pass no longer halves the residual.
+  const auto cgSolveRefined = [&](const arma::mat& B, double solve_tol, const arma::mat* x0 = nullptr) -> arma::mat {
+    arma::mat V = cgSolve(B, solve_tol, x0);
+    if (!woodbury_pc)
+      return V;
+    const auto colnorms = [&](const arma::mat& A) -> arma::rowvec {
+      return arma::sqrt(arma::sum(arma::square(woodbury_pc->whitenL(A)), 0));
+    };
+    const arma::rowvec bnorm = arma::clamp(colnorms(B), 1e-300, arma::datum::inf);
+    const double pass_tol = std::max(solve_tol, 1e-4);
+    arma::mat Res = residual(V, B);
+    double rel = arma::max(colnorms(Res) / bnorm);
+    for (int pass = 0; pass < 10 && rel > solve_tol; ++pass) {
+      const arma::mat V_new = V + cgSolve(Res, pass_tol);
+      const arma::mat Res_new = residual(V_new, B);
+      const double rel_new = arma::max(colnorms(Res_new) / bnorm);
+      if (!(rel_new < rel))
+        break;
+      const bool stalled = rel_new > 0.5 * rel;
+      V = V_new;
+      Res = Res_new;
+      rel = rel_new;
+      if (stalled)
+        break;
+    }
+    return V;
   };
 
   // RinvFY_cache = [R^-1*F | R^-1*y] from the last fit/updateIterative
@@ -753,7 +793,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
 
   // One CG solve, reused for every prediction point's mean.
   const arma::vec resid = m_y - m_F * m_beta;
-  const arma::mat w = have_cache ? cgSolve(resid, tol, &x0_mean) : cgSolve(resid, tol);
+  const arma::mat w = have_cache ? cgSolveRefined(resid, tol, &x0_mean) : cgSolveRefined(resid, tol);
 
   arma::mat R_on = arma::mat(n, n_n, arma::fill::none);
   LinearAlgebra::covMat_rect(&R_on, Xt, Xn_n, m_theta, _Cov, 1.0);
@@ -765,10 +805,14 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
   if (return_stdev) {
     // One CG solve PER prediction point (R_on's columns don't share a
     // Krylov subspace): O(n^2 * iters * n_n) total, hence opt-in. Solved to
-    // the looser stdev_tol (see above); re-solved at the tighter `tol` below
-    // for any column the cancellation guard flags as unreliable.
+    // the looser stdev_tol (see above), then refined below where the variance
+    // is small.
     arma::mat V = cgSolve(R_on, stdev_tol);
-    arma::vec quad = arma::sum(R_on % V, 0).t();
+    arma::mat Res = residual(V, R_on);
+    // r' R^-1 r as 2 r'v - v'Rv = r'v + v'(r - Rv) rather than r'v: 1 - quad is
+    // then the variance of the linear predictor of weights v, never below the
+    // kriging variance, and the error of the solve only enters at second order.
+    arma::vec quad = arma::sum(R_on % V + V % Res, 0).t();
 
     arma::vec gls_correction(n_n, arma::fill::zeros);
     arma::mat W_F;
@@ -784,7 +828,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
       // stdev_tol: only m_F.n_cols right-hand sides (typically 1-2), so
       // tightening it is essentially free, and its error feeds straight
       // into the 1-quad+correction cancellation below.
-      W_F = have_cache ? cgSolve(m_F, tol, &RinvFY_cache_F) : cgSolve(m_F, tol);
+      W_F = have_cache ? cgSolveRefined(m_F, tol, &RinvFY_cache_F) : cgSolveRefined(m_F, tol);
       const arma::mat FtRinvF = m_F.t() * W_F;
       const arma::mat E = F_n - R_on.t() * W_F;
       const arma::mat correction_rhs = arma::solve(FtRinvF, E.t());
@@ -793,53 +837,47 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictIterative_impl(const arma::
 
     arma::vec var_raw = 1.0 - quad + gls_correction;
 
-    // Catastrophic-cancellation guard: `1 - quad` subtracts two O(1)
-    // quantities, so the stdev_tol solve's absolute error in quad (~
-    // stdev_tol times a column's norm) can dominate var_raw wherever it's
-    // small -- which happens whenever a prediction point coincides with, or
-    // sits extremely close to, a training point, where the true posterior
-    // variance is tiny (down to the nugget floor). Left alone this silently
-    // returns a wildly-inflated stdev there, or even a hard 0 once var_raw
-    // goes slightly negative and gets clamped below. Re-solve just the
-    // flagged columns (rare in practice: normal predictions land away from
-    // the training set) at the caller's full `tol` instead -- but ONLY when
-    // the original solve actually reached stdev_tol: a column CG couldn't
-    // converge (large n, no preconditioner, ill-conditioned R) already hit
-    // its max_iter budget, so re-solving at a tighter tol with that same
-    // budget repeats the identical failure, silently doubling this
-    // function's cost for no accuracy gain (found via a genuine slowdown in
-    // docs/math/predictiterative_vs_cholesky.ipynb's large-n sweep). Checked
-    // directly against RmulBatched (backend-agnostic: the same CPU matvec
-    // regardless of which cgSolve dispatched to) rather than trusted from
-    // the solver's own bookkeeping, so this works whether cgSolve ran on
-    // CPU or GPU.
-    const double cancel_guard = 16.0 * stdev_tol;
-    const arma::uvec candidates = arma::find(var_raw < cancel_guard);
-    if (!candidates.is_empty()) {
-      const arma::mat R_on_cand = R_on.cols(candidates);
-      const arma::mat resid_cand = R_on_cand - RmulBatched(V.cols(candidates));
-      const arma::vec cand_norm
-          = arma::clamp(arma::sqrt(arma::sum(arma::square(R_on_cand), 0)).t(), 1e-300, arma::datum::inf);
-      const arma::vec relres = arma::sqrt(arma::sum(arma::square(resid_cand), 0)).t() / cand_norm;
-      const arma::uvec bad = candidates.elem(arma::find(relres <= 2.0 * stdev_tol));
-      if (!bad.is_empty()) {
-        const arma::mat R_on_bad = R_on.cols(bad);
-        const arma::mat V_bad = cgSolve(R_on_bad, tol);
-        quad(bad) = arma::sum(R_on_bad % V_bad, 0).t();
-        if (m_F.n_cols > 0) {
-          const arma::mat FtRinvF = m_F.t() * W_F;
-          const arma::mat E_bad = F_n.rows(bad) - R_on_bad.t() * W_F;
-          const arma::mat correction_rhs_bad = arma::solve(FtRinvF, E_bad.t());
-          gls_correction(bad) = arma::sum(E_bad.t() % correction_rhs_bad, 0).t();
-        }
-        var_raw = 1.0 - quad + gls_correction;
+    // Refinement of the small variances (points close to the design, smooth
+    // kernels): the error of quad, e'Re with e the error of v, is about
+    // res' R^-1 res, given by one more solve for the residual. Repeated until
+    // it is below 1 % of the variance, or stops decreasing. Without
+    // preconditioner, only for the columns that reached stdev_tol: a solve that
+    // exhausted its budget would fail again.
+    arma::uvec cols = arma::find(var_raw < 16.0 * stdev_tol);
+    if (!cols.is_empty() && !woodbury_pc) {
+      const arma::rowvec rnorm = arma::sqrt(arma::sum(arma::square(R_on.cols(cols)), 0));
+      const arma::rowvec resnorm = arma::sqrt(arma::sum(arma::square(Res.cols(cols)), 0));
+      cols = arma::uvec(cols.elem(arma::find(resnorm <= 2.0 * stdev_tol * rnorm)));
+    }
+    arma::vec last_err(n_n, arma::fill::value(arma::datum::inf));
+    for (int pass = 0; pass < 5 && !cols.is_empty(); ++pass) {
+      const arma::mat Res_c = Res.cols(cols);
+      const arma::mat dV = cgSolve(Res_c, stdev_tol);
+      const arma::vec err = arma::abs(arma::sum(Res_c % dV, 0).t());
+      const arma::mat R_on_c = R_on.cols(cols);
+      const arma::mat V_c = V.cols(cols) + dV;
+      const arma::mat Res_new = residual(V_c, R_on_c);
+      const arma::vec quad_new = arma::sum(R_on_c % V_c + V_c % Res_new, 0).t();
+      std::vector<arma::uword> next;
+      for (arma::uword q = 0; q < cols.n_elem; ++q) {
+        const arma::uword c = cols(q);
+        if (!(err(q) < 0.5 * last_err(c)) || !std::isfinite(quad_new(q)))
+          continue;
+        last_err(c) = err(q);
+        V.col(c) = V_c.col(q);
+        Res.col(c) = Res_new.col(q);
+        var_raw(c) += quad(c) - quad_new(q);
+        quad(c) = quad_new(q);
+        if (err(q) > 0.01 * std::max(1.0 - quad(c), nugget))
+          next.push_back(c);
       }
+      cols = arma::conv_to<arma::uvec>::from(next);
     }
 
-    // floored at the rounding level (in units of sigma2), as predict_impl
-    const double predict_var_floor = 4.0 * arma::datum::eps;
-    var_raw.transform(
-        [&](double val) { return (std::isnan(val) || val < predict_var_floor) ? predict_var_floor : val; });
+    // floored at the nugget of the solved system (in units of sigma2): 1 - quad
+    // is not resolved below it, and a smaller floor turned its round-off into
+    // intervals of zero width
+    var_raw.transform([&](double val) { return (std::isnan(val) || val < nugget) ? nugget : val; });
     stdev = arma::sqrt(m_sigma2 * var_raw);
     stdev *= m_scaleY;
   }

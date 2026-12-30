@@ -73,7 +73,7 @@ estimated theta (worst of 8 cases) and total fit time over the 8 cases.
 | 200 | 0.7, 256 s | 0.5, 411 s | 0.4, 768 s |
 | 400 | 1.6, 200 s | 0.5, 262 s | 0.4, 485 s |
 
-Known defects of `predict` shown by this grid (not fixed). At d <= 5, rank 400
+Two defects of `predict` shown by this grid, fixed since (below). At d <= 5, rank 400
 has 5 to 8 times the RMSE of exact (rank 200: 1 to 2.7) and a 95% coverage of 45-80%:
 
 - RMSE: the round-off floor of the CG tolerance (10 eps sqrt(n) mean |L^-T z|^2)
@@ -83,6 +83,15 @@ has 5 to 8 times the RMSE of exact (rank 200: 1 to 2.7) and a 95% coverage of 45
 - Coverage: `1 - quad` carries an error of 1e-10 to 1e-9, above the true relative
   variance (about 1e-10 here); negative values are raised to 4 eps, an interval
   of zero width. These points are 84-100% of the uncovered ones.
+
+After the fix (refined solves, variance as a quadratic form, floor at the nugget;
+automatic rank 200), `results_fit_rank200.csv`, n 500 and 1000, d 2-20, one seed:
+RMSE and coverage no longer depend on the rank. `"iterative"` and `"iterative(30,400)"`
+reach the exact log-likelihood within 0.5, a coverage of 92-100% (exact 83-100%)
+and 0.8 to 2.7 times the RMSE of exact. The ratios above 1 (d = 5: 2 and 2.7)
+do not depend on the rank or tolerance; the nugget 1e-10 of the solved system is the
+likely cause (not checked). `predict` with stdev at 500 points takes longer than before:
+up to 22 s at n = 1000, rank 200 (6 s at rank 400).
 
 ## Before the fixes (`results_fit.csv`, `results_rank.csv`, `results_ablation.csv`)
 

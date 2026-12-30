@@ -86,7 +86,7 @@ Where this sits relative to the other scaling methods:
   approximation `P = U U' + δI` of R, of rank `precond_rank` (`δ`: mean
   residual variance), built at the current θ from a FIXED landmark set
   (chosen once, greedy pivoted Cholesky at a θ-neutral reference kernel,
-  so that the objective stays smooth in θ). Rank `min(n, 100)` when the
+  so that the objective stays smooth in θ). Rank `min(n, 200)` when the
   field is omitted; `0`: none. With `P = L L'`
   (`WoodburyFactorization::whitenL`/`whitenLt`, O(n·precond_rank) per
   column), everything runs on the whitened operator `R̃ = L⁻¹ R L⁻ᵀ`:

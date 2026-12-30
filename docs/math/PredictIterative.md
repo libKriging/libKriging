@@ -86,6 +86,17 @@ model with a per-point noise channel (`m_noise` non-empty).
   smooth across varying θ. Measured ~38x accuracy improvement at a fixed
   tight iteration budget on an ill-conditioned fit — see
   `KrigingPredictIterativeTest.cpp`.
+- **Refinement**: the preconditioned solves run in the whitened coordinates
+  of `P = U U' + δI`, whose round-off floor grows as `1/δ`: with a high
+  rank it stops CG well above `tol`. The mean and `R⁻¹F` solves are
+  therefore refined: solve again for the true residual, up to `tol`.
+- **Variance**: `r'R⁻¹r` is computed from the approximate solution v as
+  `2r'v - v'Rv`. `1 -` this is the variance of the linear predictor of
+  weights v: never below the kriging variance, with an error of second
+  order in that of v. Small variances are refined until the estimated error
+  is below 1 % and the result is floored at `num_nugget` (1e-10, in units of
+  σ²), the nugget of the solved system: the exact predictor can return smaller
+  values, e.g. 0 at a design point.
 - **Scope**: `NoiseModel::None` only (no nugget/noise channel); throws if
   the model wasn't fitted, or on `X_n` dimension mismatch.
 - **Dense fast path (CPU)**: shared with `Kriging::_logLikelihoodIterative`
@@ -142,8 +153,11 @@ on an iterative fit, `"iterative"` uses the fitted spec.
 - Noise model None only (no nugget / noise channel).
 - `return_stdev=true`'s O(n²·iters·q) cost makes it a poor fit for large
   q; prefer the exact `predict` when a factorization is resident.
+- An explicit `cg_tol` (5th field) looser than the default 1e-8 applies to
+  the mean but is not reflected in the stdev: on smooth data the error it
+  leaves can exceed the stdev.
 - Without a preconditioner rank in the spec, an automatic Nystrom
-  preconditioner of rank 50 is built and kept only when it captures enough
+  preconditioner of rank `min(200, n/2)` is built and kept only when it captures enough
   of R (`LinearAlgebra::set_cg_auto_precond`).
 
 ## See also

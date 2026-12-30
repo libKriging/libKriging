@@ -3624,7 +3624,7 @@ std::string Kriging::iterative_method_string(const IterativeSpec& spec) {
 }
 
 // precond_rank used by the fit when the spec does not give it
-static constexpr arma::uword iterative_auto_precond_rank = 100;
+static constexpr arma::uword iterative_auto_precond_rank = 200;
 
 void Kriging::set_iterative_spec(const IterativeSpec& spec) {
   m_iterative_nprobe = spec.nprobe;

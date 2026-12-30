@@ -261,6 +261,45 @@ TEST_CASE("predict method iterative with an iterative fit matches exact predict 
   CHECK(arma::abs(s_cg2 - s_ex2).max() < 1e-5 * arma::stddev(y));
 }
 
+TEST_CASE("predict method iterative: neither the mean nor the stdev depends on the preconditioner rank",
+          "[predictiterative][kriging]") {
+  // Smooth data, long ranges: relative variances about 1e-10. A preconditioner
+  // close to R (high rank) stopped the solves early (round-off floor of the
+  // CG tolerance), and the round-off of 1 - quad gave intervals of zero width.
+  for (arma::uword d : {2, 5}) {
+    const auto f = [d](const arma::mat& X) {
+      arma::vec y = 2.0 * X.col(0) % X.col(1);
+      for (arma::uword j = 0; j < d; ++j)
+        y += arma::sin((6.0 - 5.0 * j / (d - 1.0)) * X.col(j) + static_cast<double>(j));
+      return y;
+    };
+    arma::arma_rng::set_seed(123);
+    const arma::mat X(300, d, arma::fill::randu);
+    const arma::mat Xt(200, d, arma::fill::randu);
+    const arma::vec y = f(X);
+    const arma::vec yt = f(Xt);
+    Kriging k = make_fixed_theta_model(y, X, "matern5_2", Trend::RegressionModel::Constant, d == 2 ? 2.0 : 5.0);
+    const double sd_floor = std::sqrt(LinearAlgebra::num_nugget * k.sigma2());
+
+    arma::vec m_ref, s_ref;
+    for (const char* method : {"iterative(30,100)", "iterative(30,200)", "iterative(30,280)"}) {
+      auto [m, s] = pit(k, Xt, true, method);
+      const double rmse = std::sqrt(arma::mean(arma::square(m - yt)));
+      const double cover = arma::mean(arma::conv_to<arma::vec>::from(arma::abs(m - yt) <= 1.96 * s));
+      INFO("d = " << d << " " << method << ": rmse " << rmse << ", coverage " << cover);
+      CHECK(cover >= 0.95);
+      CHECK(s.min() >= 0.999 * sd_floor);
+      if (m_ref.is_empty()) {
+        m_ref = m;
+        s_ref = s;
+      } else {
+        CHECK(arma::abs(m - m_ref).max() < 0.1 * rmse);
+        CHECK(arma::abs(s / s_ref - 1.0).max() < 0.1);
+      }
+    }
+  }
+}
+
 TEST_CASE("predict method iterative benchmark", "[.benchmark]") {
   arma::mat X;
   arma::vec y;
