@@ -42,6 +42,48 @@ exact log-likelihood at the theta found:
   faster than rank 100 at n = 1000.
 - The 95 % intervals cover 57 to 99 % (exact: 83 to 100 %), too narrow mostly for d = 2 and 5.
 
+## Rank and probes (`results_rank_probes_eval.csv`, `results_rank_probes_fit.csv`)
+
+`rank_probes.cpp`: one evaluation at 0.3, 1 and 3 times the exact optimum, 22 data
+sets (n 500-2000, d 2-20), 66 evaluations per row. Medians; 20 Lanczos steps.
+`dLL` is iterative - exact, the gradient error is on d(ll)/d(log theta). Runs
+shared 4 cores: read the times as orders of magnitude.
+
+| rank | abs(dLL), 30 probes | gradient error 5 / 10 / 30 / 100 probes | time (s) 5 / 10 / 30 / 100 probes | time / exact, 30 probes |
+|---|---|---|---|---|
+| 25 | 404 | 227 / 144 / 73 / 41 | 0.36 / 0.44 / 0.89 / 2.51 | 22 |
+| 50 | 157 | 74 / 49 / 23 / 13 | 0.36 / 0.43 / 0.95 / 2.49 | 22 |
+| 100 | 21 | 29 / 22 / 12 / 7.3 | 0.27 / 0.31 / 0.56 / 1.54 | 13 |
+| 200 | 1.8 | 20 / 16 / 8.6 / 5.4 | 0.20 / 0.22 / 0.33 / 0.73 | 6.3 |
+| 400 | 0.6 | 18 / 15 / 7.7 / 4.2 | 0.24 / 0.25 / 0.32 / 0.58 | 6.8 |
+
+- The rank sets the bias of the log-likelihood; probes hardly move it. The rank
+  needed grows with n: at the optimum, 30 probes, the median abs(dLL) of rank 200
+  is 1.1 (n=500), 18 (n=1000), 460 (n=2000); of rank 400, 0.4, 3.0, 16.
+- 60 Lanczos steps cut abs(dLL) at low rank (100: 21 to 2.9), little at rank 200
+  in the median (1.8 to 1.6; max 651 to 150). They do not change the gradient.
+
+Full fits, n 500 and 1000, d 2-20, one seed: exact log-likelihood lost at the
+estimated theta (worst of 8 cases) and total fit time over the 8 cases.
+
+| rank | 10 probes | 30 probes | 100 probes |
+|---|---|---|---|
+| 50 | 659, 331 s | 366, 743 s | 275, 2638 s |
+| 100 | 193, 315 s | 151, 727 s | 164, 1692 s |
+| 200 | 0.7, 256 s | 0.5, 411 s | 0.4, 768 s |
+| 400 | 1.6, 200 s | 0.5, 262 s | 0.4, 485 s |
+
+Known defects of `predict` shown by this grid (not fixed). At d <= 5, rank 400
+has 5 to 8 times the RMSE of exact (rank 200: 1 to 2.7) and a 95% coverage of 45-80%:
+
+- RMSE: the round-off floor of the CG tolerance (10 eps sqrt(n) mean |L^-T z|^2)
+  grows as the preconditioner residual shrinks, and stops the solve too early,
+  whatever `cg_tol`. With a floor 100 times lower and cg_tol 1e-8 the RMSE no
+  longer depends on the rank (n=500, d 2, 5, 10).
+- Coverage: `1 - quad` carries an error of 1e-10 to 1e-9, above the true relative
+  variance (about 1e-10 here); negative values are raised to 4 eps, an interval
+  of zero width. These points are 84-100% of the uncovered ones.
+
 ## Before the fixes (`results_fit.csv`, `results_rank.csv`, `results_ablation.csv`)
 
 Fit time (s) at d = 5 / relative RMSE (`-`: over 120 s, or not run after a smaller n failed):
