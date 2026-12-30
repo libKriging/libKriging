@@ -122,6 +122,13 @@ jobs:
           echo "BUILD_NAME=octave-windows" >> $GITHUB_ENV
         if: runner.os == 'Windows'
 
+      - name: Oldest macOS supported by the archive
+        # otherwise the compiler builds for the macOS of the runner; 11.0 is the first one on arm64
+        shell: bash
+        run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> $GITHUB_ENV
+        if: runner.os == 'macOS'
+
       - name: pre-install-linux
         shell: bash
         run: |
