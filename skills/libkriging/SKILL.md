@@ -85,13 +85,13 @@ Ask, in order:
      needs the new points' `noise`). See
      [Nystrom.md](../../docs/math/Nystrom.md).
    - **No approximation of the covariance, only of the solver** →
-     `method="iterative"` or `"iterative(m,...)"` (default `m=30` probes):
+     `method="iterative"` or `"iterative(rank)"` (default rank min(n, 200)):
      conjugate-gradient solves and a stochastic (SLQ) log-determinant, no
      O(n³) factorization, O(n²) per product; GPU-accelerated in the
      `-gpu` builds (`Gpu` settings). Objective `"LL"` and noise model None
-     only (others raise); no `simulate`. Fields of the spec: `iterative(m,
-     precond_rank, lanczos_steps, cg_max_iter_mult, cg_tol, probes_cg_tol)`,
-     trailing ones optional. `predict(..., method="iterative")` also works
+     only (others raise); no `simulate`. `rank` is that of
+     the preconditioner; raise it for large n (400 from n = 2000). On CPU,
+     slower than exact at n ≤ 2000. `predict(..., method="iterative")` also works
      on an exact fit and on `WarpKriging` / `MLPKriging`. See
      [Iterative.md](../../docs/math/Iterative.md).
    - The method is explicit at every later step, never inferred from the

@@ -219,11 +219,11 @@ when writing pure C++ code.
 #include "libKriging/Gpu.hpp"
 // CG solves + SLQ log-determinant: no O(n^3) factorization; objective "LL", noise None only
 Kriging k("matern5_2");
-k.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "iterative(30)");
-// spec: iterative(m, precond_rank, lanczos_steps, cg_max_iter_mult, cg_tol, probes_cg_tol), trailing fields optional
+k.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", {}, "iterative");
+// "iterative(400)": rank of the preconditioner, the only argument (default min(n, 200)); raise it when n is large
 auto [mean, stdev, c, dm, ds] = k.predict(Xnew, true, false, false, "iterative");  // explicit method
 double ll = k.logLikelihood("iterative");
-// also on an exact fit, and on WarpKriging / MLPKriging: predict(X, true, false, false, "iterative(30,50)")
+// also on an exact fit, and on WarpKriging / MLPKriging: predict(X, true, false, false, "iterative(400)")
 Gpu::active_backend();        // "none" in the default (CPU-only) build
 Gpu::set_enabled(false);      // CPU path even when a device is available
 LinearAlgebra::set_iterative_dense_max_mb(0);  // CPU: matrix-free products (default: dense R below 6 GiB)

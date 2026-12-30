@@ -96,7 +96,7 @@ model with a per-point noise channel (`m_noise` non-empty).
 - **Scope**: `NoiseModel::None` only (no nugget/noise channel); throws if
   the model wasn't fitted, or on `X_n` dimension mismatch.
 - **Dense fast path (CPU)**: shared with `Kriging::_logLikelihoodIterative`
-  (`KrigingImpl::build_separable_cov`, see [Iterative.md](Iterative.md#mathematical-description)) --
+  (`KrigingImpl::build_separable_cov`, see [IterativePerformance.md](../dev/IterativePerformance.md#execution-paths)) --
   for a separable kernel (`gauss`/`exp`/`matern3_2`/`matern5_2`) and an `n`
   whose dense `n×n` `R` fits a memory budget (`LinearAlgebra::set_iterative_dense_max_mb`,
   default 6144 MiB; `0` forces matrix-free), `R` is materialized ONCE per
@@ -113,7 +113,7 @@ model with a per-point noise channel (`m_noise` non-empty).
   iteration. Speedup grows with `n` (more CG iterations to amortize the
   build over): ~1.4x at `n≤1000` up to ~3x at `n=4000` in this project's
   own measurements, on top of the CUDA backend's existing per-iteration
-  launch/host-sync savings. See [Iterative.md](Iterative.md#mathematical-description)
+  launch/host-sync savings. See [IterativePerformance.md](../dev/IterativePerformance.md#execution-paths)
   for the same fast path applied to `iterative`'s objective/gradient,
   where the effect is much larger (~25x at `n=2000`) because that path
   runs many more matvecs per evaluation (SLQ Lanczos + multiple CG solves)

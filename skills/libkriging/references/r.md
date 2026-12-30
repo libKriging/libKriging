@@ -205,10 +205,10 @@ package.
 ## Iterative (matrix-free) method and GPU
 
 ```r
-k <- Kriging(y, X, "matern5_2", method = "iterative(30)")   # objective "LL", noise None only
+k <- Kriging(y, X, "matern5_2", method = "iterative")   # objective "LL", noise None only
 p <- predict(k, Xnew, return_stdev = TRUE, method = "iterative")
 logLikelihood(k, method = "iterative")
-# spec: iterative(m, precond_rank, lanczos_steps, cg_max_iter_mult, cg_tol, probes_cg_tol)
+# "iterative(400)": rank of the preconditioner, the only argument (default min(n, 200)); raise it when n is large
 gpu_active_backend()      # "none" with the CRAN package (CPU only)
 gpu_set_enabled(FALSE)
 linalg_set_iterative_dense_max_mb(0)   # CPU matrix-free products
