@@ -49,24 +49,7 @@ fi
 echo "==== ${PRETTY_NAME}, Octave $(octave-config -v 2>/dev/null || octave-cli --eval 'disp(version())' | tail -1)"
 if ldd /package/mLibKriging.mex | grep "not found"; then exit 1; fi
 
-# binding_consistency_test looks for tests/references next to a .git directory (find_dir.m)
-mkdir -p /tmp/run/.git /tmp/run/tests && cd /tmp/run
-ln -s /references tests/references
-failed=0
-passed=0
-for script in /tests/*_test.m /tests/*_demo.m /tests/test_*.m; do
-  name=$(basename "$script" .m)
-  code="addpath('/tests'); try, run('${name}'), catch err, disp(err.message), disp(err.stack), exit(1), end, exit(0)"
-  if timeout 600 octave-cli --path /package --eval "$code" >"$name.log" 2>&1; then
-    passed=$((passed + 1))
-  else
-    failed=$((failed + 1))
-    echo "---- FAILED: $name"
-    tail -30 "$name.log"
-  fi
-done
-echo "==== ${passed} passed, ${failed} failed"
-[ $failed -eq 0 ] && [ $passed -gt 0 ]
+/run_tests.sh /package /tests /references
 EOF
 )
 
@@ -77,6 +60,7 @@ for i in "${!IMAGES[@]}"; do
   # GITHUB_ACTION: no plot in the demo (no display). OPENBLAS_CORETYPE: see .github/workflows/main.yml.
   docker run --rm -v "${PACKAGE_DIR}":/package:ro -v "${ROOT_DIR}/bindings/Octave/mlibkriging/tests":/tests:ro \
     -v "${ROOT_DIR}/tests/references":/references:ro \
+    -v "${ROOT_DIR}/tools/release/run-octave-package-tests.sh":/run_tests.sh:ro \
     -e GITHUB_ACTION=package-test -e OPENBLAS_CORETYPE="${OPENBLAS_CORETYPE:-Haswell}" ${DOCKER_RUN_OPTIONS} \
     "${IMAGES[$i]}" bash -c "${CONTAINER_SCRIPT}" >"${LOGS}/$i" 2>&1 &
   pids+=($!)

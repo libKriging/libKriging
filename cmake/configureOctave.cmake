@@ -134,11 +134,12 @@ else()
     list(APPEND OCTAVE_LIBRARIES ${OCTAVE_OCTAVE_LIBRARY})
 endif()
 
-# On Linux, do not link the Octave libraries: the MEX file only uses the C MEX API (mx*, mex*), whose symbols are
+# On Linux and macOS, do not link the Octave libraries: the MEX file only uses the C MEX API (mx*, mex*), whose symbols are
 # resolved from the Octave process that loads it. Linking them records the soname of the Octave used at build time
-# (liboctinterp.so.9 for Octave 6), and the MEX file then loads in no other major version.
-# Windows (import libraries) and macOS (two-level namespace) need the link.
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# (liboctinterp.so.9 for Octave 6; on macOS, the path of the Homebrew package, .../octave/11.3.0/liboctmex.1.dylib), and
+# the MEX file then loads in no other version. macOS also needs a link option, in octave_add_mex.
+# Windows (import libraries) needs the link.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
     set(OCTAVE_LIBRARIES "")
 endif()
 
@@ -182,6 +183,8 @@ macro(octave_add_mex)
         set_target_properties(${ARGS_NAME} PROPERTIES
                 VERSION ""
                 SOVERSION "")
+        # the symbols of the MEX API are looked up at load time, in the libraries of the running Octave
+        target_link_options(${ARGS_NAME} PRIVATE "LINKER:-undefined,dynamic_lookup")
     endif()
     #mkoctfile compile = CXX OCT_CPPFLAGS OCT_CXXPICFLAGS OCT_CXXFLAGS -I. -DMEX_DEBUG
     set_target_properties(${ARGS_NAME} PROPERTIES
