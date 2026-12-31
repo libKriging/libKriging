@@ -50,7 +50,7 @@ assert(max(abs(mw_ex - mw_cg)) < 1e-4 * std(y));
 
 % settings
 assert(ischar(Gpu.compiled_backends()));
-assert(any(strcmp(Gpu.active_backend(), {"none", "cuda", "hip", "sycl", "metal"})));
+assert(any(strcmp(Gpu.active_backend(), {'none', 'cuda', 'hip', 'sycl', 'metal'})));
 e = Gpu.get_enabled();
 Gpu.set_enabled(false);
 assert(~ Gpu.get_enabled());
