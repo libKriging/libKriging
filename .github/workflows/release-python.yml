@@ -294,17 +294,7 @@ jobs:
         run: |
           set -eo pipefail
 
-          if [ "${{ needs.check-release-consistency.outputs.draft-release }}" == "true" ]; then
-              QUALIFIER="Draft release"            
-          else
-              QUALIFIER="Release"  
-          fi
-          cat <<EOF > RELEASE_NOTE.md
-          ${QUALIFIER} ${GIT_TAG}
-
-          This is an automated release note.
-          
-          EOF
+          python3 tools/release/release_notes.py --tag "${GIT_TAG}" > RELEASE_NOTE.md
           if [ -z "${{ github.event.release.tag_name }}" ]; then
             if hub release show "$GIT_TAG" >/dev/null 2>&1; then
               echo "Release $GIT_TAG already exists, skipping creation"
@@ -420,9 +410,6 @@ jobs:
             fi
           done
           if [ ${#assets[@]} -gt 0 ]; then
-            if [ "${{ needs.check-release-consistency.outputs.draft-release }}" == "true" ]; then
-              hub release edit -m "Draft Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
-            else
-              hub release edit -m "Release $GIT_TAG" "${assets[@]}" "$GIT_TAG"
-            fi
+            # title only: the notes of the release are kept
+            hub release edit -m "$(python3 tools/release/release_notes.py --tag "$GIT_TAG" --title)" "${assets[@]}" "$GIT_TAG"
           fi

@@ -1,78 +1,27 @@
 # libKriging 2.0 — release notes
 
-Draft for the release candidate **2.0.0-rc7** (2026-12-29) and the final 2.0.0. The first candidate,
-2.0.0-rc1 (2026-12-02), was published without Python packages (its Windows wheels did not build);
-rc2 (2026-12-03) is rc1 with that build fixed. rc3 (2026-12-08) is rc2 with:
-- three fixes of the `Kriging` fit found with the duqling benchmark (Rumsey et al. 2025,
-  `bench/duqling`, #516), which change fitted results: flat random starts in d >= 30 (#517),
-  ranges stopped by their upper bound (#519), the nugget share optimized on a log scale (#521);
-  see §10 below;
-- the `LK_*` environment variables no longer read: the settings are changed by their setters
-  only (#523, §15 below);
-- the Linux release jobs pinned to the AVX2 kernels of OpenBLAS 0.3.20 (its Cooperlake kernels
-  compute wrong products on some runners).
+**2.0.0** (2026-12-31) is the first major version since 1.0. It changes defaults, fitted results and APIs: read the breaking
+changes below before upgrading from 1.2.2.
 
-rc4 is rc3 with:
-- a `Kriging` start that L-BFGS-B stopped early on its relative reduction test is resumed
-  (#534), which changes fitted results where a start stopped this way (§10 below);
-- the C++ headers usable from a MinGW (GCC) Windows client (#531: the Windows build of
-  JLibKriging.jl);
-- R: the settings functions fully documented (#535) and the tests runnable from the CRAN package
-  (#532).
-
-rc5 is rc4 with:
-- `load()` of an unfitted `MLPKriging` no longer crashes (segfault; #543);
-- R: `predict`, `simulate` and `update` exported again (#544), so that
-  `rlibkriging::predict(k, ...)` works as in 1.x (DiceView's `sectionview()`, `sectionview3d()`...
-  failed with the R package of the libKriging release).
-
-rc6 is rc5 with (fits on the training data do not change; draws and values beyond the training range do):
-- C++ `Kriging::simulate` of a nugget model draws the noisy response by default, as the bindings
-  did; `simulateVecchia` / `simulateNystrom` too, and `method = "nystrom"` accepts `with_nugget` /
-  `with_noise` in every binding (#549, §21 below; the same model and seed gave different draws in
-  C++ and in the bindings);
-- `WarpKriging`: the `kumaraswamy`, `knots` and `boxcox` warps extend linearly beyond the training
-  range instead of clamping (#553, §28 below): predictions there differ from the one at the bound,
-  and `update(refit = false)` with new points beyond the range no longer makes the covariance
-  singular;
-- `MLPKriging`: explicit `theta` and network weights (`mlp_params`) in every binding, and `copy()`
-  of `MLPKriging` / `WarpKriging` is a copy of the model, no longer a refit (#552);
-- an empty `WarpKriging` noise means "no noise" and Octave / MATLAB take `[]` for any omitted
-  argument (#551, #552);
-- a C++ program built against the installed library gets the Armadillo definitions of the library
-  (it crashed at the first `fit`; #552);
-- R: `logLikelihoodFun` / `logMargPostFun` of a noise model with `theta` alone (#549), the
-  `load.<Class>()` / `class_saved()` loaders exported (#549); `fork()` safety of the
-  committed-residual counters (#547, #548); documentation fixes (#549, #550);
-- Octave (Linux): one package for Octave 6 to 11 (the MEX file no longer links `liboctinterp`; the
-  installed package is tested in Octave 6.4 to 11.1), and `NestedKriging.m` /
-  `linearalgebra_check.m` installed and packaged (#555).
-
-rc7 is rc6 with:
-- macOS (Apple Silicon): the Python wheels, the R archive and the C++ archive work on macOS 11 and
-  later, on other machines than the one that built them. The wheels are tagged `macosx_11_0_arm64`
-  (no longer `universal2`), and the R archive holds all its libraries (#557, #560);
-- `NestedKriging`, `NK` aggregation: the predicted variance was too small by about 1e-10 sigma2,
-  and 0 at some points of very accurate models (#563; also in 1.2.2). The mean does not change; the
-  stdev at a design point is now about 1e-5 sqrt(sigma2), no longer 0.
+Its computing code is the one of the last release candidate, 2.0.0-rc7 (2026-12-29). What each candidate changed is in the
+"Released versions" table of [CHANGELOG.md](../CHANGELOG.md).
 
 The complete list of
 changes is the `[2.0.0]` section of [CHANGELOG.md](../CHANGELOG.md); every breaking change has its
 section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ below).
 
-## Packages of the release candidate
+## Packages
 
-| Package | Version of `2.0.0-rc7` | Where |
+| Package | Version | Where |
 |---|---|---|
-| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0`, `libKriging::version()` = `"2.0.0-rc7"` | archives on the GitHub pre-release `v2.0.0-rc7` |
-| Python `pylibkriging` | `2.0.0rc7` (PEP 440) | wheels and sdist on the GitHub pre-release; **not on PyPI** |
-| R `rlibkriging` | `1.99-7` (R has no pre-release syntax: between 1.2-2 and 2.0-0), archives `rlibkriging_2.0.0rc7_*` | GitHub pre-release |
-| Octave / MATLAB `mLibKriging` | `mLibKriging_2.0.0-rc7_*` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | GitHub pre-release |
-| Julia | `2.0.0-rc7` in `bindings/Julia/jlibkriging`; **JLibKriging.jl is not updated and nothing is registered** during the pre-release | from source |
+| C++ library | `libKriging.so.2.0.0` (SONAME `libKriging.so.2`), CMake package `2.0.0` | archives on the GitHub release `v2.0.0` |
+| Python `pylibkriging` | `2.0.0` | `pip install pylibkriging` (PyPI); wheels and sdist also on the GitHub release |
+| R `rlibkriging` | `2.0-0` | archives on the GitHub release |
+| Octave / MATLAB `mLibKriging` | `2.0.0` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | archives on the GitHub release |
+| Julia `JLibKriging` | `2.0.0` | [JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl), Julia General registry |
 
-Install a release candidate explicitly: `pip install --pre pylibkriging` from the wheel URL, or
-`pip install pylibkriging==2.0.0rc7` once on an index. A release candidate is for testing: rebuild
-and reinstall with the final 2.0.0.
+The macOS packages (Apple Silicon) work on macOS 11 and later.
+Rebuild and reinstall anything built with a release candidate.
 
 ## Breaking changes
 
@@ -89,17 +38,17 @@ and reinstall with the final 2.0.0.
   jitter rule for every class (#479), exact committed `WarpKriging` model and variance floor
   (#428), committed model checked by its interpolation residual (#498).
 - §9–§10 restarts no longer cascade (#442) and other optimization-path changes, among them
-  three new in rc3: flat random starts moved (#517, back: `set_flat_start_correlation(0)`),
+  three found with the duqling benchmark: flat random starts moved (#517, back: `set_flat_start_correlation(0)`),
   ranges at the upper bound extended up to 1000 x the input range (#519, back:
   `set_theta_upper_limit_factor(0)`), nugget share 1 - alpha optimized on a log scale, bounded
   below by 3 n eps (#521, no way back). On the duqling benchmark they make noise-free fits up
   to 3 orders of magnitude more accurate in high dimension and on smooth functions; noisy fits
   barely move.
-  New in rc4: a start that L-BFGS-B stopped early on its relative reduction test is resumed
+  Also, a start that L-BFGS-B stopped early on its relative reduction test is resumed
   (#534; `set_max_restart(0)` turns it off, with the restarts of §9).
 - §11 `sigma2` / `nugget` exactly 0 when `y` lies in the span of the trend (#450).
 - §12 thread budget, parallel multistart, budget 1 in forked children (#415, #446, #460).
-- §28 (new in rc6) `WarpKriging` `kumaraswamy` / `knots` / `boxcox` extended linearly beyond the
+- §28 `WarpKriging` `kumaraswamy` / `knots` / `boxcox` extended linearly beyond the
   training range instead of clamped onto the bound (#553): predictions, simulations and updates
   beyond the range change, nothing inside it.
 
@@ -141,10 +90,10 @@ rlibkriging do not.
 - **Convergence defaults**: multistart `"BFGS4"` for `Kriging` and `MLPKriging`, a single
   L-BFGS-B restart policy (T2), faster vectorized theta gradients (T1), measured on the T7
   statistical benchmark base (`docs/dev/rationalization/T7-benchmark-base.md`).
-- **Accuracy on an external benchmark** (rc3): on the 60 functions of the emulator comparison of
+- **Accuracy on an external benchmark**: on the 60 functions of the emulator comparison of
   Rumsey et al. (2025) (`bench/duqling`, #516), `Kriging(noise = "nugget")` with default settings
   ranks first of 33 methods on CRPS at n = 500 and 1000, noise-free and noisy, ahead of
-  RobustGaSP's `rgasp` (rc2: second). The three fixes behind it (#517, #519, #521) are general
+  RobustGaSP's `rgasp`. The three fixes behind it (#517, #519, #521) are general
   defaults, not settings tuned for the benchmark.
 - **Numerical robustness**: one Cholesky-jitter rule for `Kriging`, `WarpKriging` / `MLPKriging`
   and `NestedKriging`, with `logLikelihood()` always the fit objective; the noise-free committed
@@ -193,15 +142,39 @@ rlibkriging do not.
   gauss kernel stdev (#425).
 - **Bindings**: `var_scale` of `MLPKriging` is not exposed in the bindings (#435); Python
   `MLPKriging` has no `optim()` accessor.
-- **OpenBLAS 0.3.20 (Ubuntu 22.04)**: wrong results with its `Cooperlake` kernels, slow `Prescott`
-  kernels on the CPUs it does not know (FAQ, `linearalgebra_check()`). Set
-  `OPENBLAS_CORETYPE=Haswell` before starting the process. This explains the intermittent failures
-  of the `python-notebooks` CI job (#512).
+- **Very smooth noise-free functions**: the search jitter of `gauss` / `matern5_2` fits (§5, #415), which makes a fit
+  independent of the BLAS and its threads, limits their accuracy. On Branin (`matern5_2`, same designs) the test RMSE is
+  1.2 times the one of 1.2.2 at n = 50 and 2 times at n = 200, and the same at n = 1000; Q2 stays above 0.9999. The
+  default `"BFGS4"` does not change this. If it matters more than reproducibility, call
+  `LinearAlgebra.set_chol_jitter(0)` before the fit (R `linalg_set_chol_jitter(0)`, Julia `set_chol_jitter(0.0)`): the
+  accuracy of 1.2.2 is back. A better rule is planned after 2.0.0 (#529).
+- **`gauss` noise-free fits that miss the observations**: when a fit ends at long ranges, where the correlation matrix
+  cannot be factorized, a numerical nugget is added and `predict` no longer interpolates. On 480 fits (12 functions, d 1
+  to 4) this happens for 7 % of them with the default `"BFGS4"`, all on one function (Gramacy & Lee 2012), against 19 %
+  with the default of 1.2.2 (`"BFGS"`), and for none with `optim = "BFGS10"`, which finds the better optimum.
+- **`NestedKriging` with `rBCM`**: on very accurate models the predicted stdev can be too small. On `otl_circuit` (n = 1500,
+  20 groups) the mean is better than with 1.2.2 (RMSE 0.0018 vs 0.0029), but the NLPD is 23 vs -2.6. Use the `NK`
+  aggregation when the stdev matters (NLPD -3.2).
+- **Several fits at the same time in separate processes** (`multiprocessing`, job arrays): each process uses every
+  physical core by default, which can make all of them many times slower (1.2.2 too). Set `OMP_NUM_THREADS=1` in each
+  one, or see docs/dev/FAQ.md.
 - **Multistart optimum**: on some smooth functions `"BFGS10"` ends in a worse local optimum than
   1.2.2 found (six_hump_camel, n = 30, `matern5_2`: Q2 0.834 vs 0.998; #533, measured in #537, the
   fits are not changed in 2.0). More starts (`"BFGS50"`) reach it.
 
-## Validation of the release candidate
+## Validation
 
-To be completed on the RC commit (#471): full CI, R compatibility vs v0.9.3, benchmark comparison
-vs v1.2.2, release workflows. Results in the pull request of #471.
+On 2.0.0-rc7, whose computing code is the one of 2.0.0:
+- **CI**: every workflow passes (Linux, macOS, Windows; sanitizers and Memcheck; BLAS backends; binding API; R compatibility
+  with v0.9.3), and so do the six release workflows.
+- **Notebooks**: the 72 notebooks of the repository run in Python, R, Octave and Julia; the 22 of the
+  [gallery](https://libkriging.github.io/gallery/) pass their checks.
+- **Benchmark against 1.2.2** (`bench/comparison`: 4 functions, n = 50 to 1000, 10 designs, `matern5_2`, noise-free; medians
+  of the ratios to 1.2.2 on the same designs and machine):
+  - test RMSE: 0.54 to 0.72 on Borehole, 0.37 on Hartmann6 at n = 1000, 1.2 and 1.9 on Branin at n = 50 and 200 (known
+    limitation above), 1.00 on the six other cases;
+  - fit time with `"BFGS"`: 0.06 to 0.5 on Branin (n >= 200) and the Hartmann functions, 0.9 on Branin at n = 50, 1.5 to 1.7
+    on Borehole, whose ranges are now extended (#519);
+  - fit time with the default `"BFGS4"` (4 starts, 4 cores) against the single start of 1.2.2: 0.2 to 2.5, and 6 to 7 on
+    Borehole; same accuracy as `"BFGS"` on these cases;
+  - prediction time: 0.9 to 1.1, except 1.3 and 1.6 on the Hartmann functions at n = 1000.

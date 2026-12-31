@@ -19,7 +19,8 @@ Work on a `release/X.Y.Z` branch and open a pull request into `master`. Never pu
 
 1. **CHANGELOG.md**
    - rename `## [Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD` and add a fresh empty `## [Unreleased]` above it. The
-     GitHub release notes are extracted from the section whose heading starts with `## [X.Y.Z]`, so keep that form;
+     GitHub release notes are extracted from the section whose heading starts with `## [X.Y.Z]`, so keep that form
+     (for `X.Y.0`, they are `docs/release-notes-X.Y.md` if it exists: update it too);
    - add the `[X.Y.Z]: https://github.com/libKriging/libKriging/compare/vPREVIOUS...vX.Y.Z` link at the bottom and
      point `[Unreleased]` at `vX.Y.Z...master`;
    - add the row of the version to the "Released versions" table;
@@ -64,10 +65,15 @@ patch is not a number (such as `v1.2.h`) only has to match `MAJOR.MINOR` and is 
 | `release-r.yml` | `rlibkriging` archives |
 | `release-julia.yml` | tests the Julia binding on the tag; it does not publish anything |
 
-The `cpp`, `python`, `r`, `octave` and `matlab` workflows each create the GitHub release if it does not exist yet. Only
-`release-cpp.yml` writes the changelog section as notes; the others write a one-line automated note. Whichever
-workflow gets there first wins, so check the notes on the release page and paste the changelog section by hand if
-needed.
+The `cpp`, `python`, `r`, `octave` and `matlab` workflows each create the GitHub release if it does not exist yet, with
+the same notes whichever is first (`tools/release/release_notes.py`): `docs/release-notes-X.Y.md` for `X.Y.0` and its
+candidates if the file exists, else the `[X.Y.Z]` section of the changelog. GitHub refuses notes of more than 125000
+characters: a longer section needs a `docs/release-notes-X.Y.md`. CI checks it (job `guideline-checks`); to read the notes
+before the tag:
+
+```shell
+python3 tools/release/release_notes.py --tag vX.Y.Z
+```
 
 A `workflow_dispatch` run with a `release-tag` input is **not** a dry run: it builds, creates the GitHub release (and
 the tag, on the default branch, if it does not exist), uploads the assets and, for a `vX.Y.Z` tag, uploads to PyPI.
@@ -97,12 +103,17 @@ What follows from it:
   and the CMake package version are those of the target. `libKriging::version()` returns `2.0.0-rc1`, the Python package
   is `2.0.0rc1` (PEP 440, `pip install --pre`), the R archives are named `rlibkriging_2.0.0rc1_*`.
 - `check_versions.py --tag` accepts only the tag `vX.Y.Z-rcN` while the label is set, and refuses `vX.Y.Z`.
-- The `release-*` workflows publish a GitHub **pre-release** (not shown as the latest release), with the notes of the
-  `[X.Y.Z]` section for `release-cpp.yml`; a tag other than a plain `vX.Y.Z` also skips the PyPI upload, so a release candidate is not
+- The `release-*` workflows publish a GitHub **pre-release** (not shown as the latest release), with the notes of
+  its target `X.Y.Z`; a tag other than a plain `vX.Y.Z` also skips the PyPI upload, so a release candidate is not
   on PyPI.
 - `sync-as-submodule.yml` does not update `JLibKriging.jl` while the label is set: its `update_sources.sh` reads only
   MAJOR.MINOR.PATCH and would register the final `X.Y.Z` on Julia's General registry with the candidate's code.
   JLibKriging.jl follows master again at the release.
+
+The last candidate becomes the release when, with its code:
+- the notebooks of this repository (`bindings/`, `docs/`) run in every binding: Python, R, Octave and Julia;
+- the notebooks of the [gallery](https://github.com/libKriging/gallery) run (its `notebooks` workflow, `master` channel)
+  **and** are up to date with the new version: defaults, API, known issues, baseline.
 
 For the release itself: set `KRIGING_VERSION_PRERELEASE ""`, the plain `X.Y.Z` (and `X.Y-Z` in R) everywhere, give
 `## [X.Y.Z]` its date, move the `[Unreleased]` entries into it, point `[X.Y.Z]` at `vPREVIOUS...vX.Y.Z`, and keep the
@@ -110,7 +121,7 @@ For the release itself: set `KRIGING_VERSION_PRERELEASE ""`, the plain `X.Y.Z` (
 
 ## 3. After the release
 
-- Check that the release page shows the changelog section, and that the wheels are on
+- Check that the release page shows the notes, and that the wheels are on
   [PyPI](https://pypi.org/project/pylibkriging/).
 - Update the example version in the install instructions once the assets exist: the wheel URL, `VERSION=` and
   `vX.Y.Z` in `README.md`, and `VERSION=` in `bindings/Octave/README.md`.

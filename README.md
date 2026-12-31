@@ -205,9 +205,8 @@ v1.2.2 has one. On Windows and macOS, or with an older MATLAB, build from source
 `-DENABLE_MATLAB_BINDING=ON` (exclusive with `ENABLE_OCTAVE_BINDING=ON`, see
 [docs/dev/AllCMakeOptions.md](docs/dev/AllCMakeOptions.md)).
 
-From 2.0.0-rc6 on, the Linux archive works with Octave 6 to 11 (glibc ≥ 2.35: Ubuntu ≥ 22.04,
-Debian ≥ 12). After 2.0.0-rc7, the macOS archive (Apple Silicon) works with Octave 9 to 11, on macOS 11 and later; up
-to it, only with the version of Octave of Homebrew it was built with, on macOS 26. The Windows archive only works with
+From 2.0.0 on, the Linux archive works with Octave 6 to 11 (glibc ≥ 2.35: Ubuntu ≥ 22.04,
+Debian ≥ 12), and the macOS archive (Apple Silicon) with Octave 9 to 11, on macOS 11 and later. The Windows archive only works with
 the major version of Octave it was built with (Octave 9).
 
 Download and uncompress the archive from [libKriging releases](https://github.com/libKriging/libKriging/releases)
@@ -332,10 +331,10 @@ Continuous integration (`main.yml`, libKriging 2.0) builds and tests each bindin
   `matlab-actions` GitHub actions (licensed for public repositories, no token); Matlab ≥ R2021 on macOS / Windows
   is supported by the code but not checked on each change.
 
-* Pre-built Python wheels: Linux x86-64, macOS (Apple Silicon; macOS ≥ 11 from 2.0.0-rc7 on, macOS 26 for the earlier candidates) and Windows
+* Pre-built Python wheels: Linux x86-64, macOS (Apple Silicon; macOS ≥ 11) and Windows
   (x86-64) for Python 3.10 to 3.14
   (releases up to v1.2.2: Python 3.9 to 3.12, plus 3.7 on Windows). Pre-built Octave packages: Linux x86-64, macOS ARM and Windows
-  (MinGW-64); pre-built Matlab package: Linux x86-64 (built with R2024b), since 2.0.0-rc1. See [the releases page](https://github.com/libKriging/libKriging/releases).
+  (MinGW-64); pre-built Matlab package: Linux x86-64 (built with R2024b), since 2.0.0. See [the releases page](https://github.com/libKriging/libKriging/releases).
 
 * Julia ≥ 1.10 is required.
 
