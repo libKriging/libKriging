@@ -11,29 +11,9 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
-Changes after 2.0.0-rc7. At the 2.0.0 release, the entries of this section are moved into the
-2.0.0 section below (RELEASE.md, "Pre-releases").
+## [2.0.0] - 2026-12-31
 
-### Fixed
-- Octave (macOS): the `mLibKriging_*_macOS*.tgz` archive of the releases loads outside of the machine that built it. Its
-  MEX file was built for macOS 26 only, and linked to the libraries of one version of Octave of Homebrew (11.3.0 for
-  2.0.0-rc7) and to its ARPACK. It now links to neither, as the Linux one, and is built for macOS 11 and later (Apple
-  Silicon); its name ends with `macOS11.0-arm64`. `macos-archives.yml` runs the tests of the binding on the archive, on
-  macOS 15 with Octave 9.4, 10.3 and 11.3.
-- The page of a GitHub release shows its notes. It showed only "This is an automated release note." when another workflow
-  than `release-cpp.yml` created the release first, and the 2.0.0 section of this file is close to the size that GitHub
-  refuses: the five workflows now write the same notes, from `docs/release-notes-2.0.md`
-  (`tools/release/release_notes.py`).
-
-### Changed
-- `docs/release-notes-2.0.md`, known limitations: the accuracy on very smooth noise-free functions, and several fits at the
-  same time in separate processes.
-- `bench-comparison.yml`: columns for the published wheel of the release candidate and for the default optimizer
-  (`"BFGS4"`); every pylibkriging column runs on the same machine.
-
-## [2.0.0] - unreleased
-
-First major version since 1.0. The date is set at the release; the release candidates
+First major version since 1.0. The release candidates
 **2.0.0-rc1** (2026-12-02, published without Python packages: its Windows wheels did not build)
 **2.0.0-rc2** (2026-12-03), **2.0.0-rc3** (2026-12-08), **2.0.0-rc4** (2026-12-12), **2.0.0-rc5** (2026-12-13),
 **2.0.0-rc6** (2026-12-22) and **2.0.0-rc7** (2026-12-29) are this section as of their tags, release notes in
@@ -972,6 +952,11 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `lk_*_log_likelihood_fun` without `return_hess` / `hess_out`.
 
 ### Fixed
+- Octave (macOS): the `mLibKriging_*_macOS*.tgz` archive of the releases loads outside of the machine that built it. Its
+  MEX file was built for macOS 26 only, and linked to the libraries of one version of Octave of Homebrew (11.3.0 for
+  2.0.0-rc7) and to its ARPACK. It now links to neither, as the Linux one, and is built for macOS 11 and later (Apple
+  Silicon); its name ends with `macOS11.0-arm64`. `macos-archives.yml` runs the tests of the binding on the archive, on
+  macOS 15 with Octave 9.4, 10.3 and 11.3.
 - Python (macOS): the wheels install on macOS 11 and later (Apple Silicon). They were built for the
   macOS of the CI runner (26), so that `pip` compiled the source distribution on any older one, and
   were tagged `universal2` although they only contain arm64 code: they are now tagged
@@ -1375,6 +1360,12 @@ cycle, #448, #489) and the `Optim` thread settings other than the four named abo
     `simulate(..., will_update)` + `update_simulate`.
 
 ### Development (CI, tests, benchmarks, studies)
+- The page of a GitHub release shows its notes. It showed only "This is an automated release note." when another workflow
+  than `release-cpp.yml` created the release first, and the 2.0.0 section of this file is close to the size that GitHub
+  refuses: the five workflows now write the same notes, from `docs/release-notes-2.0.md`
+  (`tools/release/release_notes.py`).
+- `bench-comparison.yml`: columns for the published wheel of the release candidate and for the default optimizer
+  (`"BFGS4"`); every pylibkriging column runs on the same machine.
 Not visible to users of the library; summarized, see the pull requests for details.
 - CI: the `python-notebooks` and `binding-api` jobs set `OPENBLAS_CORETYPE=Haswell`, as the other
   Linux jobs. On some runners, OpenBLAS 0.3.20 of Ubuntu 22.04 picked its `Cooperlake` kernels, which
@@ -1753,6 +1744,7 @@ JLibKriging.jl.
 
 | Version | Date | Notes |
 |:--------|:-----|:------|
+| [2.0.0](https://github.com/libKriging/libKriging/releases/tag/v2.0.0) | 2026-12-31 | First major version since 1.0: new defaults (`"BFGS4"`), more accurate and faster fits, one API for the exact, Vecchia and Nystrom methods, incompatible changes: see [docs/release-notes-2.0.md](docs/release-notes-2.0.md) and [docs/Migration-2.0.md](docs/Migration-2.0.md). Same computing code as rc7; the Octave macOS archive now works on other machines (#566). |
 | [2.0.0-rc7](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc7) | 2026-12-29 | Seventh release candidate of 2.0.0 (pre-release; Python `2.0.0rc7`, R `1.99-7`): rc6 + macOS packages usable on other machines, macOS 11 and later (Python wheels tagged arm64 #557; R and C++ archives #560), `NestedKriging` `NK` predicted variance no longer too small or 0 on accurate models (#563, results change). |
 | [2.0.0-rc6](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc6) | 2026-12-22 | Sixth release candidate of 2.0.0 (pre-release; Python `2.0.0rc6`, R `1.99-6`): rc5 + C++ `simulate` of a nugget model draws the noisy response as the bindings, `nystrom` simulate with `with_nugget` / `with_noise` (#549, results change), `WarpKriging` warps extended beyond the training range (#553, results change beyond it), MLPKriging explicit `theta` / `mlp_params` and `copy()` without refit (#552), empty WarpKriging noise and Octave `[]` arguments accepted (#551, #552), C++ package ABI fix (#552), fork safety (#548), R fixes and documentation (#549, #550), Octave Linux package loading in Octave 6 to 11 and `NestedKriging.m` installed (#555). |
 | [2.0.0-rc5](https://github.com/libKriging/libKriging/releases/tag/v2.0.0-rc5) | 2026-12-13 | Fifth release candidate of 2.0.0 (pre-release; Python `2.0.0rc5`, R `1.99-5`): rc4 + `load()` of an unfitted `MLPKriging` no longer crashes (#543), R exports `predict` / `simulate` / `update` again (#544). |
@@ -1787,8 +1779,8 @@ JLibKriging.jl.
 | [0.4.2](https://github.com/libKriging/libKriging/releases/tag/v0.4.2) | 2021-06-01 | |
 | [0.4.1](https://github.com/libKriging/libKriging/releases/tag/v0.4.1) | 2021-05-31 | First public pre-releases. |
 
-[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc7...master
-[2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...master
+[Unreleased]: https://github.com/libKriging/libKriging/compare/v2.0.0...master
+[2.0.0]: https://github.com/libKriging/libKriging/compare/v1.2.2...v2.0.0
 [2.0.0-rc7]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc6...v2.0.0-rc7
 [2.0.0-rc6]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc5...v2.0.0-rc6
 [2.0.0-rc5]: https://github.com/libKriging/libKriging/compare/v2.0.0-rc4...v2.0.0-rc5
