@@ -55,7 +55,8 @@ seed) and choose the landmarks. Then, for each θ asked by BFGS:
 1. **Preconditioner**: P = UUᵀ + δI = LLᵀ from the landmarks, and log|P|. O(n·rank²)
 2. **Solves**: one batched CG for all the right-hand sides, F, y and, if the
    gradient is wanted, the probes. O(n²) per iteration and right-hand side.
-3. **β and σ²** by generalized least squares, the formulas of the exact fit.
+3. **β and σ²** by generalized least squares, the formulas of the exact fit
+   (a fixed σ² keeps the given value).
 4. **log|R|** = log|P| + Lanczos quadrature, 60 steps on each probe.
 5. **Gradient**: products of ∂R/∂θ_k with the probes.
 

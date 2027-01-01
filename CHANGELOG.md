@@ -52,6 +52,10 @@ past release, see the corresponding entry on the
   `LIBKRIGING_CMAKE_ARGS`.
 
 ### Fixed
+- **Fixed `sigma2` with methods `"vecchia(m)"`, `"nystrom(k)"` and `"cg"`** (no noise): the
+  log-likelihood and its gradient use the given value, as the exact method. They used the
+  concentrated form (`sigma2 = SSE / n`), so that the value and the fitted theta were those of an
+  estimated `sigma2`.
 - **`fit` with a non-finite objective** at the end of the optimization raises an error. It returned a
   model without theta, on which e.g. `logLikelihood` crashed (segmentation fault).
 

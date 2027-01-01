@@ -61,7 +61,7 @@ Every point is coupled to the same k landmarks (greedy pivoted Cholesky picks sp
   [Numerical factorization](#numerical-factorization)). R̃⁻¹ and log|R̃|
   are O(n·k²) — the dense n×n matrix R is never formed.
 - **Profiling**: matches the exact `"LL"` objective — σ² has a closed
-  form and β is profiled by generalized least squares, using the same
+  form (unless fixed: the given value is then used) and β is profiled by generalized least squares, using the same
   GLS formulas as the exact objective, just solved through the
   factorization below instead of a dense Cholesky.
 - **Gradient**: analytic (envelope theorem — β̂/σ̂² don't contribute
