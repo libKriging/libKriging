@@ -817,27 +817,28 @@ TEST_CASE("CG: one warning per fit, and a multistart bounded by the memory budge
   arma::mat X;
   arma::vec y;
   // smooth response: ill-conditioned R
-  auto data = [&](arma::uword n) {
-    make_data(n, X, y);
+  auto data = [&](arma::uword n, arma::uword d) {
+    arma::arma_rng::set_seed(123);
+    X.randu(n, d);
     y = arma::sin(5 * X.col(0)) + arma::square(X.col(1));
   };
-  data(60);
-  // a few iterations are enough, and keep the test short under valgrind
+  data(60, 2);
+  // one iteration is enough, and keeps the test short under valgrind
   const int max_iteration = Optim::get_max_iteration();
   const int max_restart = Optim::get_max_restart();
-  Optim::set_max_iteration(2);
+  Optim::set_max_iteration(1);
   Optim::set_max_restart(0);
   const int budget = LinearAlgebra::get_cg_dense_max_mb();
   const int pool = Parallel::get_thread_pool_size();
   std::ostringstream out;
-  auto fit = [&](const std::string& method) {
+  auto fit = [&](const std::string& covType, const std::string& method) {
     std::streambuf* former = std::cout.rdbuf(out.rdbuf());
-    Kriging k(y, X, "gauss", Trend::RegressionModel::Constant, false, "BFGS2", "LL", {}, method);
+    Kriging k(y, X, covType, Trend::RegressionModel::Constant, false, "BFGS2", "LL", {}, method);
     std::cout.rdbuf(former);
     return k.theta();
   };
   // without preconditioner these solves do not converge
-  fit("cg(0)");
+  fit("gauss", "cg(0)");
   const std::string text = out.str();
   std::size_t warnings = 0;
   for (std::size_t at = text.find("[WARNING]"); at != std::string::npos; at = text.find("[WARNING]", at + 1))
@@ -845,65 +846,48 @@ TEST_CASE("CG: one warning per fit, and a multistart bounded by the memory budge
   INFO(text);
   CHECK(warnings == 1);
 
-  data(150);
+  data(74, 12);
   Parallel::set_thread_pool_size(2);
-  const arma::vec theta = fit("cg");
-  LinearAlgebra::set_cg_dense_max_mb(1);  // a start needs 0.51 MiB: one worker for both
-  const arma::vec theta_budget = fit("cg");
+  // exp: well conditioned. The number of BLAS threads changes with that of the
+  // workers, and round-off moves theta: 1e-15 on y by 2e-12 here, 2e-3 with gauss, n=150, d=2
+  const arma::vec theta = fit("exp", "cg");
+  LinearAlgebra::set_cg_dense_max_mb(1);  // a start needs 0.54 MiB: one worker for both
+  const arma::vec theta_budget = fit("exp", "cg");
   LinearAlgebra::set_cg_dense_max_mb(budget);
   Parallel::set_thread_pool_size(pool);
   Optim::set_max_iteration(max_iteration);
   Optim::set_max_restart(max_restart);
-  // the number of BLAS threads changes with that of the workers: round-off of
-  // 1e-15 on y already moves theta by up to 3e-5 on such a case
-  CHECK(arma::approx_equal(theta, theta_budget, "reldiff", 1e-2));
+  INFO("theta " << theta.t() << "one worker " << theta_budget.t());
+  CHECK(arma::approx_equal(theta, theta_budget, "reldiff", 1e-3));
 }
 
 TEST_CASE("CG: a start does not depend on the one run before by the same worker", "[cg][kriging]") {
-#ifdef __APPLE__
-  // the results of multithreaded Accelerate may change from one call to the next
-  const char* veclib = std::getenv("VECLIB_MAXIMUM_THREADS");
-  if (veclib == nullptr || std::string(veclib) != "1") {
-    WARN("needs VECLIB_MAXIMUM_THREADS=1: not checked");
-    return;
-  }
-#endif
-  arma::mat X;
-  arma::vec y;
-  make_data(60, X, y);
-  y = arma::sin(5 * X.col(0)) + arma::square(X.col(1));
+  arma::arma_rng::set_seed(123);
+  const arma::mat X(60, 6, arma::fill::randu);
+  const arma::vec y = arma::sin(5 * X.col(0)) + arma::square(X.col(1));
   const int max_iteration = Optim::get_max_iteration();
   const int max_restart = Optim::get_max_restart();
   const int pool = Parallel::get_thread_pool_size();
-  Optim::set_max_iteration(3);
+  Optim::set_max_iteration(1);
   Optim::set_max_restart(0);
   Parallel::set_thread_pool_size(1);
-  LinearAlgebra::set_cg_warning(false);
-  auto fit = [&](const arma::mat& starts, const std::string& method) {
+  auto fit = [&](const arma::mat& starts) {
     Kriging::Parameters p;
     p.theta = starts;
     p.is_theta_estim = true;
     const std::string optim = "BFGS" + std::to_string(starts.n_rows);
-    return arma::vec(Kriging(y, X, "gauss", Trend::RegressionModel::Constant, false, optim, "LL", p, method).theta());
+    return arma::vec(Kriging(y, X, "exp", Trend::RegressionModel::Constant, false, optim, "LL", p, "cg(20)").theta());
   };
-  const arma::mat poor{{0.05, 0.05}}, good{{0.3, 0.5}};
-  // not "cg(0)": its solves do not converge here, the objective may be NaN (seen under valgrind)
-  for (const std::string method : {"cg", "cg(10)"}) {
-    INFO(method);
-    const arma::vec alone = fit(good, method);
-    // Bit for bit: the effect has the size of that of round-off. Only with a BLAS
-    // that gives the same bits at each call
-    if (!arma::all(alone == fit(good, method))) {
-      WARN("BLAS results change from one call to the next: not checked");
-      continue;
-    }
-    const arma::vec second = fit(arma::join_cols(poor, good), method);
-    CHECK(arma::all(second == alone));
-  }
-  LinearAlgebra::set_cg_warning(true);
+  const arma::mat poor(1, 6, arma::fill::value(0.1)), good(1, 6, arma::fill::value(0.4));
+  const arma::vec alone = fit(good);
+  const arma::vec second = fit(arma::join_cols(poor, good));
   Optim::set_max_iteration(max_iteration);
   Optim::set_max_restart(max_restart);
   Parallel::set_thread_pool_size(pool);
+  // CG solves started from the solutions of the other start move theta by 2e-5;
+  // round-off, up to 1e-13 on y, by 3e-8
+  INFO("alone " << alone.t() << "second " << second.t());
+  CHECK(arma::approx_equal(second, alone, "reldiff", 1e-6));
 }
 
 TEST_CASE("fit raises when the objective is not finite, instead of leaving theta empty", "[cg][kriging]") {

@@ -596,11 +596,6 @@ if(DEFINED ENV{GITHUB_ACTIONS})
     set(AdditionalCatchParameters "~[intensive]")
 endif()
 catch_discover_tests(KrigingCGTest EXTRA_ARGS ${AdditionalCatchParameters})
-if(APPLE)
-  # multithreaded Accelerate is not reproducible: the bit-for-bit test needs one thread
-  add_test(NAME KrigingCGTest/VECLIB_MAXIMUM_THREADS=1 COMMAND KrigingCGTest "CG: a start does not depend on the one run before by the same worker")
-  set_tests_properties(KrigingCGTest/VECLIB_MAXIMUM_THREADS=1 PROPERTIES ENVIRONMENT "VECLIB_MAXIMUM_THREADS=1")
-endif()
 unset(AdditionalCatchParameters)
 
 add_executable(KrigingPredictCGTest KrigingPredictCGTest.cpp)
