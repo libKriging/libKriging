@@ -80,7 +80,7 @@ pip3 install pylibkriging
 or for the wheels attached to a release (pick the one matching your OS and Python version on https://github.com/libKriging/libKriging/releases)
 
 ```shell
-pip3 install https://github.com/libKriging/libKriging/releases/download/v1.2.2/pylibkriging-1.2.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+pip3 install https://github.com/libKriging/libKriging/releases/download/v2.0.0/pylibkriging-2.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 ```
 
 **Usage example [here](bindings/Python/pylibkriging/tests/pylibkriging_demo.py)**
@@ -153,7 +153,7 @@ Or using the archive attached to a [libKriging release](https://github.com/libKr
 
 ```R
 # in R (pick the archive matching your OS on the releases page)
-install.packages("https://github.com/libKriging/libKriging/releases/download/v1.2.2/rlibkriging_1.2.2_Linux-x86_64.tgz", repos=NULL)
+install.packages("https://github.com/libKriging/libKriging/releases/download/v2.0.0/rlibkriging_2.0.0_Linux-x86_64.tgz", repos=NULL)
 ```
 
 The Linux binary archives up to v1.2.2 need OpenBLAS at runtime: if `library(rlibkriging)` fails
@@ -211,7 +211,7 @@ Download and uncompress the archive from [libKriging releases](https://github.co
 
 ```shell
 # example (see the releases page for the latest version and your platform)
-VERSION=1.2.2
+VERSION=2.0.0
 curl -LO https://github.com/libKriging/libKriging/releases/download/v${VERSION}/mLibKriging_${VERSION}_Linux-x86_64.tgz
 ```
 
@@ -269,14 +269,18 @@ hold off;
 ## JLibKriging for Julia
 
 The installable Julia package is [JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl). Like
-`rlibkriging` for R, it builds libKriging from source at install time (a few minutes; needs a C++17 compiler and
-BLAS/LAPACK, CMake is provided by `CMake_jll`):
+`rlibkriging` for R, it builds libKriging from source at install time (a few minutes). It needs a C++17
+compiler (on Windows: MinGW-w64, with `gcc` and `mingw32-make` in the `PATH`); CMake and BLAS/LAPACK are provided.
+It is installed from its URL (it is not in Julia's General registry):
 
 ```julia
 import Pkg
-Pkg.add(url="https://github.com/libKriging/JLibKriging.jl")
-# once registered on Julia's General registry: Pkg.add("JLibKriging")
+Pkg.add(url="https://github.com/libKriging/JLibKriging.jl", rev="v2.0.0")
 ```
+
+Without `rev`, the package follows libKriging `master`. See the
+[README of JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl#installation) to update it or to declare it in
+the `Project.toml` of a project.
 
 ```julia
 using JLibKriging
