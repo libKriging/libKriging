@@ -59,13 +59,27 @@ so no user tuning is required.
 
   LMP(θ) = log p(y | θ) + log p_prior(θ)
 
-optimized exactly like `"LL"` (L-BFGS-B on θ, analytic gradient — a
-finite-difference fallback is used only when σ² is held fixed, an
-uncommon configuration). With `noise_model="nugget"` (see
+optimized exactly like `"LL"` (L-BFGS-B on θ, analytic gradient). With `noise_model="nugget"` (see
 [Noise.md](Noise.md)), the nugget ratio `(1−α)/α` (α =
 σ²/(σ²+nugget)) is folded additively into `t`, so the same reference
 prior simultaneously discourages a degenerate θ *and* a degenerate
 nugget-to-signal ratio — one prior term regularizes both.
+
+### σ² or nugget fixed
+
+`S²/(n−p)` comes from σ² being integrated out with the prior 1/σ².
+When a variance is fixed, the scale V of `R` is known given α: V = σ²
+(no nugget), σ²/α (σ² fixed), τ²/(1−α) (nugget τ² fixed) or σ²+τ² (both
+fixed, α = σ²/(σ²+τ²) is then not a parameter). Only β is integrated out:
+
+  log p(y | θ, α) = −Σ log(diag L) − Σ log(diag L_X) − (n−p)/2 · log V − S²/(2V) + const
+
+This is the Gaussian restricted likelihood (Harville, 1977). RobustGaSP
+has no such option. The constant, (n−p)/2 · (1 − log(n−p)), makes it equal
+to the formula above at V = S²/(n−p), its maximum in V; it has no effect on
+the fit. The prior on (θ, nugget ratio) is unchanged: conditioning
+p_prior/σ² on either σ² or τ² = ratio·σ² gives p_prior again, up to a
+constant.
 
 ### Approximate versions (`method="vecchia(m)"` / `"nystrom(k)"`)
 
@@ -78,7 +92,8 @@ precision P = R̃⁻¹:
   LMP(θ) = −½ log det R̃ − ½ log det(FᵀPF) − (n−p)/2 · log(S²) + log p_prior(θ)
   S² = (y − Fβ̂)ᵀ P (y − Fβ̂),  β̂ = (FᵀPF)⁻¹FᵀPy
 
-(with σ² fixed, S² is replaced by σ²(n−p) as in the exact objective).
+(with σ² fixed, the last-but-one term is −(n−p)/2 · log σ² − S²/(2σ²) + const,
+as in the exact objective).
 
 - **Vecchia**: P = BᵀD⁻¹B (B unit lower triangular, D = diag(vᵢ) the
   conditional variances, see [Vecchia.md](Vecchia.md)), so
@@ -93,7 +108,7 @@ The gradient is analytic (FD-verified in
 
   ∂LMP/∂θₖ = −½ ∂ₖ log det R̃ − ½ tr(A⁻¹ Fᵀ∂ₖP F) − (n−p)/2 · rᵀ∂ₖP r / S² + ∂ₖ log p_prior
 
-(β̂'s own dependence on θ drops out: S² is minimal in β at β̂), where
+(with σ² fixed, (n−p)/S² becomes 1/σ²; β̂'s own dependence on θ drops out: S² is minimal in β at β̂), where
 ∂ₖ log det R̃ = Σᵢ ∂vᵢ/vᵢ (Vecchia) or tr(P ∂R̂) (Nystrom), and the
 bilinear forms in ∂ₖP are those of the approximate LOO gradient
 (see [LOO.md](LOO.md)). The committed σ² is S²/(n−p) (as for the exact

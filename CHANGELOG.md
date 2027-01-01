@@ -11,6 +11,19 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **`objective = "LMP"` with a fixed `sigma2`** (`is_sigma2_estim = false`; no noise or nugget, methods `"exact"`,
+  `"vecchia(m)"` and `"nystrom(k)"`): the criterion did not depend on `y`, and `theta` went to its upper bound. It is
+  now the marginal likelihood at the known variance ([docs/math/LMP.md](docs/math/LMP.md)), with its analytic
+  gradient, including in `alpha` when the nugget is estimated. These fits and the values of `logMargPost*` change.
+- **`objective = "LMP"` with a fixed nugget and an estimated `sigma2`**: value and gradient used a `sigma2` that did
+  not follow `alpha`, and the fit stayed at its starting point. These fits and `logMargPost*` change.
+- **`optim = "none"`, fixed `sigma2`, estimated nugget** (methods `"exact"` and `"nystrom(k)"`): `nugget()` was 0
+  while the model used the given nugget. It is now that nugget, as with `"vecchia(m)"`; predictions do not change.
+- **Nugget model with `sigma2` and nugget both fixed, nugget below 1e-3 of the total variance, any `optim` but
+  `"none"`**: `predict`, `simulate` and `update` used a nugget share of 1e-3. Their results change, for LL and LMP.
+
 ## [2.0.0] - 2026-12-31
 
 First major version since 1.0. The release candidates
