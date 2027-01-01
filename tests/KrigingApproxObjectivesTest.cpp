@@ -548,8 +548,7 @@ TEST_CASE("fixed sigma2: approximate LL after update and save / load", "[approx]
   CHECK_FALSE(l.is_sigma2_estim());
   CHECK(l.sigma2() == Approx(fixed_sigma2));
   CHECK(std::abs(l.logLikelihood(method) - reload(est).logLikelihood(method) - delta) < tol);
-  if (method != "cg")  // cg: the automatic rank is chosen again at load, for the updated n
-    CHECK(l.logLikelihood(method) == Approx(ll).epsilon(1e-6));
+  CHECK(std::abs(l.logLikelihood(method) - ll) < tol);
 }
 
 TEST_CASE("fixed sigma2: no residual (SSE = 0) keeps the LL and its gradient finite", "[approx][kriging][sigma2]") {
