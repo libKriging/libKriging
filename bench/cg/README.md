@@ -18,6 +18,8 @@ by default, refused today: run them again at commit 17937736 (`ablation.py`, rem
 
 `results_ablation.csv`: d = 2 is incomplete (stopped after 100 s); use d = 5 and 10.
 
+**GPU**: nothing below was run on a GPU. Protocol for machines that have one: [GPU-TODO.md](GPU-TODO.md).
+
 ## After the fixes (`results_fit_fixed.csv`)
 
 The section "Before the fixes" led to these corrections: solves, log-determinant and gradient probes
