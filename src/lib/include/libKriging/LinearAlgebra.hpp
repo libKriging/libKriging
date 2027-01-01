@@ -52,6 +52,7 @@ class LinearAlgebra {
   // benchmark exploring a known-non-converging regime on purpose).
   LIBKRIGING_EXPORT static bool warn_cg;
   LIBKRIGING_EXPORT static void set_cg_warning(bool warn);
+  LIBKRIGING_EXPORT static bool get_cg_warning();
 
   // Automatic Nystrom preconditioning of predict method "cg"'s CG solves when the
   // caller did not request it explicitly (use_nystrom_precond=false). The

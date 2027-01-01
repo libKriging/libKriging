@@ -50,6 +50,9 @@ diverges again (up to 93 %).
 - **Kriging: committed model exact** (`model_chol_jitter()` = 0; `num_nugget` only if the Cholesky
   fails). With 1e-10 the python-sdist check (n 10, gauss, R near singular) missed y by 1e-5; the
   error at the design points is J x |R^-1 (y - F beta)|.
+- **Kriging, method `"cg"`**: the objective has the jitter J, at least `num_nugget`; the committed
+  model and `predict` have `num_nugget` (`model_chol_jitter()` = 1e-10): CG has no factorization
+  whose failure would tell when the nugget is needed.
 - **WarpKriging / MLPKriging: committed model exact as Kriging's** (#428; it kept min(J, `num_nugget`)
   = 1e-10 before, #415). An exact model brings the training rows together in Phi where warps
   collapse (Kumaraswamy, saturated tanh MLP), so the predicted variance there is rounding, often

@@ -49,6 +49,10 @@ classdef LinearAlgebra
             mLibKriging("LinearAlgebra::set_cg_warning", logical(warn));
         end
 
+        function val = get_cg_warning()
+            val = mLibKriging("LinearAlgebra::get_cg_warning");
+        end
+
         function set_cg_auto_precond(on)
             mLibKriging("LinearAlgebra::set_cg_auto_precond", logical(on));
         end

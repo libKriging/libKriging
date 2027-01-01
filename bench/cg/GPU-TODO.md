@@ -72,12 +72,12 @@ cmake --build build-gpu --parallel 8
 
 Known before starting, to confirm or refute:
 
-- `cg(0)` solves R on the GPU but R + 1e-10 I on the CPU: differences are expected on ill-conditioned
-  cases (`gauss`), even when both are correct. The log-determinant then also differs.
-- `cg(0)` may not converge on `gauss` on either side: warnings "CG did not converge". A `FAIL` where the
-  CPU warns as well is not evidence against the GPU.
-- `ll - ll_exact` is not only the error of the stochastic estimate: `cg` adds 1e-10 to the diagonal, the exact
-  method its own jitter (1e-9 for `gauss`). On `gauss`, n = 300, d = 2, this alone can reach hundreds: compare GPU with CPU.
+- CPU and GPU solve the same system, R + J I (J: `LinearAlgebra::set_chol_jitter`). Checked with the HIP host code and a
+  CPU emulation of its kernels (CUDA compiled only, SYCL and Metal not built): the kernels themselves were never run since.
+- `check` runs `cg(0)` with a nugget of 1e-3: with the default one it does not converge on these matrices,
+  on the CPU either, and CPU and GPU then differ by more than the thresholds.
+- `ll - ll_exact` is the error of the log-likelihood at the same theta and the same jitter (`gauss` 1e-9, `matern5_2`
+  1e-10; `matern3_2` and `exp`: 1e-10 for `cg`, 0 for the exact method).
 - Metal (single precision) is unlikely to meet the thresholds of `predict` (solved to 1e-8).
 
 A `FAIL` with `cg` (preconditioned): timings of that backend are worthless until explained. Report it first.
@@ -106,18 +106,18 @@ the gradient. Beyond 4096 MiB (GPU) or 6144 MiB (CPU) the library goes matrix-fr
 a jump in the curves at these sizes is the budget, not the hardware. CPU and GPU do not have the same budget.
 
 Reading the columns: `t_fit` of `eval` and `predict` includes the start of the GPU; `t_ll`, `t_grad` are medians of 3;
-`warnings` counts the solves stopped before their tolerance; `ll - ll_exact` is the error of the
+`warnings` counts the messages of non-convergence (one per fit or prediction, one per evaluation outside a fit); `ll - ll_exact` is the error of the
 log-likelihood at the same theta; `gpu_mem_mb`, `gpu_util` (NVIDIA only) are those of the whole machine.
 A low `gpu_util` with `gpu:cg` points to the host part and the round trips.
 
-## 4. Concurrency (last: may crash)
+## 4. Concurrency
 
-The CUDA, HIP and Metal backends share one cache of R without a lock, whereas `BFGS10` runs its starts in
-parallel threads. By reading the code a wrong result or a crash is possible; never observed, never tested.
+`BFGS10` runs its starts in parallel threads on the CPU. With a GPU the library runs them one after the other, and a lock
+covers the evaluations and predictions of concurrent user threads (one cache of R per backend). To confirm on a real device.
 
 - [ ] Write a small program from `bench/bench-cg-gpu.cpp` (not committed in `bench/CMakeLists.txt`): `Gpu` on,
   n = 1000, d = 2, `"cg(0)"`, then `"cg"`, optim `"BFGS8"`, 5 times each; compare `theta` and the log-likelihood with
-  `Parallel::set_thread_pool_size(1)`. Report crashes, different results, and the output of `nvidia-smi` or `dmesg`.
+  `Parallel::set_thread_pool_size(1)`; then 4 user threads (`std::thread`), each fitting its own model with `"BFGS"`. Report crashes, different results, and the output of `nvidia-smi` or `dmesg`.
 - [ ] Peak GPU memory during this run against a single start.
 
 ## 5. Report

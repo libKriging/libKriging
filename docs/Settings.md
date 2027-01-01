@@ -10,7 +10,7 @@ changed by their setters only: the library reads no environment variable since
 
 - **Every user setting has a setter and a getter**, with the same name and the
   same meaning in C++ and in every binding (table below), except
-  `LinearAlgebra::set_chol_warning` and `set_cg_warning` (setter only). The binding API check
+  `LinearAlgebra::set_chol_warning` (setter only). The binding API check
   (`.github/workflows/binding-api.yml`) fails when one of them is missing from a
   binding, and its smoke test sets and reads each one back
   (`tools/checks/binding_api/smoke_setters.tsv`).
@@ -85,8 +85,8 @@ column were only read by its development versions, never by a release:
 |---|---|---|---|---|
 | `LinearAlgebra::set_cg_auto_precond` / `get_cg_auto_precond` | true | performance | automatic Nystrom preconditioner of the CG predictor | `LK_CG_AUTO_PRECOND` |
 | `LinearAlgebra::set_cg_auto_precond_min_captured` / `get_cg_auto_precond_min_captured` | 0.5 | performance | this preconditioner is kept when it captures at least this fraction of the trace of the correlation matrix, in [0, 1] | `LK_CG_AUTO_PRECOND_MIN_CAPTURED` |
-| `LinearAlgebra::set_cg_dense_max_mb` / `get_cg_dense_max_mb` | 6144 | performance | host-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_ITERATIVE_DENSE_MAX_MB` |
-| `LinearAlgebra::set_cg_warning` (no getter) | true | output | warn when a conjugate-gradient solve stops before its tolerance | — |
+| `LinearAlgebra::set_cg_dense_max_mb` / `get_cg_dense_max_mb` | 6144 | performance | host-memory budget (MiB) of the dense correlation matrix, shared by the parallel starts of a fit; 0: matrix-free | `LK_ITERATIVE_DENSE_MAX_MB` |
+| `LinearAlgebra::set_cg_warning` / `get_cg_warning` | true | output | warn when a conjugate-gradient solve stops before its tolerance: one message per `fit`, `update` or `predict` | — |
 | `Gpu::set_enabled` / `get_enabled` | true | performance | use the GPU when a backend is compiled in and a device is available | `LK_ITERATIVE_GPU` |
 | `Gpu::set_dense_max_mb` / `get_dense_max_mb` | 4096 | performance | device-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_GPU_DENSE_MAX_MB` |
 | `Gpu::set_mixed_precision` / `get_mixed_precision` | false | performance | single-precision products with a double-precision correction (CUDA) | `LK_GPU_MIXED_PRECISION` |

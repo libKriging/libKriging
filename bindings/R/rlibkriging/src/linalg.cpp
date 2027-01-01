@@ -85,6 +85,13 @@ void linalg_set_cg_warning(bool warn) {
 //' @rdname linalg_settings
 //' @export
 // [[Rcpp::export]]
+bool linalg_get_cg_warning() {
+  return LinearAlgebra::get_cg_warning();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
 void linalg_set_cg_auto_precond(bool on) {
   LinearAlgebra::set_cg_auto_precond(on);
 }

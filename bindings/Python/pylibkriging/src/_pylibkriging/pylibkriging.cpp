@@ -726,6 +726,7 @@ raise ValueError. There is no fitted-nugget shortcut: with_noise=True raises.)pb
       // automatic Nystrom preconditioner of predict, host-memory budget of the
       // dense correlation matrix (MiB, 0: matrix-free)
       .def_static("set_cg_warning", &LinearAlgebra::set_cg_warning, py::arg("warn"))
+      .def_static("get_cg_warning", &LinearAlgebra::get_cg_warning)
       .def_static("set_cg_auto_precond", &LinearAlgebra::set_cg_auto_precond, py::arg("on"))
       .def_static("get_cg_auto_precond", &LinearAlgebra::get_cg_auto_precond)
       .def_static(

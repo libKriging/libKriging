@@ -2602,6 +2602,10 @@ int lk_linalg_set_cg_warning(int v) {
   CATCH_RETURN
 }
 
+int lk_linalg_get_cg_warning(void) {
+  return LinearAlgebra::get_cg_warning() ? 1 : 0;
+}
+
 int lk_linalg_set_cg_auto_precond(int v) {
   try {
     LinearAlgebra::set_cg_auto_precond(v != 0);

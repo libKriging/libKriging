@@ -1769,7 +1769,7 @@ check_chol_rcond(check::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_check
 chol_rcond_checked() = ccall(dlsym(_lk(), :lk_linalg_chol_rcond_checked), Cint, ()) != 0
 
 """
-    set_cg_warning(warn::Bool)
+    get_cg_warning() / set_cg_warning(warn::Bool)
     get_cg_auto_precond() / set_cg_auto_precond(on::Bool)
     get_cg_auto_precond_min_captured() / set_cg_auto_precond_min_captured(fraction)
     get_cg_dense_max_mb() / set_cg_dense_max_mb(mb)
@@ -1781,6 +1781,7 @@ must capture to be kept (in [0, 1], default 0.5), host-memory budget (MiB) of th
 matrix-free, default 6144).
 """
 set_cg_warning(warn::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_warning), Cint, (Cint,), warn))
+get_cg_warning() = ccall(dlsym(_lk(), :lk_linalg_get_cg_warning), Cint, ()) != 0
 set_cg_auto_precond(on::Bool) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_auto_precond), Cint, (Cint,), on))
 get_cg_auto_precond() = ccall(dlsym(_lk(), :lk_linalg_get_cg_auto_precond), Cint, ()) != 0
 set_cg_auto_precond_min_captured(x::Real) = _check_error(ccall(dlsym(_lk(), :lk_linalg_set_cg_auto_precond_min_captured), Cint, (Cdouble,), x))
@@ -1897,7 +1898,7 @@ end # module Gpu
 export Kriging, WarpKriging, MLPKriging, NestedKriging
 export get_chol_jitter, set_chol_jitter, get_num_nugget, set_num_nugget, linearalgebra_check
 export set_chol_warning, check_chol_rcond, chol_rcond_checked
-export set_cg_warning, get_cg_auto_precond, set_cg_auto_precond
+export get_cg_warning, set_cg_warning, get_cg_auto_precond, set_cg_auto_precond
 export get_cg_auto_precond_min_captured, set_cg_auto_precond_min_captured
 export get_cg_dense_max_mb, set_cg_dense_max_mb
 export nb_groups, aggregation, beta0, groups, set_predict_chunk!, set_warp_subsample!

@@ -17,6 +17,7 @@
 #include "libKriging/utils/nlohmann/json.hpp"
 
 #include "BlasThreads.hpp"
+#include "CGInternals.hpp"
 #include "CGMatvec.hpp"
 #include "OmpLoops.hpp"
 #include "ParallelFor.hpp"
@@ -552,6 +553,34 @@ bool KrigingImpl::build_separable_cov(const std::string& covType,
   return true;
 }
 
+std::mutex& libKriging::detail::gpu_backend_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+bool libKriging::detail::cg_on_gpu(const std::string& covType, bool preconditioned) {
+  (void)covType;
+  (void)preconditioned;
+#ifdef LIBKRIGING_USE_CUDA_CG
+  if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(covType))
+    return true;
+#endif
+#ifdef LIBKRIGING_USE_HIP_CG
+  if (LinearAlgebraHip::enabled() && LinearAlgebraHip::supports(covType))
+    return true;
+#endif
+#ifdef LIBKRIGING_USE_SYCL_CG
+  if (LinearAlgebraSycl::enabled() && LinearAlgebraSycl::supports(covType))
+    return true;
+#endif
+#ifdef LIBKRIGING_USE_METAL_CG
+  // single precision: not with the preconditioner (see Kriging::_logLikelihoodCG)
+  if (!preconditioned && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(covType))
+    return true;
+#endif
+  return false;
+}
+
 std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_n,
                                                              bool return_stdev,
                                                              arma::uword max_iter,
@@ -591,7 +620,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
   arma::mat R_dense;  // populated below, after the GPU-dispatch block, iff `dense`
   bool dense = false;
   // R + num_nugget * I: positive definite in floating point too (see
-  // Kriging::_logLikelihoodCG)
+  // Kriging::_logLikelihoodCG), the operator of the committed CG model
   const double nugget = LinearAlgebra::num_nugget;
   auto RmulBatched = [Xt_mem, &theta, &cov, n, d, nugget, &dense, &R_dense](const arma::mat& V) -> arma::mat {
     if (dense)
@@ -642,15 +671,28 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
   // LinearAlgebra::conjugateGradientBatched otherwise.
   // GPU dispatch as a backend-agnostic std::function (see the same pattern
   // in Kriging::_logLikelihoodCG). Empty -> CPU fallback.
+  // One message for the whole call (at the end), not one per solve
+  const libKriging::detail::CGWarningSilence silence;
+  arma::uword bad_cols = 0, all_cols = 0;  // columns of the solves that stopped before their tolerance
+  const auto count_solve = [&](arma::uword n_unconv, arma::uword ncols) {
+    bad_cols += n_unconv;
+    all_cols += ncols;
+  };
+  std::unique_lock<std::mutex> gpu_lock(libKriging::detail::gpu_backend_mutex(), std::defer_lock);
+  if (libKriging::detail::cg_on_gpu(m_covType, woodbury_pc != nullptr))
+    gpu_lock.lock();
   std::function<arma::mat(const arma::mat&, double, const arma::mat*)> gpuCgSolve;
   std::function<arma::mat(const arma::mat&)> gpuRmul;  // R * V, for the preconditioned solves (host whitening)
-#define LK_PRED_GPU_BIND(NS)                                                                                 \
-  do {                                                                                                       \
-    gpuCgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0) {                            \
-      return NS::conjugateGradient(                                                                          \
-          Xt, theta, m_covType, B, max_iter, solve_tol, arma::mat(), arma::vec(), arma::mat(), nullptr, x0); \
-    };                                                                                                       \
-    gpuRmul = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                  \
+#define LK_PRED_GPU_BIND(NS)                                                                                           \
+  do {                                                                                                                 \
+    gpuCgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0) {                                      \
+      arma::uword n_unconv = 0;                                                                                        \
+      const arma::mat sol = NS::conjugateGradient(                                                                     \
+          Xt, theta, m_covType, B, max_iter, solve_tol, arma::mat(), arma::vec(), arma::mat(), &n_unconv, x0, nugget); \
+      count_solve(n_unconv, B.n_cols);                                                                                 \
+      return sol;                                                                                                      \
+    };                                                                                                                 \
+    gpuRmul = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                            \
   } while (0)
 #ifdef LIBKRIGING_USE_CUDA_CG
   if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(m_covType))
@@ -699,17 +741,24 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
       const double tol_floor = 10.0 * arma::datum::eps * std::sqrt(static_cast<double>(n))
                                * arma::accu(arma::square(LtZ)) / static_cast<double>(LtZ.n_elem);
       const arma::mat x0_t = (x0 != nullptr) ? woodbury_pc->unwhitenLt(*x0) : arma::mat();
-      return woodbury_pc->whitenLt(LinearAlgebra::conjugateGradientBatched(RtMul,
-                                                                           woodbury_pc->whitenL(B),
-                                                                           max_iter,
-                                                                           std::max(solve_tol, tol_floor),
-                                                                           nullptr,
-                                                                           nullptr,
-                                                                           x0 != nullptr ? &x0_t : nullptr));
+      arma::uword n_unconv = 0;
+      const arma::mat sol = LinearAlgebra::conjugateGradientBatched(RtMul,
+                                                                    woodbury_pc->whitenL(B),
+                                                                    max_iter,
+                                                                    std::max(solve_tol, tol_floor),
+                                                                    nullptr,
+                                                                    &n_unconv,
+                                                                    x0 != nullptr ? &x0_t : nullptr);
+      count_solve(n_unconv, B.n_cols);
+      return woodbury_pc->whitenLt(sol);
     }
     if (gpuCgSolve)
       return gpuCgSolve(B, solve_tol, x0);
-    return LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, solve_tol, nullptr, nullptr, x0);
+    arma::uword n_unconv = 0;
+    const arma::mat sol
+        = LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, solve_tol, nullptr, &n_unconv, x0);
+    count_solve(n_unconv, B.n_cols);
+    return sol;
   };
 
   // True residual B - (R + nugget I) V
@@ -724,6 +773,7 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
   // relative to what is left. Stops at solve_tol (whitened residual), or when a
   // pass no longer halves the residual.
   const auto cgSolveRefined = [&](const arma::mat& B, double solve_tol, const arma::mat* x0 = nullptr) -> arma::mat {
+    const arma::uword bad_before = bad_cols;
     arma::mat V = cgSolve(B, solve_tol, x0);
     if (!woodbury_pc)
       return V;
@@ -747,6 +797,8 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
       if (stalled)
         break;
     }
+    if (rel <= solve_tol)
+      bad_cols = bad_before;  // refined to the tolerance: nothing to report
     return V;
   };
 
@@ -881,6 +933,12 @@ std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_
     stdev = arma::sqrt(m_sigma2 * var_raw);
     stdev *= m_scaleY;
   }
+  if (bad_cols > 0 && LinearAlgebra::get_cg_warning())
+    arma::cout << "[WARNING] predict (method cg): CG stopped at max_iter=" << max_iter << " for " << bad_cols << "/"
+               << all_cols << " right-hand side(s) at n=" << n
+               << "; the prediction may be inaccurate. Consider a higher preconditioner rank (method \"cg(rank)\"), or "
+                  "disable this warning with LinearAlgebra::set_cg_warning(false)."
+               << arma::endl;
   return {mean, stdev};
 }
 

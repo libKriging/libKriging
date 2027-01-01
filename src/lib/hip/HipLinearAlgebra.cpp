@@ -246,7 +246,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* /*X0*/) {
+                            const arma::mat* /*X0*/,
+                            double diag) {
   // X0 (warm start) not yet implemented on this backend -- see the header's
   // doc comment; always solves from x0=0 regardless of what's passed here.
   CovKind kind;
@@ -298,6 +299,10 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   LK_HIP_CHECK(hipMalloc(&d_rz_old, col_bytes));
   LK_HIP_CHECK(hipMalloc(&d_bnorm, col_bytes));
   LK_HIP_CHECK(hipMalloc(&d_neg_ones, col_bytes));
+  double* d_diag;  // the operator is R + diag I
+  LK_HIP_CHECK(hipMalloc(&d_diag, col_bytes));
+  const std::vector<double> diag_h(static_cast<std::size_t>(ncols), diag);
+  LK_HIP_CHECK(hipMemcpy(d_diag, diag_h.data(), col_bytes, hipMemcpyHostToDevice));
   LK_HIP_CHECK(hipMalloc(&d_tol, col_bytes));
   LK_HIP_CHECK(hipMemcpy(d_tol, tol.memptr(), col_bytes, hipMemcpyHostToDevice));
   LK_HIP_CHECK(hipMalloc(&d_active, col_bytes_i));
@@ -346,6 +351,10 @@ arma::mat conjugateGradient(const arma::mat& Xt,
       LK_HIP_CHECK(hipGetLastError());
     } else {
       lk_hip_rmul_batched_launch(d_Xt, n, dimX, d_theta, static_cast<int>(kind), d_in, ncols, d_out, d_rmul_scratch);
+      LK_HIP_CHECK(hipGetLastError());
+    }
+    if (diag != 0.0) {
+      lk_hip_batched_axpy_launch(d_diag, d_in, d_out, n, ncols);
       LK_HIP_CHECK(hipGetLastError());
     }
   };
@@ -474,6 +483,7 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   hipFree(d_rz_old);
   hipFree(d_bnorm);
   hipFree(d_neg_ones);
+  hipFree(d_diag);
   hipFree(d_tol);
   hipFree(d_active);
   hipFree(d_flag);
@@ -505,7 +515,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* X0) {
+                            const arma::mat* X0,
+                            double diag) {
   return conjugateGradient(Xt,
                            theta,
                            covType,
@@ -516,7 +527,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                            precDinv,
                            precMcholLower,
                            n_unconverged_out,
-                           X0);
+                           X0,
+                           diag);
 }
 
 // R(Xt,theta) * V in one batched device launch (see the header). Same
@@ -653,7 +665,8 @@ double stochasticLogDetBatched(const arma::mat& Xt,
                                const arma::vec& theta,
                                const std::string& covType,
                                arma::uword lanczos_steps_in,
-                               const arma::mat& probes) {
+                               const arma::mat& probes,
+                               double diag) {
   CovKind kind;
   if (!covKindFromString(covType, &kind))
     throw std::invalid_argument("LinearAlgebraHip::stochasticLogDetBatched: unsupported covType '" + covType + "'");
@@ -808,10 +821,10 @@ double stochasticLogDetBatched(const arma::mat& Xt,
     }
     arma::vec eigval;
     arma::mat eigvec;
-    arma::eig_sym(eigval, eigvec, T);
+    arma::eig_sym(eigval, eigvec, T);  // of R: those of R + diag I are shifted by diag
     double quad = 0.0;
     for (int jj = 0; jj < me; ++jj) {
-      const double lambda = std::max(eigval(static_cast<arma::uword>(jj)), LinearAlgebra::num_nugget);
+      const double lambda = std::max(eigval(static_cast<arma::uword>(jj)) + diag, LinearAlgebra::num_nugget);
       quad += eigvec(0, static_cast<arma::uword>(jj)) * eigvec(0, static_cast<arma::uword>(jj)) * std::log(lambda);
     }
     total += quad;

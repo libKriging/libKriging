@@ -85,7 +85,7 @@ preconditioner it is not reached within the budget of 2n iterations.
 
 - **Form of P**: P = UUᵀ + δI, with U the Nystrom factor of
   [Nystrom.md](Nystrom.md) (U = R_ns·L_ss⁻ᵀ) and δ the *mean* residual
-  variance, floored at 1e-10. A pointwise residual, as in `nystrom(k)`, is
+  variance, floored at the nugget below. A pointwise residual, as in `nystrom(k)`, is
   nearly 0 at the landmarks: rounding then makes R̃ not positive definite and
   CG diverges.
 - **Landmarks**: chosen once, by greedy pivoted Cholesky on a reference kernel
@@ -95,13 +95,16 @@ preconditioner it is not reached within the budget of 2n iterations.
   raised to its rounding floor when that is larger, or 2n iterations. The
   tolerance is loose on purpose: the error of log|R| dominates
   ([measurements](../dev/CGPerformance.md#fixed-settings)). A solve
-  that ends on the budget prints a warning
+  that ends on the budget is counted in one warning per fit or prediction
   (`LinearAlgebra::set_cg_warning(false)` silences it) and is reported by
   `cg_converged()` / `cg_n_unconverged()`. The remedy is
   a higher rank.
-- **Nugget**: the matrix solved is R + 1e-10·I (`num_nugget`). R alone can fail
-  to be positive definite in floating point; the exact method adds the same
-  nugget when its Cholesky factorization fails.
+- **Nugget**: the objective is that of R + J·I, with J the
+  [jitter](../dev/CholJitter.md) of the exact method (1e-9 for `gauss`,
+  1e-10 for `matern5_2`, `LinearAlgebra::set_chol_jitter`), at least
+  `num_nugget` = 1e-10; the fitted model and its predictions use `num_nugget`.
+  R alone can fail to be positive definite in floating point; the exact method
+  adds the same nugget when its Cholesky factorization fails.
 
 ## Log-determinant
 

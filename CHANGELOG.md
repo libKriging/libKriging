@@ -27,19 +27,24 @@ past release, see the corresponding entry on the
   `min(n, 200)` unless given, 0: none) and the trace of the gradient is
   estimated in the preconditioner's coordinates: within a few percent of the exact gradient up to
   cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
-  (`Optim::set_theta_upper_limit_factor`).
+  (`Optim::set_theta_upper_limit_factor`). The objective has the jitter of the exact one
+  (`LinearAlgebra::set_chol_jitter`), at least `num_nugget`. The parallel starts of a fit share the
+  memory budget of `set_cg_dense_max_mb`; a fit, an update or a prediction prints at most one warning
+  of non-convergence. `update` recomputes the automatic rank and the landmarks, so that the saved
+  model has the same log-likelihood once loaded.
 - **GPU backends of the CG method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):
   CMake options `ENABLE_<CUDA|HIP|SYCL|METAL>_CG` (`ON` / `OFF` / `AUTO`, default `OFF`:
   CPU-only default build and packages) and `ENABLE_GPU_CG` (`AUTO` / `OFF` for the four),
   resolved by `cmake/gpu.cmake`. `Gpu` settings on the model of `Parallel` (`libKriging/Gpu.hpp`):
   `set_enabled`, `set_dense_max_mb`, `set_mixed_precision`, `set_verbose`,
   `set_cublas_library`, read only `compiled_backends`, `available`, `active_backend`;
-  `LinearAlgebra::set_cg_dense_max_mb` for the CPU dense fast path. No environment variable is
+  `LinearAlgebra::set_cg_dense_max_mb` for the CPU dense fast path. The evaluations of parallel
+  starts or user threads run on the device one at a time. No environment variable is
   read (`docs/Settings.md`). `find_package(libKriging CONFIG)` finds the CUDA toolkit of a
   static CUDA build and the HIP runtime.
 - **Bindings of the CG method and of `Gpu`**: `predict(..., method)` on `WarpKriging` /
   `MLPKriging` (`"exact"` or `"cg(rank)"`) in every binding; `Gpu` settings (Python / Octave
-  `Gpu.*`, Julia `jlibkriging.Gpu.*`, R `gpu_*`); `LinearAlgebra` `set_cg_warning`,
+  `Gpu.*`, Julia `jlibkriging.Gpu.*`, R `gpu_*`); `LinearAlgebra` `set/get_cg_warning`,
   `set/get_cg_auto_precond`, `set/get_cg_auto_precond_min_captured`,
   `set/get_cg_dense_max_mb` (R `linalg_*`). Binding API check: `Gpu`
   scope, smoke round trips of the new settings; the CG accessors of `Kriging` are PENDING

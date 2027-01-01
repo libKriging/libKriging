@@ -36,6 +36,7 @@ struct Restore {
   int omp_min_rows = Parallel::get_omp_min_rows();
   double jitter = LinearAlgebra::get_chol_jitter();
   bool auto_precond = LinearAlgebra::get_cg_auto_precond();
+  bool cg_warning = LinearAlgebra::get_cg_warning();
   double min_captured = LinearAlgebra::get_cg_auto_precond_min_captured();
   int host_mb = LinearAlgebra::get_cg_dense_max_mb();
   bool gpu = Gpu::get_enabled();
@@ -60,6 +61,7 @@ struct Restore {
     Parallel::set_blas_threads_min_n(blas_min_n);
     Parallel::set_omp_min_rows(omp_min_rows);
     LinearAlgebra::set_chol_jitter(jitter);
+    LinearAlgebra::set_cg_warning(cg_warning);
     LinearAlgebra::set_cg_auto_precond(auto_precond);
     LinearAlgebra::set_cg_auto_precond_min_captured(min_captured);
     LinearAlgebra::set_cg_dense_max_mb(host_mb);
@@ -92,6 +94,7 @@ void check_defaults() {
   CHECK(Parallel::get_omp_min_rows() != 456);
   CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
   CHECK(LinearAlgebra::get_cg_auto_precond());
+  CHECK(LinearAlgebra::get_cg_warning());
   CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.5);
   CHECK(LinearAlgebra::get_cg_dense_max_mb() == 6144);
   CHECK(Gpu::get_enabled());
@@ -159,6 +162,8 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
   CHECK(LinearAlgebra::get_chol_jitter() == 1e-7);
   LinearAlgebra::set_cg_auto_precond(false);
   CHECK_FALSE(LinearAlgebra::get_cg_auto_precond());
+  LinearAlgebra::set_cg_warning(false);
+  CHECK_FALSE(LinearAlgebra::get_cg_warning());
   LinearAlgebra::set_cg_auto_precond_min_captured(0.25);
   CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.25);
   CHECK_THROWS_AS(LinearAlgebra::set_cg_auto_precond_min_captured(-0.1), std::invalid_argument);

@@ -7,6 +7,7 @@
 #include "libKriging/Gpu.hpp"
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
+#include "libKriging/Parallel.hpp"
 #include "CGTestAccess.hpp"
 // clang-format on
 
@@ -19,6 +20,8 @@
 #ifdef _WIN32
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
+#include <sstream>
 inline int setenv_portable(const char* name, const char* value, int overwrite) {
   if (!overwrite && std::getenv(name) != nullptr) {
     return 0;
@@ -375,8 +378,7 @@ TEST_CASE("cg(rank): the Nystrom preconditioner is applied to the SLQ log-determ
   // exact one at least as closely as the unpreconditioned SLQ estimate at
   // the same Lanczos-step budget -- it is never made worse by preconditioning
   // (and on a well-approximated R it is markedly better; see
-  // docs/comparisons/libKriging_vs_GPyTorch.ipynb / bench/gpu for the
-  // theta=0.15 sweep where rank 50 beats 40 Lanczos steps without preconditioner).
+  // docs/math/CG.md).
   arma::mat X;
   arma::vec y;
   make_data(150, X, y);
@@ -597,9 +599,7 @@ TEST_CASE("CG update() extends the fit without a full re-fit", "[cg][kriging]") 
 // The final CG solve inside updateCG is warm-started from the
 // PREVIOUS commit's R^-1*[F|y] (see m_cg_RinvFY_cache), zero-padded
 // for the newly appended rows -- a pure iteration-count optimization
-// (docs/math/updateiterative_cg_warmstart.ipynb measures 76% fewer
-// iterations for a single-point append, ~32% cumulative over 30 sequential
-// updates). It must never change WHAT update() converges to: several
+// It must never change WHAT update() converges to: several
 // updates chained in a row (each one reusing the cache the previous one
 // left behind) should land on the same beta/sigma2 -- to CG tolerance -- as
 // a single fresh fit on the fully combined data.
@@ -761,6 +761,90 @@ TEST_CASE("CG: the default gradient follows the exact one on ill-conditioned cov
   // direction made it diverge (relative error 1e10 here)
   CHECK(worst(400, 2, {2.0}, "cg(100)") < 0.15);
   LinearAlgebra::set_cg_warning(true);
+}
+
+TEST_CASE("CG: the objective has the jitter of the exact one", "[cg][kriging]") {
+  arma::mat X;
+  arma::vec y;
+  make_data(60, X, y);
+  const double former = LinearAlgebra::get_chol_jitter();
+  Kriging::Parameters p;
+  p.theta = arma::mat(1, X.n_cols, arma::fill::value(0.5));
+  p.is_theta_estim = false;
+  const double floor = LinearAlgebra::get_num_nugget();
+  // -1: that of the kernel, 1e-9 for gauss; 0: CG keeps num_nugget
+  for (const double jitter : {-1.0, 0.0, 1e-6}) {
+    LinearAlgebra::set_chol_jitter(jitter);
+    const double expected = jitter < 0 ? 1e-9 : std::max(jitter, floor);
+    Kriging k(y, X, "gauss", Trend::RegressionModel::Constant, false, "none", "LL", p, "cg");
+    // the exact log-likelihood with the same diagonal
+    LinearAlgebra::set_chol_jitter(expected);
+    Kriging k_exact(y, X, "gauss", Trend::RegressionModel::Constant, false, "none", "LL", p, "exact");
+    LinearAlgebra::set_chol_jitter(former);
+    INFO("jitter " << jitter);
+    CHECK(k.chol_jitter() == expected);
+    CHECK(k.model_chol_jitter() == floor);
+    CHECK(k.logLikelihood("cg") == Approx(k_exact.logLikelihood()).epsilon(0.01));
+  }
+}
+
+TEST_CASE("CG: an updated model has the same log-likelihood once saved and loaded", "[cg][kriging][update]") {
+  arma::mat X;
+  arma::vec y;
+  make_data(90, X, y);
+  Kriging::Parameters p;
+  p.theta = arma::mat(1, X.n_cols, arma::fill::value(0.4));
+  p.is_theta_estim = false;
+  for (const std::string method : {"cg", "cg(20)", "cg(0)"}) {
+    INFO(method);
+    Kriging k(
+        y.head(60), X.head_rows(60), "matern3_2", Trend::RegressionModel::Constant, false, "none", "LL", p, method);
+    k.update(y.tail(30), X.tail_rows(30), false);
+    const double ll = k.logLikelihood("cg");
+    const std::string file = "cg_update_reload.json";
+    k.save(file);
+    Kriging loaded = Kriging::load(file);
+    std::remove(file.c_str());
+    CHECK(loaded.logLikelihood("cg") == Approx(ll).epsilon(1e-10));
+    // and that of a fit on all the data
+    Kriging all(y, X, "matern3_2", Trend::RegressionModel::Constant, false, "none", "LL", p, method);
+    CHECK(all.logLikelihood("cg") == Approx(ll).epsilon(1e-10));
+  }
+}
+
+TEST_CASE("CG: one warning per fit, and a multistart bounded by the memory budget", "[cg][kriging]") {
+  arma::mat X;
+  arma::vec y;
+  make_data(180, X, y);
+  y = arma::sin(5 * X.col(0)) + arma::square(X.col(1));  // smooth: ill-conditioned R at the optimum
+  const int budget = LinearAlgebra::get_cg_dense_max_mb();
+  const int pool = Parallel::get_thread_pool_size();
+  std::ostringstream out;
+  auto fit = [&](const std::string& method, const std::string& optim = "BFGS3") {
+    std::streambuf* former = std::cout.rdbuf(out.rdbuf());
+    Kriging k(y, X, "gauss", Trend::RegressionModel::Constant, false, optim, "LL", {}, method);
+    std::cout.rdbuf(former);
+    return k.theta();
+  };
+  // without preconditioner these solves do not converge
+  fit("cg(0)", "BFGS2");
+  const std::string text = out.str();
+  std::size_t warnings = 0;
+  for (std::size_t at = text.find("[WARNING] fit"); at != std::string::npos; at = text.find("[WARNING] fit", at + 1))
+    ++warnings;
+  INFO(text);
+  CHECK(warnings == 1);
+
+  Parallel::set_thread_pool_size(3);
+  const arma::vec theta = fit("cg");
+  LinearAlgebra::set_cg_dense_max_mb(1);  // a start needs 0.75 MiB: one worker
+  const arma::vec theta_budget = fit("cg");
+  Parallel::set_thread_pool_size(1);
+  const arma::vec theta_serial = fit("cg");
+  LinearAlgebra::set_cg_dense_max_mb(budget);
+  Parallel::set_thread_pool_size(pool);
+  CHECK(arma::approx_equal(theta, theta_budget, "reldiff", 1e-2));
+  CHECK(arma::approx_equal(theta, theta_serial, "reldiff", 1e-2));
 }
 
 TEST_CASE("fit raises when the objective is not finite, instead of leaving theta empty", "[cg][kriging]") {

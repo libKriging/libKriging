@@ -177,6 +177,7 @@ int run(const std::string& what,
 // Same probes on both sides: the differences are those of the solves
 int check(bool quick) {
   int bad = 0;
+  const double num_nugget = LinearAlgebra::get_num_nugget();
   const std::vector<std::pair<int, int>> sizes
       = quick ? std::vector<std::pair<int, int>>{{300, 2}} : std::vector<std::pair<int, int>>{{300, 2}, {1000, 5}};
   for (const std::string cov : {"gauss", "matern5_2", "matern3_2", "exp"})
@@ -187,6 +188,10 @@ int check(bool quick) {
       const double sy = arma::stddev(y);
       for (const std::string method : {"cg", "cg(0)"})
         for (const std::string opt : {"", ":free"}) {
+          // without preconditioner the solves do not converge on these matrices,
+          // whatever the device: a larger nugget, which also checks the shift of
+          // the diagonal on the device
+          LinearAlgebra::set_num_nugget(method == "cg(0)" ? 1e-3 : num_nugget);
           auto side = [&](const std::string& device) {
             configure(device + ":" + method + opt);
             Kriging k = at_theta(y, X, cov, theta, method);
@@ -216,6 +221,7 @@ int check(bool quick) {
           std::fflush(stdout);
         }
     }
+  LinearAlgebra::set_num_nugget(num_nugget);
   std::printf("%d failure(s)\n", bad);
   return bad ? 1 : 0;
 }
