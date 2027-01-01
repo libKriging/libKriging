@@ -54,10 +54,16 @@ Kriging::Parameters parameters(bool sigma2_estim, double nugget, bool nugget_est
 
 // Independent evaluation at theta = k.theta(): Gaussian density of y with beta
 // integrated out (flat prior), jointly robust prior, and the constant of LMP.md
-double direct_lmp(Kriging& k, const Design& D, const arma::mat& F, double sigma2, double nugget) {
+double direct_lmp(Kriging& k,
+                  const Design& D,
+                  const arma::mat& F,
+                  double sigma2,
+                  double nugget,
+                  const arma::vec& noise = arma::vec(24, arma::fill::zeros)) {
   const double n = D.X.n_rows, p = F.n_cols, d = D.X.n_cols;
   arma::mat C = k.covMat(D.X, D.X) * (sigma2 / k.sigma2());
   C.diag().fill(sigma2 + nugget);
+  C.diag() += noise;
   const arma::mat Ci = arma::inv_sympd(C);
   const arma::mat A = F.t() * Ci * F;
   const arma::vec e = D.y - F * arma::solve(A, F.t() * Ci * D.y);
@@ -208,4 +214,76 @@ TEST_CASE("sigma2 and nugget fixed: a small nugget is the one of the committed m
   const arma::vec none = predict("none"), bfgs = predict("BFGS");
   INFO(none.t() << bfgs.t());
   CHECK(arma::approx_equal(none, bfgs, "reldiff", 1e-6));
+}
+
+TEST_CASE("LMP variance factor (n-p)/(n-p-2) only when sigma2 is integrated out", "[lmp][predict]") {
+  const Design D;
+  const arma::mat X_n = {{0.3, 0.4}, {0.8, 0.1}};
+  const std::string method = GENERATE("exact", "vecchia(23)", "nystrom(24)");
+  auto stdev = [&](const std::string& objective, NoiseModel noise, const Kriging::Parameters& p) {
+    Kriging k("matern5_2", noise);
+    k.fit(D.y, D.X, Regression::Constant, false, "none", objective, p, method);
+    if (method == "exact")
+      return arma::vec(std::get<1>(k.predict(X_n, true, false, false)));
+    return std::get<1>(method[0] == 'v' ? k.predictVecchia(X_n, true) : k.predictNystrom(X_n, true));
+  };
+  INFO(method);
+  const auto fixed = parameters(false, 0, false), estimated = parameters(true, 0, false);
+  CHECK(arma::approx_equal(
+      stdev("LMP", NoiseModel::None, fixed), stdev("LL", NoiseModel::None, fixed), "reldiff", 1e-10));
+  CHECK(arma::approx_equal(stdev("LMP", NoiseModel::None, estimated),
+                           stdev("LL", NoiseModel::None, estimated) * std::sqrt(23.0 / 21.0),
+                           "reldiff",
+                           1e-10));
+  if (method == "exact")  // approximate LMP fits are noise-free
+    for (const bool sigma2_estim : {false, true}) {
+      const auto p = parameters(sigma2_estim, 0.05, !sigma2_estim);
+      CHECK(arma::approx_equal(
+          stdev("LMP", NoiseModel::Nugget, p), stdev("LL", NoiseModel::Nugget, p), "reldiff", 1e-10));
+    }
+}
+
+TEST_CASE("optim none, sigma2 estimated, nugget fixed: the model is the one of both variances", "[fit][nugget]") {
+  const Design D;
+  const arma::mat X_n = {{0.3, 0.4}, {0.8, 0.1}};
+  const std::string method = GENERATE("exact", "vecchia(23)", "nystrom(24)");
+  const bool normalize = GENERATE(false, true);
+  const bool sigma2_given = GENERATE(false, true);
+  INFO(method << ", normalize " << normalize << ", sigma2 given " << sigma2_given);
+  auto fit = [&](const Kriging::Parameters& p) {
+    Kriging k("matern5_2", NoiseModel::Nugget);
+    k.fit(D.y, D.X, Regression::Constant, normalize, "none", "LL", p, method);
+    return k;
+  };
+  auto p = parameters(true, 0.05, false);
+  if (!sigma2_given)
+    p.sigma2.reset();
+  Kriging k = fit(p);
+  CHECK(k.nugget() == Approx(0.05));
+  // same model with the two returned variances fixed
+  p.sigma2 = k.sigma2();
+  p.is_sigma2_estim = false;
+  Kriging both = fit(p);
+  const std::string name = method.substr(0, method.find('('));
+  CHECK(k.logLikelihood(name) == Approx(both.logLikelihood(name)).epsilon(1e-8));
+  auto stdev = [&](Kriging& m) {
+    if (name == "exact")
+      return arma::vec(std::get<1>(m.predict(X_n, true, false, false)));
+    return std::get<1>(name == "vecchia" ? m.predictVecchia(X_n, true) : m.predictNystrom(X_n, true));
+  };
+  CHECK(arma::approx_equal(stdev(k), stdev(both), "reldiff", 1e-8));
+}
+
+TEST_CASE("LMP of a heterogeneous-noise model: value and gradient", "[lmp][gradient][noise]") {
+  const Design D;
+  const arma::vec noise = 0.05 + 0.03 * D.X.col(1);
+  const bool sigma2_estim = GENERATE(false, true);
+  const bool normalize = GENERATE(false, true);
+  INFO("sigma2 estimated " << sigma2_estim << ", normalize " << normalize);
+  Kriging k("matern5_2", NoiseModel::Heterogeneous);
+  k.fit(D.y, noise, D.X, Regression::Constant, normalize, "BFGS", "LL", parameters(sigma2_estim, 0, false));
+  // the nugget of direct_lmp is 0 in the prior: add the noise to the diagonal of the density only
+  CHECK(k.logMargPost() == Approx(direct_lmp(k, D, arma::ones(24), k.sigma2(), 0, noise)).epsilon(1e-6));
+  check_gradient([&](const arma::vec& g, bool grad) { return k.logMargPostFun(g, grad, false); }, {0.45, 0.6});
+  check_gradient([&](const arma::vec& g, bool grad) { return k.logMargPostFun(g, grad, false); }, {0.45, 0.6, 0.5});
 }
