@@ -11,6 +11,15 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Nugget estimated with a fixed `sigma2`, method `"exact"`, objective `"LL"`**: the derivative of the
+  log-likelihood with respect to `alpha` was 0, so BFGS left the nugget at its starting value (the given
+  `nugget`, or a random one) and estimated `theta` for that nugget. `logLikelihoodFun` returned the same 0.
+  Results change for the fits and `update(refit = true)` of a `"nugget"` `Kriging` with `is_sigma2_estim = false`
+  (and a `sigma2`), the nugget being estimated, and an `optim` other than `"none"`; they now agree with
+  `"vecchia(n-1)"` and `"nystrom(n)"`, which were correct. The other sigma2 / nugget combinations do not change.
+
 ## [2.0.0] - 2026-12-31
 
 First major version since 1.0. The release candidates
