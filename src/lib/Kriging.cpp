@@ -1568,7 +1568,9 @@ double Kriging::_logLikelihoodVecchia(const arma::vec& _gamma,
   }
 
   // --- scale s (profiled, or fixed, exactly as in _logLikelihood) -----------
-  //   None, or Nugget with sigma2 and nugget estimated: s = Q / n (concentrated)
+  //   None, sigma2 estimated: s = Q / n (concentrated)
+  //   None, sigma2 fixed:     s = sigma2
+  //   Nugget, sigma2 and nugget estimated: s = Q / n (concentrated)
   //   Nugget, nugget fixed:  s = nugget / (1 - alpha)
   //   Nugget, sigma2 fixed:  s = sigma2 / alpha
   //   Nugget, both fixed:    s = sigma2 + nugget
@@ -1576,7 +1578,7 @@ double Kriging::_logLikelihoodVecchia(const arma::vec& _gamma,
   const arma::vec e = u - W.t() * beta;
   const double Q = arma::accu(e % e / v);
   const double sum_logv = arma::accu(arma::log(v));
-  bool concentrated = !(is_nugget || is_hetero);
+  bool concentrated = !(is_nugget || is_hetero) && m_est_sigma2;
   double s = Q / n;
   double ds_dextra = 0.0;
   if (is_nugget) {
@@ -1594,6 +1596,8 @@ double Kriging::_logLikelihoodVecchia(const arma::vec& _gamma,
   } else if (is_hetero) {
     s = extra;
     ds_dextra = extra_fixed ? 0.0 : 1.0;
+  } else if (!m_est_sigma2) {
+    s = m_sigma2;
   }
   if (beta_out != nullptr)
     *beta_out = beta;
@@ -2363,7 +2367,7 @@ double Kriging::_logLikelihoodNystrom(const arma::vec& _gamma,
 
   // Variance scale tv (Cov(y) = tv * Rhat) and its derivative wrt the extra
   // parameter, with exactly the profiling of the exact _logLikelihood:
-  //   None:          tv = SSE/n (concentrated)
+  //   None:          tv = SSE/n (concentrated), or sigma2 when it is fixed
   //   Nugget:        tv = sigma2 + nugget: SSE/n when both are estimated
   //                  (concentrated), nugget/(1-a) when only sigma2 is,
   //                  sigma2/a when only the nugget is, sigma2 + nugget when
@@ -2390,6 +2394,8 @@ double Kriging::_logLikelihoodNystrom(const arma::vec& _gamma,
     tv = extra;
     dtv = 1.0;
     extra_free = m_est_sigma2;
+  } else if (!m_est_sigma2) {
+    tv = m_sigma2;
   }
   const double ll = -0.5 * (n * std::log(2 * M_PI * tv) + logdetR + SSE / tv);
 
@@ -4045,7 +4051,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
   const arma::vec e = m_y - m_F * beta;
   const arma::vec x = Rinvy - RinvF * beta;  // Rinv is linear: Rinv(y - F*beta) = Rinv*y - Rinv*F*beta
   const double SSE = arma::dot(e, x);
-  const double sigma2 = SSE / n;
+  const double sigma2 = m_est_sigma2 ? SSE / n : m_sigma2;  // concentrated, or fixed
 
   // log|R| via SLQ, run through the SAME batched matvec engine as the solves
   // (RmulBatched on the CPU, rmulBatched on the GPU): a reorthogonalized
@@ -4200,7 +4206,7 @@ double Kriging::_logLikelihoodCG(const arma::vec& _theta,
   if (n_unconverged_out != nullptr)
     *n_unconverged_out = cpu_cg_n_unconverged + gpu_cg_n_unconverged;
 
-  return -0.5 * (n * std::log(2 * M_PI * sigma2) + logdetR + n);
+  return -0.5 * (n * std::log(2 * M_PI * sigma2) + logdetR + (m_est_sigma2 ? static_cast<double>(n) : SSE / sigma2));
 }
 
 LIBKRIGING_EXPORT std::tuple<double, arma::vec> Kriging::logLikelihoodCGFun(const arma::vec& theta, bool return_grad) {
@@ -4923,6 +4929,8 @@ void Kriging::fit_impl(const arma::vec& y,
         sigma2 /= (scaleY * scaleY);
     } else
       m_est_sigma2 = true;
+    if (!m_est_sigma2 && m_noise_model == NoiseModel::None)
+      m_sigma2 = sigma2;  // read by the approximate likelihoods of the commits below
 
     // Degenerate data: the estimated variances are 0, as documented above. The
     // SSE / n computed below is 0 only up to the rounding of the BLAS (constant
@@ -4943,8 +4951,6 @@ void Kriging::fit_impl(const arma::vec& y,
       // exact factorization
       commit_cg();
       cg_stats.report(cg_converged());
-      if (!m_est_sigma2)
-        m_sigma2 = sigma2;
       zero_degenerate_variances();
       return;
     }
