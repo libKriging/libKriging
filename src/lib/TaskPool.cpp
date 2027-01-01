@@ -16,7 +16,11 @@
 namespace libKriging {
 namespace detail {
 
-void run_task_pool(int n_tasks, const std::function<void(int)>& task, const char* label, bool stagger) {
+void run_task_pool(int n_tasks,
+                   const std::function<void(int)>& task,
+                   const char* label,
+                   bool stagger,
+                   int max_workers) {
   // A pool started from a worker runs inline instead of multiplying the
   // threads (e.g. a fit with multistart inside a parallel task). So does a
   // pool in a fork() child (budget capped at 1): the thread-exit callback of
@@ -34,6 +38,8 @@ void run_task_pool(int n_tasks, const std::function<void(int)>& task, const char
   // its BLAS and OpenMP calls.
   const int total = budget_total();
   int pool_size = Parallel::get_thread_pool_size() > 0 ? Parallel::get_thread_pool_size() : total;
+  if (max_workers > 0)
+    pool_size = std::min(pool_size, max_workers);
   pool_size = std::max(1, std::min(pool_size, n_tasks));
   const int share = std::max(1, total / pool_size);
 

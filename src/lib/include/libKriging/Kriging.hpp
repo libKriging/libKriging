@@ -629,7 +629,9 @@ class Kriging : public KrigingImpl {
   void commit_model_chol_jitter();
 
   using FitOfn = std::function<double(const arma::vec&, arma::vec*, KModel*)>;
-  FitOfn make_fit_objective(const std::string& objective) const;
+  struct CGFitStats;  // evaluations of the objective of method "cg", converged or not (Kriging.cpp)
+  /// cg_stats: filled by method "cg", must outlive the returned function
+  FitOfn make_fit_objective(const std::string& objective, CGFitStats* cg_stats = nullptr) const;
   /// Validates the noise model against the canonical (objective, method)
   /// pair, and returns the internal objective name evaluated by
   /// make_fit_objective ("LL", "LOO", "LMP", or "<objective>Vecchia(m)" /
@@ -746,6 +748,7 @@ class Kriging : public KrigingImpl {
   LIBKRIGING_EXPORT void set_cg_spec(const CGSpec& spec);
   void make_cg_probes();
   void make_cg_precond_landmarks();
+  /// diag: added to the diagonal of R (< 0: m_chol_jitter, the one of the objective)
   double _logLikelihoodCG(const arma::vec& _theta,
                           arma::vec* grad_out = nullptr,
                           arma::vec* beta_out = nullptr,
@@ -753,7 +756,9 @@ class Kriging : public KrigingImpl {
                           const arma::mat* RinvFY_x0 = nullptr,
                           arma::mat* RinvFY_out = nullptr,
                           const arma::mat* W_x0 = nullptr,
-                          arma::mat* W_out = nullptr) const;
+                          arma::mat* W_out = nullptr,
+                          double diag = -1.0,
+                          arma::uword* n_unconverged_out = nullptr) const;
   /// Commit beta / sigma2 at m_theta from the CG likelihood (and the
   /// R^-1 [F | y] warm-start cache of predict / update)
   LIBKRIGING_EXPORT void commit_cg();
@@ -775,7 +780,7 @@ class Kriging : public KrigingImpl {
   arma::uword m_cg_lanczos_steps = 60;
   arma::uword m_cg_precond_rank = 0;
   arma::uvec m_cg_precond_landmarks;
-  mutable arma::uword m_cg_last_unconverged = 0;
+  arma::uword m_cg_last_unconverged = 0;
   /// R^-1 [F | y] at m_cg_RinvFY_cache_theta (CG warm start, not saved)
   arma::mat m_cg_RinvFY_cache;
   arma::vec m_cg_RinvFY_cache_theta;

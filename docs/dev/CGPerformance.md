@@ -75,9 +75,8 @@ Rank, probes and Lanczos steps: [bench/cg/README.md](../../bench/cg/README.md).
   memory budget, `Gpu::set_dense_max_mb` (default 4096 MiB,
   independent of the CPU path's host-RAM budget). This is what actually
   makes the GPU faster than the CPU dense path at moderate-to-large `n` --
-  before it, `libKriging-Iterative-CUDA` was *slower* than
-  `libKriging-Iterative-OpenMP` (dense) at every `n` in `bench/gpu`'s
-  sweep, because the hand-written CUDA kernel paid the same
+  before it, the CUDA backend was *slower* than the dense CPU path at every
+  `n` measured, because the hand-written CUDA kernel paid the same
   recompute-every-iteration cost the CPU path used to. Measured ~25x
   faster at `n=2000`, ~114x at `n=4000` (results unchanged to the SLQ
   noise floor); `dRmulBatched`'s per-`k` `cublasDgemm` writes straight

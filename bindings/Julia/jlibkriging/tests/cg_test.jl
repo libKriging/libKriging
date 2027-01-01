@@ -57,7 +57,10 @@ end
     set_cg_dense_max_mb(0)
     @test get_cg_dense_max_mb() == 0
     set_cg_dense_max_mb(hmb)
-    set_cg_warning(true)
+    w = get_cg_warning()
+    set_cg_warning(!w)
+    @test get_cg_warning() == !w
+    set_cg_warning(w)
     set_cg_auto_precond(false)
     @test !get_cg_auto_precond()
     set_cg_auto_precond(true)

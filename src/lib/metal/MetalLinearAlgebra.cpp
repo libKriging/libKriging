@@ -237,7 +237,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* X0) {
+                            const arma::mat* X0,
+                            double diag) {
   int kind;
   if (!covKind(covType, &kind))
     throw std::invalid_argument("LinearAlgebraMetal::conjugateGradient: unsupported covType '" + covType + "'");
@@ -265,12 +266,17 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   // at the same theta reuses it -- see DenseCovCache's doc comment.
   DenseCovCache& cov = covCacheBind(Xt, theta, kind);
   void* dRmat = covCacheR(cov);
+  const arma::vec diag_h(ncols, arma::fill::value(diag));
+  FBuf dDiag(static_cast<std::size_t>(ncols), diag_h.memptr());  // the operator is R + diag I
   auto matvec = [&](void* in, std::size_t in_byte_offset, void* out) {
     if (dRmat)
       lk_metal_dense_matvec_launch(dRmat, n, in, ncols, out, n, static_cast<long>(in_byte_offset));
     else
       lk_metal_rmul_batched_launch(
           cov.d_Xt, n, dimX, cov.d_theta, kind, in, ncols, out, nullptr, static_cast<long>(in_byte_offset));
+    // below 1e-7 (default: 1e-10) it is lost in the single precision
+    if (diag != 0.0)
+      lk_metal_batched_axpy_launch(dDiag, in, out, n, ncols, static_cast<long>(in_byte_offset), 0);
   };
 
   FBuf dB(mat, B.memptr()), dX(mat), dR(mat), dP(mat), dAp(mat);
@@ -440,7 +446,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* X0) {
+                            const arma::mat* X0,
+                            double diag) {
   return conjugateGradient(Xt,
                            theta,
                            covType,
@@ -451,7 +458,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                            precDinv,
                            precMcholLower,
                            n_unconverged_out,
-                           X0);
+                           X0,
+                           diag);
 }
 
 // Device-resident batched Lanczos -- see MetalLinearAlgebra.hpp's doc
@@ -465,7 +473,8 @@ double stochasticLogDetBatched(const arma::mat& Xt,
                                const arma::vec& theta,
                                const std::string& covType,
                                arma::uword lanczos_steps_in,
-                               const arma::mat& probes) {
+                               const arma::mat& probes,
+                               double diag) {
   int kind;
   if (!covKind(covType, &kind))
     throw std::invalid_argument("LinearAlgebraMetal::stochasticLogDetBatched: unsupported covType '" + covType + "'");
@@ -571,10 +580,10 @@ double stochasticLogDetBatched(const arma::mat& Xt,
     }
     arma::vec eigval;
     arma::mat eigvec;
-    arma::eig_sym(eigval, eigvec, T);
+    arma::eig_sym(eigval, eigvec, T);  // of R: those of R + diag I are shifted by diag
     double quad = 0.0;
     for (int jj = 0; jj < me; ++jj) {
-      const double lambda = std::max(eigval(static_cast<arma::uword>(jj)), LinearAlgebra::num_nugget);
+      const double lambda = std::max(eigval(static_cast<arma::uword>(jj)) + diag, LinearAlgebra::num_nugget);
       quad += eigvec(0, static_cast<arma::uword>(jj)) * eigvec(0, static_cast<arma::uword>(jj)) * std::log(lambda);
     }
     total += quad;

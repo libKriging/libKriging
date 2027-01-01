@@ -297,6 +297,15 @@ void set_cg_warning(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   LinearAlgebra::set_cg_warning(input.get<bool>(0, "warn"));
 }
 
+void get_cg_warning(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
+  MxMapper input{"Input",
+                 nrhs,
+                 const_cast<mxArray**>(prhs),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                 RequiresArg::Exactly{0}};
+  MxMapper output{"Output", nlhs, plhs, RequiresArg::Exactly{1}};
+  output.set(0, LinearAlgebra::get_cg_warning(), "cg_warning");
+}
+
 void set_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs) {
   MxMapper input{"Input",
                  nrhs,

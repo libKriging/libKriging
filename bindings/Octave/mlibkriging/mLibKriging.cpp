@@ -482,6 +482,8 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) try
       return LinearAlgebraBinding::chol_rcond_checked(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::set_cg_warning"_hash:
       return LinearAlgebraBinding::set_cg_warning(nlhs, plhs, nrhs - 1, prhs + 1);
+    case "LinearAlgebra::get_cg_warning"_hash:
+      return LinearAlgebraBinding::get_cg_warning(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::set_cg_auto_precond"_hash:
       return LinearAlgebraBinding::set_cg_auto_precond(nlhs, plhs, nrhs - 1, prhs + 1);
     case "LinearAlgebra::get_cg_auto_precond"_hash:

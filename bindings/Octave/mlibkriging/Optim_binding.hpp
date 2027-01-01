@@ -38,6 +38,7 @@ void check_chol_rcond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void chol_rcond_checked(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void check(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_cg_warning(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
+void get_cg_warning(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void set_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_cg_auto_precond(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);
 void get_cg_auto_precond_min_captured(int nlhs, mxArray** plhs, int nrhs, const mxArray** prhs);

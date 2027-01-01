@@ -441,7 +441,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* X0) {
+                            const arma::mat* X0,
+                            double diag) {
   CovKind kind;
   if (!covKindFromString(covType, &kind))
     throw std::invalid_argument("LinearAlgebraCuda::conjugateGradient: unsupported covType '" + covType + "'");
@@ -515,6 +516,10 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   LK_CUDA_CHECK(cudaMalloc(&d_rz_old, col_bytes));
   LK_CUDA_CHECK(cudaMalloc(&d_bnorm, col_bytes));
   LK_CUDA_CHECK(cudaMalloc(&d_neg_ones, col_bytes));
+  double* d_diag;  // the operator is R + diag I
+  LK_CUDA_CHECK(cudaMalloc(&d_diag, col_bytes));
+  const std::vector<double> diag_h(static_cast<std::size_t>(ncols), diag);
+  LK_CUDA_CHECK(cudaMemcpy(d_diag, diag_h.data(), col_bytes, cudaMemcpyHostToDevice));
   LK_CUDA_CHECK(cudaMalloc(&d_tol, col_bytes));
   LK_CUDA_CHECK(cudaMemcpy(d_tol, tol.memptr(), col_bytes, cudaMemcpyHostToDevice));
   LK_CUDA_CHECK(cudaMalloc(&d_active, col_bytes_i));
@@ -548,7 +553,7 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   // k x k triangular solve in particular ran one thread per right-hand-side
   // column with an O(k^2) serial substitution inside it, i.e. `ncols`
   // threads total (300 on a 132-SM H100) and O(k^2) serialized FLOPs each,
-  // so `LLIterative(30,128,40)` cost 13x `LLIterative(30,0,40)` for an
+  // so rank 128 cost 13x rank 0 (30 probes, 40 Lanczos steps) for an
   // identical log-likelihood value. DTRSM solves exactly this shape with
   // the whole device.
   const double prec_one = 1.0, prec_zero = 0.0;
@@ -692,6 +697,10 @@ arma::mat conjugateGradient(const arma::mat& Xt,
     } else {
       lk_cuda_rmul_batched_launch(
           d_Xt, n, dimX, d_theta, static_cast<int>(kind), d_in, ncols_cur, d_out, d_rmul_scratch);
+      LK_CUDA_CHECK(cudaGetLastError());
+    }
+    if (diag != 0.0) {
+      lk_cuda_batched_axpy_launch(d_diag, d_in, d_out, n, ncols_cur);
       LK_CUDA_CHECK(cudaGetLastError());
     }
   };
@@ -1034,6 +1043,7 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   cudaFree(d_rz_old);
   cudaFree(d_bnorm);
   cudaFree(d_neg_ones);
+  cudaFree(d_diag);
   cudaFree(d_tol);
   cudaFree(d_active);
   cudaFree(d_flag);
@@ -1067,7 +1077,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* X0) {
+                            const arma::mat* X0,
+                            double diag) {
   return conjugateGradient(Xt,
                            theta,
                            covType,
@@ -1078,7 +1089,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                            precDinv,
                            precMcholLower,
                            n_unconverged_out,
-                           X0);
+                           X0,
+                           diag);
 }
 
 // R(Xt,theta) * V in one batched device launch (see the header). Same
@@ -1225,7 +1237,8 @@ double stochasticLogDetBatched(const arma::mat& Xt,
                                const arma::vec& theta,
                                const std::string& covType,
                                arma::uword lanczos_steps_in,
-                               const arma::mat& probes) {
+                               const arma::mat& probes,
+                               double diag) {
   CovKind kind;
   if (!covKindFromString(covType, &kind))
     throw std::invalid_argument("LinearAlgebraCuda::stochasticLogDetBatched: unsupported covType '" + covType + "'");
@@ -1420,10 +1433,10 @@ double stochasticLogDetBatched(const arma::mat& Xt,
     }
     arma::vec eigval;
     arma::mat eigvec;
-    arma::eig_sym(eigval, eigvec, T);
+    arma::eig_sym(eigval, eigvec, T);  // of R: those of R + diag I are shifted by diag
     double quad = 0.0;
     for (int jj = 0; jj < me; ++jj) {
-      const double lambda = std::max(eigval(static_cast<arma::uword>(jj)), LinearAlgebra::num_nugget);
+      const double lambda = std::max(eigval(static_cast<arma::uword>(jj)) + diag, LinearAlgebra::num_nugget);
       quad += eigvec(0, static_cast<arma::uword>(jj)) * eigvec(0, static_cast<arma::uword>(jj)) * std::log(lambda);
     }
     total += quad;

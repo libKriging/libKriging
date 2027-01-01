@@ -118,7 +118,12 @@ def test_linearalgebra_cg_settings():
             LA.set_cg_dense_max_mb(-1)
     finally:
         LA.set_cg_dense_max_mb(orig)
-    LA.set_cg_warning(True)
+    warn = LA.get_cg_warning()
+    try:
+        LA.set_cg_warning(not warn)
+        assert LA.get_cg_warning() is (not warn)
+    finally:
+        LA.set_cg_warning(warn)
     on, captured = LA.get_cg_auto_precond(), LA.get_cg_auto_precond_min_captured()
     try:
         LA.set_cg_auto_precond(not on)

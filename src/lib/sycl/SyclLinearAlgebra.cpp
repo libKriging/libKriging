@@ -129,7 +129,8 @@ arma::mat conjugateGradient(const arma::mat& Xt,
                             const arma::vec& precDinv,
                             const arma::mat& precMcholLower,
                             arma::uword* n_unconverged_out,
-                            const arma::mat* /*X0*/) {
+                            const arma::mat* /*X0*/,
+                            double diag) {
   // X0 (warm start) not yet implemented on this backend -- see the header's
   // doc comment; always solves from x0=0 regardless of what's passed here.
   CovKind kind;
@@ -176,6 +177,10 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   LK_SYCL_CHECK(cudaMalloc(&d_rz_old, col_bytes));
   LK_SYCL_CHECK(cudaMalloc(&d_bnorm, col_bytes));
   LK_SYCL_CHECK(cudaMalloc(&d_neg_ones, col_bytes));
+  double* d_diag;  // the operator is R + diag I
+  LK_SYCL_CHECK(cudaMalloc(&d_diag, col_bytes));
+  const std::vector<double> diag_h(static_cast<std::size_t>(ncols), diag);
+  LK_SYCL_CHECK(cudaMemcpy(d_diag, diag_h.data(), col_bytes, cudaMemcpyHostToDevice));
   LK_SYCL_CHECK(cudaMalloc(&d_active, col_bytes_i));
   LK_SYCL_CHECK(cudaMalloc(&d_flag, sizeof(int)));
 
@@ -243,9 +248,17 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   constexpr arma::uword sync_every = 10;     // host "any active?" poll cadence
   int host_flag = any_active_h ? 1 : 0;
 
-  for (arma::uword it = 0; host_flag && it < max_iter; ++it) {
-    lk_sycl_rmul_batched_launch(d_Xt, n, dimX, d_theta, static_cast<int>(kind), d_p, ncols, d_Ap, d_rmul_scratch);
+  auto matvec = [&](const double* d_in, double* d_out) {  // (R + diag I) V
+    lk_sycl_rmul_batched_launch(d_Xt, n, dimX, d_theta, static_cast<int>(kind), d_in, ncols, d_out, d_rmul_scratch);
     LK_SYCL_CHECK(cudaGetLastError());
+    if (diag != 0.0) {
+      lk_sycl_batched_axpy_launch(d_diag, d_in, d_out, n, ncols);
+      LK_SYCL_CHECK(cudaGetLastError());
+    }
+  };
+
+  for (arma::uword it = 0; host_flag && it < max_iter; ++it) {
+    matvec(d_p, d_Ap);
     lk_sycl_batched_dot_launch(d_p, d_Ap, n, ncols, d_scratch);  // pAp
     LK_SYCL_CHECK(cudaGetLastError());
     lk_sycl_cg_alpha_launch(d_rz_old, d_scratch, ncols, d_active, d_alpha, d_neg_alpha);
@@ -260,16 +273,7 @@ arma::mat conjugateGradient(const arma::mat& Xt,
       // resetting p destroyed CG conjugacy (see LinearAlgebra::conjugateGradient).
       // Full restart: recompute r = b - A*x exactly for every still-active
       // column (same rationale as LinearAlgebra::conjugateGradient's).
-      lk_sycl_rmul_batched_launch(d_Xt,
-                                  n,
-                                  dimX,
-                                  d_theta,
-                                  static_cast<int>(kind),
-                                  d_x,
-                                  ncols,
-                                  d_Ap,
-                                  d_rmul_scratch);  // Ap = A*x
-      LK_SYCL_CHECK(cudaGetLastError());
+      matvec(d_x, d_Ap);                                                         // Ap = A*x
       LK_SYCL_CHECK(cudaMemcpy(d_r, d_b, mat_bytes, cudaMemcpyDeviceToDevice));  // r = b
       lk_sycl_batched_axpy_launch(d_neg_ones, d_Ap, d_r, n, ncols);              // r = b - A*x
       LK_SYCL_CHECK(cudaGetLastError());
@@ -348,6 +352,7 @@ arma::mat conjugateGradient(const arma::mat& Xt,
   cudaFree(d_rz_old);
   cudaFree(d_bnorm);
   cudaFree(d_neg_ones);
+  cudaFree(d_diag);
   cudaFree(d_active);
   cudaFree(d_flag);
   if (d_rmul_scratch)

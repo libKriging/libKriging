@@ -613,6 +613,7 @@ int lk_parallel_omp_enabled(void);
 
 /* LinearAlgebra settings of the CG method */
 int lk_linalg_set_cg_warning(int warn);
+int lk_linalg_get_cg_warning(void);
 int lk_linalg_set_cg_auto_precond(int on);
 int lk_linalg_get_cg_auto_precond(void);
 int lk_linalg_set_cg_auto_precond_min_captured(double fraction);

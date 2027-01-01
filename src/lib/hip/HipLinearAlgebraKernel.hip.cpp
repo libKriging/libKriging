@@ -285,8 +285,8 @@ __global__ void rmul_batched_kernel(const double* __restrict__ Xt,
 // depends on which thread's write lands first, which is not guaranteed
 // reproducible run-to-run, and this project already fixed the exact same
 // class of nondeterminism once for the CPU path's row-parallel matvec (see
-// git history: "Fix nondeterminism in LLIterative's row-parallel matvec").
-// Two tests ("... predict routes to predictCG", "LLIterative honors
+// git history: "Fix nondeterminism in the CG row-parallel matvec").
+// Two tests ("... predict routes to predictCG", "CG honors
 // optim=none identically to optim=BFGS") call this matvec twice with
 // identical inputs and require bit-close identical outputs; atomics broke
 // that. Writing to distinct slots and reducing them in a fixed jb-order
@@ -318,7 +318,7 @@ __global__ void rmul_batched_tiled_kernel(const double* __restrict__ Xt,
   // jb==0) -- sum_partials_kernel unconditionally sums all j_blocks slots,
   // and hip/cudaMalloc doesn't zero-init, so skipping the write here left
   // sum_partials_kernel adding garbage device memory into the matvec result
-  // (confirmed: n=35/ncols=2 -- the LLIterative(60) CG solve for [F|y] --
+  // (confirmed: n=35/ncols=2 -- the 60-probe CG solve for [F|y] --
   // produced a negative SSE from this on gfx1032; see git history).
   if (j_start < n) {
     const int j_end = min(j_start + j_tile, n);
@@ -639,7 +639,7 @@ extern "C" void lk_hip_cg_any_active_launch(const int* d_active, int ncols, int*
 // --- Nystrom/Woodbury preconditioner apply, ON DEVICE --------------------
 // z = Dinv .* (r - U * (M^-1 (U^T (Dinv .* r)))), M = Mchol Mchol^T, k x k.
 // Matches LinearAlgebra::WoodburyFactorization::solve exactly (same
-// factors, passed in from the host). Lets LLIterative(m,precond_rank) /
+// factors, passed in from the host). Lets method "cg(rank)" /
 // predictCG(use_nystrom_precond=True) run their CG on the GPU
 // instead of falling back to the CPU path.
 

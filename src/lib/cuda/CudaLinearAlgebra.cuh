@@ -15,7 +15,7 @@
 #include "libKriging/libKriging_exports.h"
 
 // GPU counterpart of LinearAlgebra::conjugateGradient, scoped to the
-// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodCG)
+// matrix-free R*v matvec used by the CG method (Kriging::_logLikelihoodCG)
 // and predictCG (KrigingImpl::predictCG_impl). R is never
 // materialized on the GPU either -- see CudaLinearAlgebra.cu's rmul_kernel --
 // matching the CPU path's O(n) memory invariant. Covers the SLQ
@@ -57,6 +57,7 @@ LIBKRIGING_EXPORT bool supports(const std::string& covType);
 // M = precMcholLower precMcholLower^T -- pass the factors straight from a
 // LinearAlgebra::WoodburyFactorization (U(), Dinv(), McholLower()) so the
 // GPU apply is bit-for-bit the same preconditioner as the CPU path.
+// The solved operator is R + diag I (rmulBatched is R alone).
 // n_unconverged_out, when non-null, receives how many of B's columns were
 // still active (hadn't reached tol) when the loop hit max_iter -- read back
 // from the per-column d_active device array kept for the "any active?"
@@ -83,7 +84,8 @@ LIBKRIGING_EXPORT arma::mat conjugateGradient(const arma::mat& Xt,
                                               const arma::vec& precDinv = arma::vec(),
                                               const arma::mat& precMcholLower = arma::mat(),
                                               arma::uword* n_unconverged_out = nullptr,
-                                              const arma::mat* X0 = nullptr);
+                                              const arma::mat* X0 = nullptr,
+                                              double diag = 0.0);
 
 // Scalar-tol convenience overload for the common case (every column shares
 // one tolerance) -- broadcasts into the per-column vector above.
@@ -97,7 +99,8 @@ LIBKRIGING_EXPORT arma::mat conjugateGradient(const arma::mat& Xt,
                                               const arma::vec& precDinv = arma::vec(),
                                               const arma::mat& precMcholLower = arma::mat(),
                                               arma::uword* n_unconverged_out = nullptr,
-                                              const arma::mat* X0 = nullptr);
+                                              const arma::mat* X0 = nullptr,
+                                              double diag = 0.0);
 
 // Batched matrix-free matvec: returns R(Xt,theta) * V (V is n x ncols,
 // column-major; result n x ncols) in ONE device launch covering every
@@ -156,7 +159,8 @@ LIBKRIGING_EXPORT double stochasticLogDetBatched(const arma::mat& Xt,
                                                   const arma::vec& theta,
                                                   const std::string& covType,
                                                   arma::uword lanczos_steps,
-                                                  const arma::mat& probes);
+                                                  const arma::mat& probes,
+                                                  double diag = 0.0);
 
 }  // namespace LinearAlgebraCuda
 

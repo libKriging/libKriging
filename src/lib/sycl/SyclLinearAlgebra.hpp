@@ -20,7 +20,7 @@
 #include "libKriging/libKriging_exports.h"
 
 // GPU counterpart of LinearAlgebra::conjugateGradient, scoped to the
-// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodCG)
+// matrix-free R*v matvec used by the CG method (Kriging::_logLikelihoodCG)
 // and predictCG (KrigingImpl::predictCG_impl). R is never
 // materialized on the GPU either -- see SyclLinearAlgebraKernel.cpp's rmul kernel --
 // matching the CPU path's O(n) memory invariant. Covers the SLQ
@@ -62,12 +62,13 @@ LIBKRIGING_EXPORT bool supports(const std::string& covType);
 // M = precMcholLower precMcholLower^T -- pass the factors straight from a
 // LinearAlgebra::WoodburyFactorization (U(), Dinv(), McholLower()) so the
 // GPU apply is bit-for-bit the same preconditioner as the CPU path.
+// The solved operator is R + diag I (rmulBatched is R alone).
 // n_unconverged_out, when non-null, receives how many of B's columns were
 // still active when the loop hit max_iter -- see
 // CudaLinearAlgebra.cuh's matching parameter.
 //
 // X0 exists for signature parity with LinearAlgebraCuda::conjugateGradient
-// (so the shared LK_ITER_GPU_BIND macro in Kriging.cpp compiles against
+// (so the shared LK_CG_GPU_BIND macro in Kriging.cpp compiles against
 // whichever GPU backend is enabled) but is NOT YET honored here -- accepted
 // and ignored, same effective behavior as x0=0 always. No SYCL hardware was
 // available to validate a real port of CudaLinearAlgebra.cpp's warm-start
@@ -83,7 +84,8 @@ LIBKRIGING_EXPORT arma::mat conjugateGradient(const arma::mat& Xt,
                                               const arma::vec& precDinv = arma::vec(),
                                               const arma::mat& precMcholLower = arma::mat(),
                                               arma::uword* n_unconverged_out = nullptr,
-                                              const arma::mat* X0 = nullptr);
+                                              const arma::mat* X0 = nullptr,
+                                              double diag = 0.0);
 
 // Batched matrix-free matvec: returns R(Xt,theta) * V (V is n x ncols,
 // column-major; result n x ncols) in ONE device launch covering every

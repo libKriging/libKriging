@@ -20,6 +20,7 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include "BlasThreads.hpp"
+#include "CGInternals.hpp"
 #include "OmpLoops.hpp"
 #include "ParallelFor.hpp"
 #include "ThreadBudget.hpp"
@@ -133,13 +134,22 @@ LIBKRIGING_EXPORT int LinearAlgebra::get_cg_dense_max_mb() {
 
 LIBKRIGING_EXPORT void LinearAlgebra::set_cg_warning(bool warn) {
   LinearAlgebra::warn_cg = warn;
-};
+}
+
+LIBKRIGING_EXPORT bool LinearAlgebra::get_cg_warning() {
+  return LinearAlgebra::warn_cg;
+}
+
+int& libKriging::detail::cg_warning_silence() {
+  static thread_local int depth = 0;
+  return depth;
+}
 
 LIBKRIGING_EXPORT void LinearAlgebra::cgNonConvergenceWarning(arma::uword n_unconverged,
                                                               arma::uword ncols,
                                                               arma::uword n,
                                                               arma::uword max_iter) {
-  if (n_unconverged == 0 || !LinearAlgebra::warn_cg)
+  if (n_unconverged == 0 || !LinearAlgebra::warn_cg || libKriging::detail::cg_warning_silence() > 0)
     return;
   arma::cout << "[WARNING] CG did not converge for " << n_unconverged << "/" << ncols
              << " column(s) within max_iter=" << max_iter << " at n=" << n

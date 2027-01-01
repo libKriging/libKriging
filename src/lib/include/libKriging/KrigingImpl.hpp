@@ -120,7 +120,7 @@ class KrigingImpl {
   /// concentrated_ll_and_grad_theta/warp_gradient), never predict() or a
   /// refit=false update(); see populate_Model's comment. mutable: those
   /// gradient functions are const (same rationale as any other cache written
-  /// from inside a const evaluation, e.g. m_cg_last_unconverged).
+  /// from inside a const evaluation).
   mutable arma::mat m_Rinv;
   arma::vec m_beta;
   bool m_est_beta{};
@@ -286,9 +286,7 @@ class KrigingImpl {
   /// R^-1*y - (R^-1*F)*beta -- both used as CG warm starts, so a call whose
   /// requested tol/preconditioner happens to disagree with the cache's still
   /// converges to the correct answer, just iterates a little if the warm
-  /// start alone doesn't already clear tol (see docs/math's
-  /// predictiterative_cg_warmstart.ipynb for the measured savings: 89% fewer
-  /// CG iterations over a realistic 200-call sequential prediction loop).
+  /// start alone doesn't already clear tol.
   std::tuple<arma::vec, arma::vec> predictCG_impl(const arma::mat& X_n,
                                                   bool return_stdev,
                                                   arma::uword max_iter,

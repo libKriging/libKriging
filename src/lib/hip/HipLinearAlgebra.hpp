@@ -16,7 +16,7 @@
 // could leave a trailing d_partial slice unwritten when j_tile*j_blocks
 // overshot n, and sum_partials_kernel summed that uninitialized device
 // memory into the matvec result -- surfaced as a negative SSE (hence a NaN
-// log-likelihood) in the LLIterative gradient/SLQ path at n=35, ncols=2 on
+// log-likelihood) in the CG gradient/SLQ path at n=35, ncols=2 on
 // this GPU's 14 CUs. Not yet exercised: SYCL/Metal remain UNVERIFIED, and
 // this was only tried on gfx1032 with one small-n test suite -- other GPUs/
 // problem sizes may still expose new issues.
@@ -56,7 +56,7 @@
 #include "libKriging/libKriging_exports.h"
 
 // GPU counterpart of LinearAlgebra::conjugateGradient, scoped to the
-// matrix-free R*v matvec used by LLIterative (Kriging::_logLikelihoodCG)
+// matrix-free R*v matvec used by the CG method (Kriging::_logLikelihoodCG)
 // and predictCG (KrigingImpl::predictCG_impl). R is never
 // materialized on the GPU either -- see CudaLinearAlgebra.cu's rmul_kernel --
 // matching the CPU path's O(n) memory invariant. Covers the SLQ
@@ -98,6 +98,7 @@ LIBKRIGING_EXPORT bool supports(const std::string& covType);
 // M = precMcholLower precMcholLower^T -- pass the factors straight from a
 // LinearAlgebra::WoodburyFactorization (U(), Dinv(), McholLower()) so the
 // GPU apply is bit-for-bit the same preconditioner as the CPU path.
+// The solved operator is R + diag I (rmulBatched is R alone).
 // n_unconverged_out, when non-null, receives how many of B's columns were
 // still active when the loop hit max_iter -- see
 // CudaLinearAlgebra.cuh's matching parameter.
@@ -109,7 +110,7 @@ LIBKRIGING_EXPORT bool supports(const std::string& covType);
 // probes_cg_tol) into ONE Krylov pass instead of a separate call per group.
 //
 // X0 exists for signature parity with LinearAlgebraCuda::conjugateGradient
-// (so the shared LK_ITER_GPU_BIND macro in Kriging.cpp compiles against
+// (so the shared LK_CG_GPU_BIND macro in Kriging.cpp compiles against
 // whichever GPU backend is enabled) but is NOT YET honored here -- accepted
 // and ignored, same effective behavior as x0=0 always. No HIP hardware was
 // available to validate a real port of CudaLinearAlgebra.cpp's warm-start
@@ -126,7 +127,8 @@ LIBKRIGING_EXPORT arma::mat conjugateGradient(const arma::mat& Xt,
                                               const arma::vec& precDinv = arma::vec(),
                                               const arma::mat& precMcholLower = arma::mat(),
                                               arma::uword* n_unconverged_out = nullptr,
-                                              const arma::mat* X0 = nullptr);
+                                              const arma::mat* X0 = nullptr,
+                                              double diag = 0.0);
 
 // Scalar-tol convenience overload for the common case (every column shares
 // one tolerance) -- broadcasts into the per-column vector above. X0 not
@@ -141,7 +143,8 @@ LIBKRIGING_EXPORT arma::mat conjugateGradient(const arma::mat& Xt,
                                               const arma::vec& precDinv = arma::vec(),
                                               const arma::mat& precMcholLower = arma::mat(),
                                               arma::uword* n_unconverged_out = nullptr,
-                                              const arma::mat* X0 = nullptr);
+                                              const arma::mat* X0 = nullptr,
+                                              double diag = 0.0);
 
 // Batched matrix-free matvec: returns R(Xt,theta) * V (V is n x ncols,
 // column-major; result n x ncols) in ONE device launch covering every
@@ -205,7 +208,8 @@ LIBKRIGING_EXPORT double stochasticLogDetBatched(const arma::mat& Xt,
                                                  const arma::vec& theta,
                                                  const std::string& covType,
                                                  arma::uword lanczos_steps,
-                                                 const arma::mat& probes);
+                                                 const arma::mat& probes,
+                                                 double diag = 0.0);
 
 }  // namespace LinearAlgebraHip
 
