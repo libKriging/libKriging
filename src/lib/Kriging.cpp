@@ -4238,6 +4238,7 @@ void Kriging::commit_cg() {
   arma::vec beta_v;
   double sigma2_v = -1;
   arma::mat RinvFY_v;
+  const libKriging::detail::CGWarningSilence silence;  // reported by CGFitStats::report
   _logLikelihoodCG(m_theta,
                    nullptr,
                    &beta_v,
@@ -4283,14 +4284,19 @@ std::tuple<arma::vec, arma::vec> Kriging::predictCG(const arma::mat& X_n, bool r
 struct Kriging::CGFitStats {
   std::atomic<unsigned long> evaluations{0};
   std::atomic<unsigned long> unconverged{0};
-  // One message per fit instead of one per evaluation
-  void report() const {
-    if (unconverged > 0 && LinearAlgebra::get_cg_warning())
-      arma::cout
-          << "[WARNING] fit (method cg): CG did not converge in " << unconverged << " of " << evaluations
-          << " evaluations of the log-likelihood; theta may be inaccurate. Consider a higher preconditioner rank "
-             "(method \"cg(rank)\"), or disable this warning with LinearAlgebra::set_cg_warning(false)."
-          << arma::endl;
+  // One message per fit, committed model included, instead of one per evaluation
+  void report(bool commit_converged) const {
+    if ((unconverged == 0 && commit_converged) || !LinearAlgebra::get_cg_warning())
+      return;
+    arma::cout << "[WARNING] fit (method cg): CG did not converge in ";
+    if (unconverged > 0)
+      arma::cout << unconverged << " of " << evaluations << " evaluations of the log-likelihood"
+                 << (commit_converged ? "" : " and in the final model");
+    else
+      arma::cout << "the final model";
+    arma::cout << "; theta and the predictions may be inaccurate. Consider a higher preconditioner rank (method "
+                  "\"cg(rank)\"), or disable this warning with LinearAlgebra::set_cg_warning(false)."
+               << arma::endl;
   }
 };
 
@@ -4325,10 +4331,10 @@ void Kriging::updateCG(const arma::vec& y_u, const arma::mat& X_u, bool refit) {
   if (m_cg_precond_rank > 0)
     make_cg_precond_landmarks();
 
+  CGFitStats stats;
   if (refit && m_optim != "none" && m_est_theta) {
     // Warm restart: single BFGS from the current theta, bounds from the
     // per-dimension range of the extended data (O(n d), no O(n^2) dX)
-    CGFitStats stats;
     const FitOfn fit_ofn = make_fit_objective(internal_objective(), &stats);
     const arma::uword d = m_X.n_cols;
     const arma::vec maxdX_local = arma::trans(arma::max(m_X, 0) - arma::min(m_X, 0));
@@ -4357,11 +4363,11 @@ void Kriging::updateCG(const arma::vec& y_u, const arma::mat& X_u, bool refit) {
                        gamma_upper.memptr(),
                        bounds_type.memptr());
     m_theta = Optim::reparametrize ? Optim::reparam_from(gamma_start) : gamma_start;
-    stats.report();
   }
 
   arma::vec beta_v;
   double sigma2_v = -1;
+  const libKriging::detail::CGWarningSilence silence;  // reported below
   arma::mat RinvFY_new;
   _logLikelihoodCG(m_theta,
                    nullptr,
@@ -4373,6 +4379,7 @@ void Kriging::updateCG(const arma::vec& y_u, const arma::mat& X_u, bool refit) {
                    nullptr,
                    m_model_chol_jitter,
                    &m_cg_last_unconverged);
+  stats.report(cg_converged());
   m_cg_RinvFY_cache = std::move(RinvFY_new);
   m_cg_RinvFY_cache_theta = m_theta;
   if (m_est_beta)
@@ -4831,7 +4838,7 @@ void Kriging::fit_impl(const arma::vec& y,
   m_objective = objective_method.first;
   m_method = objective_method.second;
   CGFitStats cg_stats;
-  FitOfn fit_ofn = make_fit_objective(objective, &cg_stats);
+  make_fit_objective(objective);  // raises on an unsupported objective, whatever optim
 
   // Nystrom and Vecchia never touch m_dX (they work straight from m_X) and
   // never build the exact factorization that would need it.
@@ -4943,6 +4950,7 @@ void Kriging::fit_impl(const arma::vec& y,
       // given theta (beta / sigma2 from the CG likelihood), never an
       // exact factorization
       commit_cg();
+      cg_stats.report(cg_converged());
       zero_degenerate_variances();
       return;
     }
@@ -5364,6 +5372,9 @@ void Kriging::fit_impl(const arma::vec& y,
 
       // Worker function for each thread
       auto optimize_worker = [&](arma::uword start_idx) -> OptimizationResult {
+        // one per start: the objective of method "cg" keeps the last solutions to
+        // start the next solves, which must not depend on the start run before
+        const FitOfn fit_ofn = make_fit_objective(objective, &cg_stats);
         OptimizationResult result;
         result.start_index = start_idx;
 
@@ -5731,8 +5742,8 @@ void Kriging::fit_impl(const arma::vec& y,
         const auto& best = results[best_idx];
         m_theta = best.theta;
         m_est_theta = !theta_fixed;
-        cg_stats.report();
         commit_cg();
+        cg_stats.report(cg_converged());
       } else if (best_idx >= 0 && m_nystrom_k > 0) {
         // Nystrom commit: never an exact factorization; theta from the
         // optimizer, beta/sigma2 (alpha/nugget)/U/D profiled by the Nystrom

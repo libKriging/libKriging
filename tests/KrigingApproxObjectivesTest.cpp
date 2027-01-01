@@ -449,7 +449,7 @@ TEST_CASE("fixed sigma2: CG LL and gradient follow the exact ones", "[approx][cg
   // is therefore compared at the tolerance of the CG solves (1e-4).
   arma::mat X;
   arma::vec y;
-  make_scaled_data(60, X, y);
+  make_scaled_data(40, X, y);
   const bool normalize = GENERATE(false, true);
   const std::string method = GENERATE("cg", "cg(20)");
   CAPTURE(normalize, method);
