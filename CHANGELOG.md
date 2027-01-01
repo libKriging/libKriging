@@ -29,7 +29,7 @@ past release, see the corresponding entry on the
   cond(R) ~ 1/eps. Ranges at their upper bound are extended as in the exact fit
   (`Optim::set_theta_upper_limit_factor`). The objective has the jitter of the exact one
   (`LinearAlgebra::set_chol_jitter`), at least `num_nugget`. The parallel starts of a fit share the
-  memory budget of `set_cg_dense_max_mb`; a fit, an update or a prediction prints at most one warning
+  memory budget of `set_cg_dense_max_mb`, and the result does not depend on the number of workers; a fit, an update or a prediction prints at most one warning
   of non-convergence. `update` recomputes the automatic rank and the landmarks, so that the saved
   model has the same log-likelihood once loaded.
 - **GPU backends of the CG method** (CUDA, HIP, SYCL, Metal; from libKriging/libKriging#371):

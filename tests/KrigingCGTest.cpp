@@ -7,6 +7,7 @@
 #include "libKriging/Gpu.hpp"
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
+#include "libKriging/Optim.hpp"
 #include "libKriging/Parallel.hpp"
 #include "CGTestAccess.hpp"
 // clang-format on
@@ -815,36 +816,46 @@ TEST_CASE("CG: an updated model has the same log-likelihood once saved and loade
 TEST_CASE("CG: one warning per fit, and a multistart bounded by the memory budget", "[cg][kriging]") {
   arma::mat X;
   arma::vec y;
-  make_data(180, X, y);
-  y = arma::sin(5 * X.col(0)) + arma::square(X.col(1));  // smooth: ill-conditioned R at the optimum
+  // smooth response: ill-conditioned R
+  auto data = [&](arma::uword n) {
+    make_data(n, X, y);
+    y = arma::sin(5 * X.col(0)) + arma::square(X.col(1));
+  };
+  data(60);
+  // a few iterations are enough, and keep the test short under valgrind
+  const int max_iteration = Optim::get_max_iteration();
+  const int max_restart = Optim::get_max_restart();
+  Optim::set_max_iteration(2);
+  Optim::set_max_restart(0);
   const int budget = LinearAlgebra::get_cg_dense_max_mb();
   const int pool = Parallel::get_thread_pool_size();
   std::ostringstream out;
-  auto fit = [&](const std::string& method, const std::string& optim = "BFGS3") {
+  auto fit = [&](const std::string& method) {
     std::streambuf* former = std::cout.rdbuf(out.rdbuf());
-    Kriging k(y, X, "gauss", Trend::RegressionModel::Constant, false, optim, "LL", {}, method);
+    Kriging k(y, X, "gauss", Trend::RegressionModel::Constant, false, "BFGS2", "LL", {}, method);
     std::cout.rdbuf(former);
     return k.theta();
   };
   // without preconditioner these solves do not converge
-  fit("cg(0)", "BFGS2");
+  fit("cg(0)");
   const std::string text = out.str();
   std::size_t warnings = 0;
-  for (std::size_t at = text.find("[WARNING] fit"); at != std::string::npos; at = text.find("[WARNING] fit", at + 1))
+  for (std::size_t at = text.find("[WARNING]"); at != std::string::npos; at = text.find("[WARNING]", at + 1))
     ++warnings;
   INFO(text);
   CHECK(warnings == 1);
 
-  Parallel::set_thread_pool_size(3);
+  data(150);
+  Parallel::set_thread_pool_size(2);
   const arma::vec theta = fit("cg");
-  LinearAlgebra::set_cg_dense_max_mb(1);  // a start needs 0.75 MiB: one worker
+  LinearAlgebra::set_cg_dense_max_mb(1);  // a start needs 0.51 MiB: one worker for both, the second start
+                                          // does not depend on the first
   const arma::vec theta_budget = fit("cg");
-  Parallel::set_thread_pool_size(1);
-  const arma::vec theta_serial = fit("cg");
   LinearAlgebra::set_cg_dense_max_mb(budget);
   Parallel::set_thread_pool_size(pool);
-  CHECK(arma::approx_equal(theta, theta_budget, "reldiff", 1e-2));
-  CHECK(arma::approx_equal(theta, theta_serial, "reldiff", 1e-2));
+  Optim::set_max_iteration(max_iteration);
+  Optim::set_max_restart(max_restart);
+  CHECK(arma::approx_equal(theta, theta_budget, "reldiff", 1e-6));
 }
 
 TEST_CASE("fit raises when the objective is not finite, instead of leaving theta empty", "[cg][kriging]") {
