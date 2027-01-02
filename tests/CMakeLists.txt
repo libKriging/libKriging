@@ -110,6 +110,14 @@ target_link_libraries(KrigingFixedVarianceTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries KrigingFixedVarianceTest)
 catch_discover_tests(KrigingFixedVarianceTest)
 
+# Label of .github/workflows/consistency.yml, which sets LK_CONSISTENCY=full
+foreach (consistency_test KrigingConsistencyTest KrigingReferenceTest)
+    add_executable(${consistency_test} ${consistency_test}.cpp)
+    target_link_libraries(${consistency_test} LINK_PUBLIC Kriging Catch2)
+    add_dependencies(all_test_binaries ${consistency_test})
+    catch_discover_tests(${consistency_test} PROPERTIES LABELS consistency)
+endforeach ()
+
 add_executable(LongRangeOptimumTest LongRangeOptimumTest.cpp)
 target_link_libraries(LongRangeOptimumTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries LongRangeOptimumTest)
