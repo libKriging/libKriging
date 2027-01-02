@@ -67,12 +67,13 @@ double direct_lmp(Kriging& k,
   const arma::mat Ci = arma::inv_sympd(C);
   const arma::mat A = F.t() * Ci * F;
   const arma::vec e = D.y - F * arma::solve(A, F.t() * Ci * D.y);
-  const double log_density
-      = -0.5 * ((n - p) * std::log(2 * M_PI) + std::log(arma::det(C)) + std::log(arma::det(A)) + arma::dot(e, Ci * e));
+  const double log_density = -0.5
+                             * ((n - p) * std::log(2 * arma::datum::pi) + std::log(arma::det(C))
+                                + std::log(arma::det(A)) + arma::dot(e, Ci * e));
   const double a = 0.2, b = (a + d) / std::pow(n, 1 / d);
   const arma::vec CL = arma::trans(arma::max(D.X, 0) - arma::min(D.X, 0)) / std::pow(n, 1 / d);
   const double t = arma::accu(CL / k.theta()) + nugget / sigma2;
-  return log_density + a * std::log(t) - b * t + 0.5 * (n - p) * (std::log(2 * M_PI) + 1 - std::log(n - p));
+  return log_density + a * std::log(t) - b * t + 0.5 * (n - p) * (std::log(2 * arma::datum::pi) + 1 - std::log(n - p));
 }
 
 template <class F>
