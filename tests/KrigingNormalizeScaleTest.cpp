@@ -471,19 +471,18 @@ TEST_CASE("normalize=true: approximate LMP fit commits sigma2 = SSE/(n-p) and pr
     require_close(sb, sf * std::sqrt(n / (n - p)), 1e-8);
   }
 
-  // fixed parameters: the approximate LMP predictor of a normalize=true model
+  // fixed theta, sigma2 = SSE / n for both objectives: the approximate LMP predictor of a normalize=true model
   // applies the LMP variance factor (n-p)/(n-p-2) once (vs the same model
-  // with objective LL), and agrees with normalize=false
+  // with objective LL), and agrees with normalize=false. No factor for a fixed
+  // sigma2 (KrigingFixedVarianceTest)
   Kriging::Parameters pf;
   pf.theta = arma::mat{{4.0, 1.0}};
   pf.is_theta_estim = false;
-  pf.sigma2 = 450.0;
-  pf.is_sigma2_estim = false;
   Kriging kn("matern5_2"), kl("matern5_2"), ko("matern5_2");
   kn.fit(D.y, D.X, RM::Linear, /*normalize=*/true, "none", "LMP", pf, method);
   kl.fit(D.y, D.X, RM::Linear, /*normalize=*/true, "none", "LL", pf, method);
   ko.fit(D.y, D.X, RM::Linear, /*normalize=*/false, "none", "LMP", pf, method);
-  CHECK(kn.sigma2() == Approx(450.0).epsilon(1e-12));
+  CHECK(kn.sigma2() == Approx(kl.sigma2()).epsilon(1e-10));
   auto [mn, sn, cn, dmn, dsn] = kn.predict(Xn, true, false, false, mp);
   auto [ml, sl, cl, dml, dsl] = kl.predict(Xn, true, false, false, mp);
   auto [mo, so, co, dmo, dso] = ko.predict(Xn, true, false, false, mp);

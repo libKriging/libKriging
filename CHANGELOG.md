@@ -27,6 +27,23 @@ past release, see the corresponding entry on the
   Results change for the fits and `update(refit = true)` of a `"nugget"` `Kriging` with `is_sigma2_estim = false`
   (and a `sigma2`), the nugget being estimated, and an `optim` other than `"none"`; they now agree with
   `"vecchia(n-1)"` and `"nystrom(n)"`, which were correct. The other sigma2 / nugget combinations do not change.
+- **`objective = "LMP"` with a fixed `sigma2`** (`is_sigma2_estim = false`; no noise or nugget, methods `"exact"`,
+  `"vecchia(m)"` and `"nystrom(k)"`): the criterion did not depend on `y`, and `theta` went to its upper bound. It is
+  now the marginal likelihood at the known variance ([docs/math/LMP.md](docs/math/LMP.md)), with its analytic
+  gradient, including in `alpha` when the nugget is estimated. These fits and the values of `logMargPost*` change.
+- **`objective = "LMP"` with a fixed nugget and an estimated `sigma2`**: value and gradient used a `sigma2` that did
+  not follow `alpha`, and the fit stayed at its starting point. These fits and `logMargPost*` change.
+- **`optim = "none"`, fixed `sigma2`, estimated nugget** (methods `"exact"` and `"nystrom(k)"`): `nugget()` was 0
+  while the model used the given nugget. It is now that nugget, as with `"vecchia(m)"`; predictions do not change.
+- **Nugget model with `sigma2` and nugget both fixed, nugget below 1e-3 of the total variance, any `optim` but
+  `"none"`**: `predict`, `simulate` and `update` used a nugget share of 1e-3. Their results change, for LL and LMP.
+- **Predicted variance of the LMP fits with a fixed `sigma2` or nugget** (`predict*`): no longer multiplied by
+  `(n-p)/(n-p-2)`, which accounts for an integrated-out `sigma2`.
+- **`optim = "none"`, estimated `sigma2`, fixed nugget** (every method): the model used the `alpha` of the starting
+  `sigma2` (0.999 without one) and not the one of the returned `sigma2` and nugget. `sigma2()` and `nugget()` do not
+  change; `beta()`, predictions and `logLikelihood()` do.
+- **`logMargPost*` of a heterogeneous-noise model** scaled the noise by `alpha` (1) and not by `sigma2`, and ignored a
+  `sigma2` passed after `theta`. No fit is concerned.
 
 ## [2.0.0] - 2026-12-31
 

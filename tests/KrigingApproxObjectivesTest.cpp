@@ -145,12 +145,11 @@ TEST_CASE("predictNystrom applies the LMP variance factor like predict", "[appro
   arma::mat Xn;
   arma::vec yn;
   make_data(10, Xn, yn, 7);
-  // same theta and sigma2: only the objective differs
+  // same theta and sigma2 (SSE / n with optim "none"): only the objective differs.
+  // sigma2 is estimated: no factor when it is fixed (KrigingFixedVarianceTest)
   Kriging::Parameters params;
   params.theta = arma::mat{{0.3, 0.3}};
   params.is_theta_estim = false;
-  params.sigma2 = 0.5;
-  params.is_sigma2_estim = false;
   Kriging k_ll(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LL", params, "nystrom(30)");
   Kriging k_lmp(y, X, "matern5_2", Trend::RegressionModel::Constant, false, "none", "LMP", params, "nystrom(30)");
   REQUIRE(k_ll.sigma2() == Approx(k_lmp.sigma2()));
