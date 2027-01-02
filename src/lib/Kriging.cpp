@@ -1676,6 +1676,51 @@ static double variogram_sill(const arma::mat& X, const arma::vec& y, arma::uword
   return 0.5 * arma::mean(dy2.elem(arma::find(dX2 >= arma::median(dX2))));
 }
 
+double Kriging::hetero_sigma2_mle() const {
+  const arma::uword d = m_X.n_cols;
+  KModel m{};
+  const bool exact = m_vecchia_m == 0 && m_nystrom_k == 0;
+  if (exact)
+    m = allocate_KModel();
+  auto minus_ll = [&](double log_sigma2, arma::vec* grad_out) -> double {
+    const arma::vec gamma = arma::join_cols(m_theta, arma::vec{std::exp(log_sigma2)});
+    return -(exact             ? _logLikelihood(gamma, grad_out, &m, nullptr)
+             : m_vecchia_m > 0 ? _logLikelihoodVecchia(gamma, grad_out)
+                               : _logLikelihoodNystrom(gamma, grad_out));
+  };
+  // The likelihood can have several maxima in log(sigma2), and is flat where the noise dominates: start
+  // from the best of 5 values around the variogram sill (and not from the given sigma2)
+  const double log_sill = std::log(std::max(variogram_sill(m_X, m_y), 1e-10));
+  arma::vec x{log_sill};
+  double best = minus_ll(log_sill, nullptr);
+  for (const double factor : {1e-4, 1e-2, 1e2, 1e4}) {
+    const double value = minus_ll(log_sill + std::log(factor), nullptr);
+    if (value < best) {
+      best = value;
+      x.at(0) = log_sill + std::log(factor);
+    }
+  }
+  const arma::vec lower{log_sill - std::log(1e6)}, upper{log_sill + std::log(1e6)};
+  const arma::ivec bounds_type{2};
+  lbfgsb::Optimizer optimizer{1};
+  optimizer.iprint = -1;
+  optimizer.max_iter = Optim::max_iteration;
+  optimizer.pgtol = 1e-6;
+  optimizer.factr = 10;
+  optimizer.minimize(
+      [&](const arma::vec& log_sigma2, arma::vec& grad_out) -> double {
+        arma::vec grad(d + 1);
+        const double value = minus_ll(log_sigma2.at(0), &grad);
+        grad_out.at(0) = -grad.at(d) * std::exp(log_sigma2.at(0));
+        return value;
+      },
+      x,
+      lower.memptr(),
+      upper.memptr(),
+      bounds_type.memptr());
+  return std::exp(x.at(0));
+}
+
 void Kriging::commit_vecchia(const arma::vec& theta, double extra) {
   const arma::uword d = theta.n_elem;
   m_theta = theta;
@@ -3958,6 +4003,12 @@ void Kriging::fit_impl(const arma::vec& y,
     } else
       m_est_sigma2 = true;
 
+    // Heterogeneous noise: R depends on sigma2, so SSE / n is not its estimate. The maximum of
+    // the likelihood at the given theta, as BFGS with a fixed theta; used as a given sigma2 below
+    const bool sse_sigma2 = m_est_sigma2 && m_noise_model != NoiseModel::Heterogeneous;
+    if (m_est_sigma2 && !sse_sigma2)
+      sigma2 = hetero_sigma2_mle();
+
     // Degenerate data: the estimated variances are 0, as documented above. The
     // SSE / n computed below is 0 only up to the rounding of the BLAS (constant
     // y, gauss, n = 10, no noise: 2.4e-32 with OpenBLAS and MKL; nugget: 2.4e-32
@@ -4035,7 +4086,7 @@ void Kriging::fit_impl(const arma::vec& y,
           m_sigma2 = sigma2;
           m_nugget = m_est_nugget ? m_sigma2 * (1.0 - m_alpha) / m_alpha : nugget_param;
         }
-      } else if (m_est_sigma2)
+      } else if (sse_sigma2)
         m_sigma2 = sse / n;
       else
         m_sigma2 = sigma2;
@@ -4097,8 +4148,8 @@ void Kriging::fit_impl(const arma::vec& y,
         } else {
           m_nugget = m_est_nugget ? m_sigma2 * (1.0 - m_alpha) / m_alpha : nugget_param;
         }
-      } else if (m_est_sigma2) {
-        m_sigma2 = q_over_n;  // None: the concentrated sigma2; Heterogeneous: SSE/n as the exact path
+      } else if (sse_sigma2) {
+        m_sigma2 = q_over_n;
       } else {
         m_sigma2 = sigma2;
       }
@@ -4123,7 +4174,7 @@ void Kriging::fit_impl(const arma::vec& y,
         m_alpha = 1.0 - nugget_alpha_lower;
       extra_param = m_alpha;
     } else if (m_noise_model == NoiseModel::Heterogeneous) {
-      extra_param = (sigma2 > 0) ? sigma2 : m_sigma2;
+      extra_param = sigma2;
     } else {
       extra_param = m_sigma2;  // ignored for None
       m_model_chol_jitter = LinearAlgebra::model_chol_jitter(m_chol_jitter);
@@ -4165,7 +4216,7 @@ void Kriging::fit_impl(const arma::vec& y,
         m_sigma2 = sigma2;
         m_nugget = m_est_nugget ? m_sigma2 * (1.0 - m_alpha) / m_alpha : nugget_param;
       }
-    } else if (m_est_sigma2) {
+    } else if (sse_sigma2) {
       m_sigma2 = m.SSEstar / n;
     } else {
       m_sigma2 = sigma2;
@@ -5355,15 +5406,23 @@ LIBKRIGING_EXPORT void Kriging::update(const arma::vec& y_u,
   const arma::vec y_all = arma::join_cols(m_y * m_scaleY + m_centerY, y_u);
   const arma::vec noise_all = arma::join_cols(noise(), noise_u);
   const arma::mat X_all = arma::join_cols((m_X.each_row() % m_scaleX).each_row() + m_centerX, X_u);
+  // Without refit, theta and sigma2 are kept: R depends on both
+  const std::string optim = m_optim;
+  const bool est_sigma2 = m_est_sigma2, est_theta = m_est_theta;
+  const bool estimate = refit && optim != "none";
   // Parameters are read in the original scale: use the accessors
   Kriging::Parameters params;
   params.sigma2 = sigma2();
-  params.is_sigma2_estim = m_est_sigma2;
+  params.is_sigma2_estim = estimate && est_sigma2;
   params.theta = arma::trans(theta());
   params.is_theta_estim = m_est_theta;
   params.beta = m_est_beta ? std::optional<arma::vec>{} : std::optional<arma::vec>(beta());
   params.is_beta_estim = m_est_beta;
-  fit(y_all, noise_all, X_all, m_regmodel, m_normalize, refit ? m_optim : "none", m_objective, params, m_method);
+  fit(y_all, noise_all, X_all, m_regmodel, m_normalize, estimate ? optim : "none", m_objective, params, m_method);
+  // fit() recorded the settings of this call: a later update(refit = true) uses those of the model
+  m_optim = optim;
+  m_est_sigma2 = est_sigma2;
+  m_est_theta = est_theta;
 }
 
 LIBKRIGING_EXPORT std::string Kriging::summary() const {

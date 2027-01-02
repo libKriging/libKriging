@@ -40,6 +40,13 @@ past release, see the corresponding entry on the
   change; `beta()`, predictions and `logLikelihood()` do.
 - **`logMargPost*` of a heterogeneous-noise model** scaled the noise by `alpha` (1) and not by `sigma2`, and ignored a
   `sigma2` passed after `theta`. No fit is concerned.
+- **Heterogeneous noise, estimated `sigma2`, `optim = "none"` or `update(refit = false)`** (every method): `sigma2()`
+  was `SSE/n`, computed with the starting `sigma2` in the noise-to-signal ratio, and the model (`"exact"`,
+  `"nystrom(k)"`: `predict`, `simulate`; `"vecchia(m)"`: `beta()`) kept the starting one. Results change:
+  - `optim = "none"`: `sigma2` maximizes the likelihood at the given `theta`, as `"BFGS"` with a fixed `theta`. It does
+    not depend on the given `sigma2`, which is now optional with `"exact"` too (the fit failed without it);
+  - `update(refit = false)`: `theta` and `sigma2` are kept, and a later `update(refit = true)` optimizes again (the
+    first update had turned the model into an `optim = "none"` one).
 
 ## [2.0.0] - 2026-12-31
 

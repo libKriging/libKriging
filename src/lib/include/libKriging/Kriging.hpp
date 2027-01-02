@@ -736,6 +736,8 @@ class Kriging : public KrigingImpl {
   [[nodiscard]] double lmp_offset() const;
   // (n-p)/(n-p-2) for a LMP fit that integrates sigma2 out, else 1
   [[nodiscard]] double lmp_variance_factor() const;
+  // heterogeneous noise: sigma2 maximizing the (exact or approximate) likelihood at m_theta
+  [[nodiscard]] double hetero_sigma2_mle() const;
   /// internal-scale value of logMargPost at gamma (augments alpha in Nugget mode)
   double _logMargPostAt(const arma::vec& gamma_n, arma::vec* grad_out, std::map<std::string, double>* bench) const;
   /// fit body; `noise` (original scale) is the heterogeneous noise, or nullptr
