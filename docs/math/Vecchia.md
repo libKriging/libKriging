@@ -51,7 +51,8 @@ subset N(i) ⊂ {1, …, i−1} of size at most m:
   since they don't depend on the correlation parameters θ.
 - **Cost**: O(n·m³) per likelihood evaluation instead of O(n³); the
   approximation is exact for m = n − 1.
-- **Profiling**: as with the exact objective, σ² has a closed form and
+- **Profiling**: as with the exact objective, σ² has a closed form
+  (unless fixed: the given value is then used) and
   β is profiled by generalized least squares per-conditional (constant,
   linear and quadratic trends are supported); the gradient in θ is
   analytic (envelope theorem handles β̂).

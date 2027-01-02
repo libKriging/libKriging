@@ -59,6 +59,11 @@ so the concentrated log-likelihood, a function of θ alone, is
 
   LL(θ) = −n/2·[1 + log(2π) + log σ̂²(θ)] − ½ log|R(θ)|
 
+With a fixed σ² (`sigma2` given, `is_sigma2_estim = false`) it is not
+concentrated, whatever the `method`:
+
+  LL(θ) = −½·[n log(2πσ²) + log|R(θ)| + n σ̂²(θ)/σ²]
+
 Fitting maximizes `LL(θ)` over θ (L-BFGS-B by default, `optim="BFGSk"`
 for k random restarts, or `optim="none"` to keep supplied parameters
 fixed); β̂ and σ̂² are then simply the closed-form values at the

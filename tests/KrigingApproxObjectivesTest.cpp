@@ -7,6 +7,7 @@
 #include "libKriging/Kriging.hpp"
 // clang-format on
 
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 
@@ -351,4 +352,158 @@ TEST_CASE("approximate LOO / LMP evaluations reject noise models", "[approx][kri
       CHECK(std::isfinite(k.logLikelihood(name)));
     }
   }
+}
+
+// -----------------------------------------------------------------------------
+// Log-likelihood with a FIXED sigma2 (noise model None): the approximate methods
+// must use the given value, as the exact one, not the concentrated SSE / n.
+
+// X is stretched and y scaled, so that normalize = true changes both scales
+static void make_scaled_data(arma::uword n, arma::mat& X, arma::vec& y) {
+  make_data(n, X, y);
+  X.col(0) *= 10.0;
+  y = 5.0 + 20.0 * y;
+}
+
+static const double fixed_sigma2 = 800.0;  // SSE / n is about 60 at theta0
+static const arma::vec theta0{2.5, 0.4};
+
+static Kriging fit_sigma2(const arma::vec& y,
+                          const arma::mat& X,
+                          const std::string& method,
+                          bool est_sigma2,
+                          bool normalize,
+                          const std::string& optim = "none",
+                          double sigma2 = fixed_sigma2) {
+  Kriging::Parameters params;
+  params.theta = arma::mat(theta0.t());
+  params.is_theta_estim = (optim != "none");
+  if (!est_sigma2) {
+    params.sigma2 = sigma2;
+    params.is_sigma2_estim = false;
+  }
+  return Kriging(y, X, "matern5_2", Trend::RegressionModel::Constant, normalize, optim, "LL", params, method);
+}
+
+static Fun ll_fun(Kriging& k, const std::string& method) {
+  return [&k, method](const arma::vec& t, bool g) {
+    if (method == "exact")
+      return k.logLikelihoodFun(t, g, false);
+    if (method.rfind("vecchia", 0) == 0)
+      return k.logLikelihoodVecchiaFun(t, g);
+    return k.logLikelihoodNystromFun(t, g);
+  };
+}
+
+TEST_CASE("fixed sigma2: Vecchia(n-1) and Nystrom(n) LL reproduce the exact one",
+          "[approx][vecchia][nystrom][kriging][sigma2]") {
+  const arma::uword n = 40;
+  arma::mat X;
+  arma::vec y;
+  make_scaled_data(n, X, y);
+  const bool normalize = GENERATE(false, true);
+  const std::string method = GENERATE("vecchia(39)", "nystrom(40)");
+  CAPTURE(normalize, method);
+
+  Kriging exact = fit_sigma2(y, X, "exact", false, normalize);
+  Kriging approx = fit_sigma2(y, X, method, false, normalize);
+  CHECK(approx.sigma2() == Approx(fixed_sigma2));
+  CHECK(approx.logLikelihood(method) == Approx(exact.logLikelihood()).epsilon(1e-6));
+  for (const arma::vec& theta : {theta0, arma::vec{4.0, 0.7}}) {
+    const auto [ll, grad] = exact.logLikelihoodFun(theta, true, false);
+    const auto [all, agrad] = ll_fun(approx, method)(theta, true);
+    CHECK(all == Approx(ll).epsilon(1e-6));
+    CHECK(arma::abs(agrad - grad).max() < 1e-4 * arma::abs(grad).max());
+  }
+  // also with fewer neighbors / a lower rank: gradient of the function itself
+  const std::string light = (method[0] == 'v') ? "vecchia(8)" : "nystrom(15)";
+  Kriging k = fit_sigma2(y, X, light, false, normalize);
+  check_gradient(ll_fun(k, light), theta0, 1e-5, 1e-4);
+}
+
+TEST_CASE("fixed sigma2: BFGS theta of Vecchia(n-1) and Nystrom(n) is the exact one",
+          "[approx][vecchia][nystrom][kriging][sigma2]") {
+  arma::mat X;
+  arma::vec y;
+  make_scaled_data(30, X, y);
+  const bool normalize = GENERATE(false, true);
+  const std::string method = GENERATE("vecchia(29)", "nystrom(30)");
+  CAPTURE(normalize, method);
+
+  const Kriging exact = fit_sigma2(y, X, "exact", false, normalize, "BFGS");
+  const Kriging est = fit_sigma2(y, X, "exact", true, normalize, "BFGS");
+  const Kriging approx = fit_sigma2(y, X, method, false, normalize, "BFGS");
+  INFO("exact " << exact.theta().t() << "estimated sigma2 " << est.theta().t() << "approx " << approx.theta().t());
+  REQUIRE(arma::abs(est.theta() / exact.theta() - 1.0).max() > 0.1);  // the test discriminates
+  CHECK(arma::abs(approx.theta() / exact.theta() - 1.0).max() < 1e-2);
+  CHECK(approx.sigma2() == Approx(fixed_sigma2));
+}
+
+TEST_CASE("fixed sigma2: approximate LL after update and save / load", "[approx][kriging][sigma2]") {
+  arma::mat X;
+  arma::vec y;
+  make_scaled_data(40, X, y);
+  const arma::uword n_o = 32;
+  const bool normalize = GENERATE(false, true);
+  const std::string method = GENERATE("vecchia(39)", "nystrom(32)");
+  const bool refit = GENERATE(false, true);
+  CAPTURE(normalize, method, refit);
+
+  Kriging k = fit_sigma2(y.head(n_o), X.head_rows(n_o), method, false, normalize, refit ? "BFGS" : "none");
+  k.update(y.tail(40 - n_o), X.tail_rows(40 - n_o), refit);
+  CHECK(k.sigma2() == Approx(fixed_sigma2));
+  CHECK_FALSE(k.is_sigma2_estim());
+
+  // Same data, theta and approximation with sigma2 = s2 = SSE / n estimated: the
+  // two likelihoods differ by n/2 (log(s2 / sigma2) + 1 - s2 / sigma2) exactly,
+  // whatever the error of the approximation
+  Kriging::Parameters params;
+  params.theta = arma::mat(k.theta().t());
+  params.is_theta_estim = false;
+  Kriging est(y.head(n_o),
+              X.head_rows(n_o),
+              "matern5_2",
+              Trend::RegressionModel::Constant,
+              normalize,
+              "none",
+              "LL",
+              params,
+              method);
+  est.update(y.tail(40 - n_o), X.tail_rows(40 - n_o), false);
+  const double ratio = est.sigma2() / fixed_sigma2;
+  const double delta = 0.5 * 40 * (std::log(ratio) + 1.0 - ratio);
+  REQUIRE(std::abs(delta) > 1.0);
+  const double tol = 1e-5;
+  const double ll = k.logLikelihood(method);
+  CHECK(std::abs(ll - est.logLikelihood(method) - delta) < tol);
+
+  auto reload = [&](const Kriging& m) {
+    const std::string file = "fixed_sigma2_" + std::to_string(reinterpret_cast<std::uintptr_t>(&m)) + "_"
+                             + method.substr(0, 2) + (normalize ? "n" : "") + (refit ? "r" : "") + ".json";
+    m.save(file);
+    Kriging l = Kriging::load(file);
+    std::remove(file.c_str());
+    return l;
+  };
+  Kriging l = reload(k);
+  CHECK_FALSE(l.is_sigma2_estim());
+  CHECK(l.sigma2() == Approx(fixed_sigma2));
+  CHECK(std::abs(l.logLikelihood(method) - reload(est).logLikelihood(method) - delta) < tol);
+  CHECK(std::abs(l.logLikelihood(method) - ll) < tol);
+}
+
+TEST_CASE("fixed sigma2: no residual (SSE = 0) keeps the LL and its gradient finite", "[approx][kriging][sigma2]") {
+  arma::mat X;
+  arma::vec y;
+  make_scaled_data(30, X, y);
+  y.fill(3.0);
+  const std::string method = GENERATE("vecchia(29)", "nystrom(30)");
+  CAPTURE(method);
+  Kriging exact = fit_sigma2(y, X, "exact", false, false, "none", 2.0);
+  Kriging approx = fit_sigma2(y, X, method, false, false, "none", 2.0);
+  const auto [ll, grad] = exact.logLikelihoodFun(theta0, true, false);
+  const auto [all, agrad] = ll_fun(approx, method)(theta0, true);
+  CHECK(agrad.is_finite());
+  CHECK(all == Approx(ll).margin(1e-4));
+  CHECK(arma::dot(agrad, grad) > 0.0);
 }

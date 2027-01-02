@@ -595,7 +595,7 @@ class Kriging : public KrigingImpl {
   static arma::uword parse_vll_m(const std::string& objective);
   /// Build m_vecchia_order / m_vecchia_neighbors from m_X (call after fit_setup_impl).
   void make_vecchia_sets();
-  /// Vecchia log-likelihood with profiled sigma2 and (GLS-profiled) beta;
+  /// Vecchia log-likelihood with profiled (or fixed) sigma2 and GLS-profiled beta;
   /// analytic gradient via the envelope theorem. _gamma = [theta] (None),
   /// [theta, alpha] (Nugget) or [theta, sigma2] (Heterogeneous; a d-vector
   /// uses the committed alpha / sigma2), noise models by "response" Vecchia
@@ -650,7 +650,7 @@ class Kriging : public KrigingImpl {
 
   /// Parse "LLNystrom" (default k=50) or "LLNystrom(k)"; throws on malformed spec.
   static arma::uword parse_nystrom_k(const std::string& objective);
-  /// Nystrom log-likelihood with profiled sigma2 and (GLS-profiled) beta, via
+  /// Nystrom log-likelihood with profiled (or fixed) sigma2 and GLS-profiled beta, via
   /// a FIXED-landmark Nystrom factorization (R ~= R_ns * R_ss^-1 * R_ns.t(),
   /// landmarks = m_nystrom_landmarks) and Woodbury solves/logdet (no n x n
   /// matrix ever built). Analytic gradient in theta (envelope theorem, same
