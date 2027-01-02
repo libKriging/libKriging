@@ -41,6 +41,12 @@ past release, see the corresponding entry on the
 - **`logMargPost*` of a heterogeneous-noise model** scaled the noise by `alpha` (1) and not by `sigma2`, and ignored a
   `sigma2` passed after `theta`. No fit is concerned.
 
+### Development (CI, tests, benchmarks, studies)
+
+- Consistency tests of `Kriging` over the combinations of noise, fixed / estimated variances, objective, method, `optim`,
+  `normalize` and `update`, against dense formulas, DiceKriging and RobustGaSP (`KrigingConsistencyTest`,
+  `KrigingReferenceTest`, [tests/README.md](tests/README.md)); whole matrix in the workflow `consistency.yml`.
+
 ## [2.0.0] - 2026-12-31
 
 First major version since 1.0. The release candidates

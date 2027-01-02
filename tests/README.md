@@ -36,6 +36,60 @@ take too long. Run them locally by omitting the tag filter.
 
 ---
 
+## Writing a test
+
+**A test of a fit checks a value, not only a sign or a dimension.** `CHECK(k.nugget() >= 0)` or
+`CHECK(grad.n_elem == 3)` pass whatever the fit returns. Compare with something that does not come from the code under
+test: a direct formula, finite differences, a direct search of the optimum, a value of another package. A new option of
+`Kriging` (noise, fixed parameter, objective, method, `update`) is added to the matrix of `KrigingConsistencyTest`.
+
+---
+
+## Consistency tests
+
+`KrigingConsistencyTest` runs the combinations of noise (none, nugget, heterogeneous), `sigma2` and nugget estimated or
+fixed, objective (LL, LOO, LMP), method (`exact`, `vecchia`, `nystrom`, the last two with every point), `optim`, `theta`
+estimated or fixed, `normalize`, and fit / `update(refit = false)` / `update(refit = true)`:
+
+1. the model is the one of its returned parameters: predict, simulate, `logLikelihood`, save / load, against dense
+   formulas and against a model rebuilt with these parameters fixed;
+2. values of LL, LOO and LMP against dense formulas, gradients (alpha or sigma2 included) against finite differences;
+3. a BFGS fit is as good as a direct search of the dense criterion, and depends on `y`;
+4. `vecchia(n-1)` and `nystrom(n)` give the exact method;
+5. unsupported combinations and invalid arguments raise an explicit error and leave the model unchanged.
+
+Expected relations, from `docs/math/`:
+
+| Case | Relation |
+|------|----------|
+| `sigma2` estimated, no fixed nugget | `sigma2 + nugget` = S²/n; S²/(n-p) after a LMP fit (`optim` other than `"none"`) |
+| `sigma2` estimated, nugget fixed | `sigma2 = nugget * alpha / (1 - alpha)` |
+| `sigma2` fixed, nugget estimated | `nugget = sigma2 * (1 - alpha) / alpha` |
+| both fixed | `alpha = sigma2 / (sigma2 + nugget)` |
+| heterogeneous noise | `sigma2` is a parameter of the likelihood, never S²/n |
+| variance of `predict` | universal kriging (`exact`), simple kriging (`vecchia`, `nystrom`) |
+| LMP, `sigma2` estimated, no fixed nugget | variance of `predict` times (n-p)/(n-p-2) (Student); not `simulate` |
+| `update(refit = false)` | `theta` and `alpha` kept, `sigma2` estimated again as above |
+
+`ctest` runs a subset (1 to 2 s, for the Debug, Windows, macOS and valgrind jobs). The whole matrix (20 000 comparisons)
+runs in the workflow `consistency.yml`, with a table of the largest gaps in the job summary. Locally:
+
+```bash
+ctest -L consistency                                        # subset
+mkdir report
+LK_CONSISTENCY=full LK_CONSISTENCY_REPORT=report build/tests/KrigingConsistencyTest
+```
+
+**Known defects.** `known_defects()` lists the defects that these tests found and that are not fixed. Its cases have to
+fail: the pull request that fixes a defect removes its entry, otherwise the test fails with "no longer seen". It is not a
+place for a tolerance problem. Tolerances are set from the measured gaps, given next to them, never from a failure.
+
+**Not covered**: `simulate` with `will_update` and `update_simulate`, derivatives of `predict`, `subsetOfData`, `beta`
+fixed, approximate methods with fewer points than n, `WarpKriging` and `NestedKriging` beyond a noise-free model
+equivalent to a plain one, `MLPKriging`.
+
+---
+
 ## Test files
 
 ### Infrastructure
@@ -67,6 +121,16 @@ take too long. Run them locally by omitting the tag filter.
 | `KrigingWarmRestartTest.cpp` | `[warm_restart]` | Warm restart (re-use previous optimum) |
 | `KrigingLeaveOneOutTest.cpp` | `[loo]` | Leave-one-out cross-validation |
 | `unstableLLTest.cpp` | — | Numerical stability of log-likelihood near singularity |
+
+### Kriging, consistency between options
+
+| File | Tags | Description |
+|------|------|-------------|
+| `KrigingConsistencyTest.cpp` | `[consistency]` | Same model, criterion and optimum whatever the combination of options (see below) |
+| `KrigingReferenceTest.cpp` | `[consistency]` | The dense formulas of these tests, and the library, against DiceKriging and RobustGaSP |
+| `consistency_utils.hpp` | | Design, dense formulas, cases, report (header-only) |
+| `consistency_known_defects.hpp` | | Defects found by these tests and not fixed yet |
+| `references/consistency/` | | Frozen values, the R script that computes them, versions of the packages |
 
 ### NuggetKriging
 
