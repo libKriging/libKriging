@@ -110,6 +110,11 @@ target_link_libraries(KrigingFixedVarianceTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries KrigingFixedVarianceTest)
 catch_discover_tests(KrigingFixedVarianceTest)
 
+add_executable(HeteroSigma2Test HeteroSigma2Test.cpp)
+target_link_libraries(HeteroSigma2Test LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries HeteroSigma2Test)
+catch_discover_tests(HeteroSigma2Test)
+
 add_executable(LongRangeOptimumTest LongRangeOptimumTest.cpp)
 target_link_libraries(LongRangeOptimumTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries LongRangeOptimumTest)

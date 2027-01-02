@@ -67,6 +67,9 @@ where τ² is the (estimated) nugget variance and `noise_i` the
   profile-likelihood machinery as the `nugget` case, but with the
   per-point `noise_i/σ²` diagonal held fixed by the caller rather than
   estimated as a single shared α.
+  σ² has no closed form here, as R depends on it: it is the maximum of the
+  likelihood, searched jointly with θ, or alone at the given θ with
+  `optim="none"`. `update(refit=FALSE)` keeps θ and σ².
 
 Both modes plug directly into the same `predict`/`simulate`/`update`/
 `update_simulate` machinery described in
