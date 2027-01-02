@@ -843,7 +843,15 @@ double Kriging::_logLikelihood(const arma::vec& _gamma,
           double term1_a = -as_scalar((trans(x) * dRdv) * x) / (total_var * total_var);
           double term2_a = arma::dot(Rinv / total_var, dRdv);
           (*grad_out).at(d) = -0.5 * (term1_a + term2_a) * m_nugget / (1.0 - _alpha) / (1.0 - _alpha);
-        } else {
+        } else if (m_est_nugget) {
+          // sigma2 fixed: total_var = sigma2 / alpha, d(total_var)/d(alpha) = -total_var / alpha
+          double total_var = sigma2_grad;
+          arma::mat dRdv = m.R / _alpha;
+          dRdv.diag().zeros();
+          double term1_a = -as_scalar((trans(x) * dRdv) * x) / total_var;
+          double term2_a = arma::dot(Rinv, dRdv);
+          (*grad_out).at(d) = -0.5 * (term1_a + term2_a + (m.SSEstar / total_var - n) / _alpha);
+        } else {  // both fixed: alpha is forced above
           (*grad_out).at(d) = 0.0;
         }
       } else if (m_noise_model == NoiseModel::Heterogeneous) {

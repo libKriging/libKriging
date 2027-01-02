@@ -17,6 +17,12 @@ past release, see the corresponding entry on the
 
 ### Fixed
 
+- **Nugget estimated with a fixed `sigma2`, method `"exact"`, objective `"LL"`**: the derivative of the
+  log-likelihood with respect to `alpha` was 0, so BFGS left the nugget at its starting value (the given
+  `nugget`, or a random one) and estimated `theta` for that nugget. `logLikelihoodFun` returned the same 0.
+  Results change for the fits and `update(refit = true)` of a `"nugget"` `Kriging` with `is_sigma2_estim = false`
+  (and a `sigma2`), the nugget being estimated, and an `optim` other than `"none"`; they now agree with
+  `"vecchia(n-1)"` and `"nystrom(n)"`, which were correct. The other sigma2 / nugget combinations do not change.
 - **`objective = "LMP"` with a fixed `sigma2`** (`is_sigma2_estim = false`; no noise or nugget, methods `"exact"`,
   `"vecchia(m)"` and `"nystrom(k)"`): the criterion did not depend on `y`, and `theta` went to its upper bound. It is
   now the marginal likelihood at the known variance ([docs/math/LMP.md](docs/math/LMP.md)), with its analytic
