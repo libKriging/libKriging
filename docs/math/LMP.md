@@ -83,7 +83,8 @@ constant.
 
 `predict` multiplies the variance by (n−p)/(n−p−2), the variance of the
 Student distribution obtained by integrating σ² out, only when σ² is
-estimated without a fixed nugget.
+estimated without a fixed nugget. `sigma2()` and `nugget()` do not include
+this factor: their sum is S²/(n−p).
 
 With a heterogeneous noise, LMP is not a fit objective, but `logMargPost`
 can be evaluated: R depends on σ², so V = σ² is a parameter there too

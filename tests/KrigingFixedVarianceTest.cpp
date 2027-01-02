@@ -288,3 +288,78 @@ TEST_CASE("LMP of a heterogeneous-noise model: value and gradient", "[lmp][gradi
   check_gradient([&](const arma::vec& g, bool grad) { return k.logMargPostFun(g, grad, false); }, {0.45, 0.6});
   check_gradient([&](const arma::vec& g, bool grad) { return k.logMargPostFun(g, grad, false); }, {0.45, 0.6, 0.5});
 }
+
+TEST_CASE("LMP fit, sigma2 and nugget estimated: the variance factor is applied once", "[lmp][fit][predict][nugget]") {
+  const Design D;
+  const arma::mat X_n = {{0.3, 0.4}, {0.8, 0.1}};
+  const bool normalize = GENERATE(false, true);
+  const auto trend = GENERATE(Regression::Constant, Regression::Linear);
+  INFO("normalize " << normalize << ", trend " << static_cast<int>(trend));
+  const double n = 24, p = (trend == Regression::Constant) ? 1 : 3;
+  Kriging lmp("matern5_2", NoiseModel::Nugget);
+  lmp.fit(D.y, D.X, trend, normalize, "BFGS", "LMP", parameters(true, 0.05, true));
+  // LL model at the same theta and alpha: sigma2 + nugget = S2 / n, no factor in predict
+  auto param = parameters(true, lmp.nugget(), true);
+  param.sigma2 = lmp.sigma2();
+  Kriging ll("matern5_2", NoiseModel::Nugget);
+  ll.fit(D.y, D.X, trend, normalize, "none", "LL", param);
+  CHECK(lmp.sigma2() == Approx(ll.sigma2() * n / (n - p)).epsilon(1e-8));
+  CHECK(lmp.nugget() == Approx(ll.nugget() * n / (n - p)).epsilon(1e-8));
+  CHECK(arma::approx_equal(arma::vec(std::get<1>(lmp.predict(X_n, true, false, false))),
+                           arma::vec(std::get<1>(ll.predict(X_n, true, false, false)) * std::sqrt(n / (n - p - 2))),
+                           "reldiff",
+                           1e-8));
+}
+
+TEST_CASE("update without refit of a nugget model with sigma2 estimated keeps alpha", "[update][nugget]") {
+  const Design D;
+  const arma::mat X_n = {{0.3, 0.4}, {0.8, 0.1}};
+  const bool nugget_estim = GENERATE(false, true);
+  const bool normalize = GENERATE(false, true);
+  const std::string optim = GENERATE("none", "BFGS");
+  const std::string objective = GENERATE("LL", "LMP");
+  INFO("nugget estimated " << nugget_estim << ", normalize " << normalize << ", " << optim << ", " << objective);
+  auto updated = [&](const std::string& method) {
+    Kriging k("matern5_2", NoiseModel::Nugget);
+    k.fit(D.y.head(20),
+          D.X.head_rows(20),
+          Regression::Constant,
+          normalize,
+          optim,
+          objective,
+          parameters(true, 0.05, nugget_estim),
+          method);
+    const double alpha = k.alpha(), sigma2 = k.sigma2();
+    k.update(D.y.tail(4), D.X.tail_rows(4), false);
+    CHECK(k.alpha() == alpha);
+    CHECK(k.sigma2() / (k.sigma2() + k.nugget()) == Approx(alpha).epsilon(1e-10));
+    if (!nugget_estim) {
+      CHECK(k.sigma2() == Approx(sigma2));
+      CHECK(k.nugget() == Approx(0.05));
+    }
+    return k;
+  };
+  Kriging k = updated("exact");
+
+  // the 24 points at the same theta and alpha: variances, then predictions of the model with both fixed
+  auto param = parameters(true, k.nugget(), true);
+  param.sigma2 = k.sigma2();
+  Kriging same_alpha("matern5_2", NoiseModel::Nugget);
+  same_alpha.fit(D.y, D.X, Regression::Constant, false, "none", "LL", param);
+  const bool integrated = objective == "LMP" && nugget_estim;  // sigma2 integrated out
+  if (nugget_estim)
+    CHECK(k.sigma2() == Approx(same_alpha.sigma2() * (integrated && optim != "none" ? 24.0 / 23.0 : 1)).epsilon(1e-8));
+  param.is_sigma2_estim = param.is_nugget_estim = false;
+  Kriging both("matern5_2", NoiseModel::Nugget);
+  both.fit(D.y, D.X, Regression::Constant, false, "none", "LL", param);
+  const arma::vec sd = std::get<1>(k.predict(X_n, true, false, false));
+  const arma::vec sd_both = std::get<1>(both.predict(X_n, true, false, false));
+  CHECK(arma::approx_equal(sd, sd_both * std::sqrt(integrated ? 23.0 / 21.0 : 1), "reldiff", 1e-8));
+
+  // complete conditioning: same update as the approximate method (approximate LMP fits are noise-free)
+  if (objective == "LL" && optim == "none") {
+    Kriging vecchia = updated("vecchia(23)");
+    CHECK(vecchia.sigma2() == Approx(k.sigma2()).epsilon(1e-8));
+    CHECK(vecchia.nugget() == Approx(k.nugget()).epsilon(1e-8));
+  }
+}

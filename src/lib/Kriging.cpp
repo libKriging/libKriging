@@ -4789,7 +4789,7 @@ void Kriging::fit_impl(const arma::vec& y,
               double total_var = bm.SSEstar / n;
               m_sigma2 = m_alpha * total_var;
               if (m_objective.compare("LMP") == 0)
-                m_sigma2 = m_sigma2 * n / (n - m_F.n_cols - 2);
+                m_sigma2 = m_sigma2 * n / (n - m_F.n_cols);  // predict() applies lmp_variance_factor()
               m_nugget = m_sigma2 / m_alpha - m_sigma2;
             } else {
               m_sigma2 = m_nugget * m_alpha / (1.0 - m_alpha);
@@ -5289,7 +5289,7 @@ LIBKRIGING_EXPORT void Kriging::update(const arma::vec& y_u, const arma::mat& X_
           double total_var = km.SSEstar / n;
           m_sigma2 = m_alpha * total_var;
           if (m_objective.compare("LMP") == 0)
-            m_sigma2 = m_sigma2 * n / (n - m_F.n_cols - 2);
+            m_sigma2 = m_sigma2 * n / (n - m_F.n_cols);  // predict() applies lmp_variance_factor()
           m_nugget = m_sigma2 / m_alpha - m_sigma2;
         } else {
           m_sigma2 = m_nugget * m_alpha / (1.0 - m_alpha);
@@ -5329,12 +5329,26 @@ LIBKRIGING_EXPORT void Kriging::update(const arma::vec& y_u, const arma::mat& X_
     }
     commit_model_chol_jitter();
   } else {  // incremental update without parameter re-optimization
+    const double sigma2_prev = m_sigma2;
     update_no_refit_impl(
         y_u,
         X_u,
         /*extend_class_data=*/[] {},
         /*build_model=*/
         [this] { return make_committed_Model(m_theta, (m_noise_model == NoiseModel::Nugget) ? m_alpha : m_sigma2); });
+    if (m_noise_model == NoiseModel::Nugget && m_est_sigma2) {
+      // theta and alpha are kept, and m_sigma2 is now SSE / n, the total variance
+      if (m_est_nugget) {
+        double total_var = m_sigma2;
+        if (m_objective == "LMP" && m_optim != "none")  // as the LMP fit
+          total_var *= static_cast<double>(m_X.n_rows) / static_cast<double>(m_X.n_rows - m_F.n_cols);
+        m_sigma2 = m_alpha * total_var;
+        m_nugget = (1.0 - m_alpha) * total_var;
+      } else {
+        // given by alpha and the fixed nugget (which is 0 only for a given 0)
+        m_sigma2 = (m_nugget > 0.0) ? sigma2_prev : m_alpha * m_sigma2;
+      }
+    }
   }
 }
 
