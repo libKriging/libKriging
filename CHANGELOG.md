@@ -11,6 +11,10 @@ past release, see the corresponding entry on the
 
 ## [Unreleased]
 
+- Documentation: install commands of 2.0.0; the Julia package is installed from its URL,
+  `Pkg.add(url="https://github.com/libKriging/JLibKriging.jl", rev="v2.0.0")`. It is not in Julia's
+  General registry, contrary to what the 2.0.0 documentation said.
+
 ### Fixed
 
 - **Nugget estimated with a fixed `sigma2`, method `"exact"`, objective `"LL"`**: the derivative of the

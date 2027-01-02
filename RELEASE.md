@@ -82,8 +82,8 @@ Only `release-julia.yml` publishes nothing.
 The other packages follow `master` through `sync-as-submodule.yml`, on every push to `master`:
 
 - `rlibkriging` (R package repository) gets the new submodule commits;
-- `JLibKriging.jl` (the installable Julia package) gets the new libKriging sources, and registers itself on Julia's
-  General registry from its own CI when the libKriging version is new.
+- `JLibKriging.jl` (the installable Julia package) gets the new libKriging sources. It is installed from its URL: it is
+  not in Julia's General registry, and nothing asks for its registration (see its README before any request).
 
 ## Pre-releases (release candidates)
 
@@ -107,7 +107,7 @@ What follows from it:
   its target `X.Y.Z`; a tag other than a plain `vX.Y.Z` also skips the PyPI upload, so a release candidate is not
   on PyPI.
 - `sync-as-submodule.yml` does not update `JLibKriging.jl` while the label is set: its `update_sources.sh` reads only
-  MAJOR.MINOR.PATCH and would register the final `X.Y.Z` on Julia's General registry with the candidate's code.
+  MAJOR.MINOR.PATCH and would give the final version number `X.Y.Z` to the candidate's code.
   JLibKriging.jl follows master again at the release.
 
 The last candidate becomes the release when, with its code:
@@ -123,6 +123,11 @@ For the release itself: set `KRIGING_VERSION_PRERELEASE ""`, the plain `X.Y.Z` (
 
 - Check that the release page shows the notes, and that the wheels are on
   [PyPI](https://pypi.org/project/pylibkriging/).
-- Update the example version in the install instructions once the assets exist: the wheel URL, `VERSION=` and
-  `vX.Y.Z` in `README.md`, and `VERSION=` in `bindings/Octave/README.md`.
 - Check that `JLibKriging.jl` picked up the version, and the R package repository.
+- Tag `JLibKriging.jl` `vX.Y.Z`, once its CI passes, on a commit whose `deps/sources.toml` has the `sha` of the
+  libKriging tag: `Pkg.add(url=..., rev="vX.Y.Z")` installs this tag.
+- Update the example version in the install instructions once the assets and this tag exist:
+  - the wheel URL, `VERSION=` and `vX.Y.Z` in `README.md`, and `VERSION=` in `bindings/Octave/README.md`;
+  - the Julia `rev="vX.Y.Z"` in `README.md`, `bindings/Julia/README.md`, `skills/libkriging/references/julia.md`, and in
+    the repositories `JLibKriging.jl` (`README.md`), `readthedocs` (`docs/source/install.md`), `gallery` (`README.md`)
+    and `.github` (`profile/README.md`).
