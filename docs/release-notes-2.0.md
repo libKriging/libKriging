@@ -18,7 +18,7 @@ section in the migration guide, [docs/Migration-2.0.md](Migration-2.0.md) (§ be
 | Python `pylibkriging` | `2.0.0` | `pip install pylibkriging` (PyPI); wheels and sdist also on the GitHub release |
 | R `rlibkriging` | `2.0-0` | archives on the GitHub release |
 | Octave / MATLAB `mLibKriging` | `2.0.0` (Octave: Linux, macOS, Windows; MATLAB: Linux x86-64 only) | archives on the GitHub release |
-| Julia `JLibKriging` | `2.0.0` | [JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl), Julia General registry |
+| Julia `JLibKriging` | `2.0.0` | `Pkg.add(url="https://github.com/libKriging/JLibKriging.jl", rev="v2.0.0")` (not in Julia's General registry) |
 
 The macOS packages (Apple Silicon) work on macOS 11 and later.
 Rebuild and reinstall anything built with a release candidate.
