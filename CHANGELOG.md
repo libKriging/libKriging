@@ -40,6 +40,13 @@ past release, see the corresponding entry on the
   change; `beta()`, predictions and `logLikelihood()` do.
 - **`logMargPost*` of a heterogeneous-noise model** scaled the noise by `alpha` (1) and not by `sigma2`, and ignored a
   `sigma2` passed after `theta`. No fit is concerned.
+- **`objective = "LMP"` with `sigma2` and nugget both estimated**: the factor `(n-p)/(n-p-2)` was in `sigma2()` and
+  `nugget()`, and applied again by `predict*`. These are now `S2/(n-p)` split by `alpha`, as without nugget:
+  `sigma2()`, `nugget()`, the predicted variances and those of `simulate` are divided by `(n-p)/(n-p-2)`; `theta()`,
+  `alpha()`, `beta()` and the predicted means do not change.
+- **`update(refit = false)` of a nugget model with an estimated `sigma2`, method `"exact"`**: `sigma2` became the total
+  variance and the nugget did not change, in contradiction with the `alpha` of the model. Both are now updated at this
+  `alpha`, as with `"vecchia(m)"` and `"nystrom(k)"`; with a fixed nugget, `sigma2` does not change.
 
 ## [2.0.0] - 2026-12-31
 

@@ -93,9 +93,11 @@ the Schur-complement identity above with `A=R_o`, `B=R_ou`, `C=R_uu`:
 decomposition of `L_ou⁻¹ [F_ou | y_ou]`, exactly as in a from-scratch
 fit but working with an (n+n_u)-size triangular system built from two
 already-triangular blocks rather than a fresh (n+n_u)×(n+n_u) Cholesky.
-`refit=FALSE` keeps θ/σ² fixed (β is still recomputed by GLS on the
-enlarged data); `refit=TRUE` additionally re-optimizes the
-hyperparameters.
+`refit=FALSE` keeps θ (and α for a nugget model) fixed: β is recomputed by
+GLS on the enlarged data, and an estimated σ² from the new SSE. For a nugget
+model, this SSE gives the total variance, split into σ² and nugget by α; with
+a fixed nugget, σ² follows from it and α and does not change. `refit=TRUE`
+additionally re-optimizes the hyperparameters.
 
 ### `simulate`: conditional sample paths
 
