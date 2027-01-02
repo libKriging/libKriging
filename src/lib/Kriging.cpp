@@ -625,6 +625,15 @@ double Kriging::lmp_offset() const {
   return -(n - p) * std::log(m_scaleY) + trend_log_abs_det_to_original();
 }
 
+double Kriging::lmp_variance_factor() const {
+  // Variance of the Student predictive distribution obtained when sigma2 is
+  // integrated out: not when it is fixed, nor when it follows alpha (fixed nugget)
+  if (m_objective != "LMP" || !m_est_sigma2 || (m_noise_model == NoiseModel::Nugget && !m_est_nugget))
+    return 1.0;
+  const arma::uword nu = m_X.n_rows - m_F.n_cols;
+  return nu / (nu - 2.0);
+}
+
 LIBKRIGING_EXPORT Kriging::Kriging(const arma::vec& y,
                                    const arma::mat& X,
                                    const std::string& covType,
@@ -1088,12 +1097,17 @@ double Kriging::_logMargPost(const arma::vec& _gamma,
 
   // For Nugget mode, extract alpha from gamma[d]; compute sigma2/nugget after SSE
   double _alpha = (m_noise_model == NoiseModel::Nugget) ? _gamma.at(d) : m_alpha;
+  // Heterogeneous: R = C + diag(noise / sigma2), sigma2 is a parameter as in _logLikelihood
+  const bool is_hetero = (m_noise_model == NoiseModel::Heterogeneous);
+  const double _sigma2 = (is_hetero && m_est_sigma2 && _gamma.n_elem > d) ? _gamma.at(d) : m_sigma2;
+  if (m_noise_model == NoiseModel::Nugget && !m_est_sigma2 && !m_est_nugget)
+    _alpha = m_sigma2 / (m_sigma2 + m_nugget);  // forced, as in _logLikelihood
 
   Kriging::KModel m_local;
   if (model != nullptr) {
-    populate_Model(*model, _theta, _alpha, bench);
+    populate_Model(*model, _theta, is_hetero ? _sigma2 : _alpha, bench);
   } else {
-    m_local = make_Model(_theta, _alpha, bench);
+    m_local = make_Model(_theta, is_hetero ? _sigma2 : _alpha, bench);
   }
   Kriging::KModel& m = (model != nullptr) ? *model : m_local;
 
@@ -1122,15 +1136,27 @@ double Kriging::_logMargPost(const arma::vec& _gamma,
   arma::mat S_2 = (yt_Rinv * m_y - trans(m_y) * Rinv_X_Xt_Rinv_X_inv_Xt_Rinv * m_y);
   t0 = Bench::toc(bench, "S2 = YtRi * y - yt * RiFFtRiFiFtRi * y", t0);
 
+  // Variance scale of R (sigma2 + nugget for a nugget): integrated out when
+  // estimated (S_2 / (n - p)), else known given alpha
   double sigma2;
+  double dlog_sigma2 = 0.0;  // d log(sigma2) / d alpha
+  bool known_variance = !m_est_sigma2;
   if (m_noise_model == NoiseModel::Nugget) {
     if (m_est_sigma2 && m_est_nugget) {
       sigma2 = S_2(0, 0) / (n - p);
-    } else if (m_est_sigma2 || m_est_nugget) {
+    } else if (m_est_sigma2) {
+      sigma2 = m_nugget / (1.0 - _alpha);
+      dlog_sigma2 = 1.0 / (1.0 - _alpha);
+      known_variance = true;
+    } else if (m_est_nugget) {
       sigma2 = m_sigma2 / _alpha;
+      dlog_sigma2 = -1.0 / _alpha;
     } else {
       sigma2 = m_sigma2 + m_nugget;
     }
+  } else if (is_hetero) {
+    sigma2 = _sigma2;
+    known_variance = true;
   } else if (m_est_sigma2) {
     sigma2 = S_2(0, 0) / (n - p);
   } else {
@@ -1139,6 +1165,10 @@ double Kriging::_logMargPost(const arma::vec& _gamma,
   double log_S_2 = log(sigma2 * (n - p));
 
   double log_marginal_lik = -sum(log(m.L.diag())) - sum(log(LX.diag())) - (n - p) / 2.0 * log_S_2;
+  // Known variance: Gaussian density with beta integrated out, up to the same
+  // constant as above (equal at sigma2 = S_2 / (n - p), docs/math/LMP.md)
+  const double excess = known_variance ? S_2(0, 0) / sigma2 - (n - p) : 0.0;
+  log_marginal_lik -= excess / 2.0;
   t0 = Bench::toc(bench, "lml = -Sum(log(diag(T))) - Sum(log(diag(TF)))...", t0);
 
   // Default prior params
@@ -1155,35 +1185,33 @@ double Kriging::_logMargPost(const arma::vec& _gamma,
 
   if (grad_out != nullptr) {
     grad_out->set_size(_gamma.n_elem);
-    if (m_est_sigma2) {
-      t0 = Bench::tic();
-      arma::mat Q_output = trans(yt_Rinv) - Rinv_X_Xt_Rinv_X_inv_Xt_Rinv * m_y;
-      t0 = Bench::toc(bench, "Qo = YtRi - RiFFtRiFiFtRi * y", t0);
-      arma::vec ans = compute_lmp_theta_ans(m, _theta, sigma2, Rinv_X_Xt_Rinv_X_inv_Xt_Rinv, Q_output, bench);
-      grad_out->head(d) = ans - (a * CL / t - b * CL) / square(_theta);
-      if (m_noise_model == NoiseModel::Nugget) {
-        if (m_est_sigma2 || m_est_nugget) {
-          arma::mat gradR_d = m.R / _alpha;
-          gradR_d.diag().zeros();
-          arma::mat Wb_k = trans(LinearAlgebra::solve_upper(m.L.t(), LinearAlgebra::solve_lower(m.L, gradR_d)))
-                           - gradR_d * Rinv_X_Xt_Rinv_X_inv_Xt_Rinv;
-          double ans_d = -sum(Wb_k.diag()) / 2.0 + as_scalar(trans(m_y) * trans(Wb_k) * Q_output) / (2.0 * sigma2);
-          grad_out->at(d) = ans_d - (a / t - b) / pow(_alpha, 2.0);
-        } else {
-          grad_out->at(d) = 0.0;
-        }
-      }
-    } else {
-      grad_out->head(d).zeros();
-      double _eps = 1e-6;
-      for (arma::uword k = 0; k < d; k++) {
-        arma::vec gamma_eps = _gamma;
-        gamma_eps[k] += _eps;
-        (*grad_out)[k]
-            = (_logMargPost(gamma_eps, nullptr, nullptr, nullptr) - (log_marginal_lik + log_approx_ref_prior)) / _eps;
-      }
-      if (m_noise_model == NoiseModel::Nugget)
+    t0 = Bench::tic();
+    arma::mat Q_output = trans(yt_Rinv) - Rinv_X_Xt_Rinv_X_inv_Xt_Rinv * m_y;
+    t0 = Bench::toc(bench, "Qo = YtRi - RiFFtRiFiFtRi * y", t0);
+    arma::vec ans = compute_lmp_theta_ans(m, _theta, sigma2, Rinv_X_Xt_Rinv_X_inv_Xt_Rinv, Q_output, bench);
+    grad_out->head(d) = ans - (a * CL / t - b * CL) / square(_theta);
+    if (m_noise_model == NoiseModel::Nugget) {
+      if (m_est_sigma2 || m_est_nugget) {
+        arma::mat gradR_d = m.R / _alpha;
+        gradR_d.diag().zeros();
+        arma::mat Wb_k = trans(LinearAlgebra::solve_upper(m.L.t(), LinearAlgebra::solve_lower(m.L, gradR_d)))
+                         - gradR_d * Rinv_X_Xt_Rinv_X_inv_Xt_Rinv;
+        double ans_d = -sum(Wb_k.diag()) / 2.0 + as_scalar(trans(m_y) * trans(Wb_k) * Q_output) / (2.0 * sigma2);
+        grad_out->at(d) = ans_d - (a / t - b) / pow(_alpha, 2.0);
+        if (known_variance)
+          grad_out->at(d) += excess * dlog_sigma2 / 2.0;
+      } else {
         grad_out->at(d) = 0.0;
+      }
+    } else if (is_hetero && _gamma.n_elem > d) {
+      grad_out->at(d) = 0.0;  // sigma2 fixed
+      if (m_est_sigma2) {     // dR / dsigma2 = -diag(noise) / sigma2^2
+        const arma::vec q = Q_output.as_col();
+        const arma::vec diag_M
+            = arma::vec(LinearAlgebra::inv_sympd(m.L).diag()) - arma::vec(Rinv_X_Xt_Rinv_X_inv_Xt_Rinv.diag());
+        grad_out->at(d) = (arma::dot(m_noise, diag_M) - arma::dot(m_noise, q % q) / sigma2) / (2.0 * sigma2 * sigma2)
+                          + excess / (2.0 * sigma2);
+      }
     }
   }
 
@@ -1833,7 +1861,7 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::predictVecchia(const
   const double f = is_nugget ? m_alpha : 1.0;
   // noise-free observations: the fixed Cholesky jitter of the exact path
   const double jitter = m_chol_jitter;  // 0 unless noise-free (fit_impl)
-  const double lmp_scale = (m_objective == "LMP") ? (n - m_F.n_cols) / (n - m_F.n_cols - 2.0) : 1.0;
+  const double lmp_scale = lmp_variance_factor();
   const double var_scale = m_sigma2 * lmp_scale / f;
 
   // normalize prediction inputs like predict() does
@@ -2571,8 +2599,7 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::predictNystrom(const
   if (return_stdev) {
     const arma::vec quad = arma::sum(R_on % RinvR_on, 0).t();  // r_j' Rinv r_j per prediction point j
     // LMP fits rescale sigma2 by (n-p)/(n-p-2), like predict() / predictVecchia()
-    const double n_o = static_cast<double>(m_X.n_rows);
-    const double lmp_scale = (m_objective == "LMP") ? (n_o - m_F.n_cols) / (n_o - m_F.n_cols - 2.0) : 1.0;
+    const double lmp_scale = lmp_variance_factor();
     stdev = arma::sqrt(arma::clamp(var_scale * lmp_scale * (1.0 - quad), 0.0, arma::datum::inf));
     stdev *= m_scaleY;
   }
@@ -3238,7 +3265,8 @@ double approx_loo(const Prec& P,
 
 // Log-marginal posterior (docs/math/LMP.md) with the approximate R:
 // -1/2 log det R - 1/2 log det(F' P F) - (n-p)/2 log(S2) + jointly robust prior,
-// S2 = (y - F beta)' P (y - F beta) (= sigma2 (n-p) when sigma2 is estimated).
+// S2 = (y - F beta)' P (y - F beta) (= sigma2 (n-p) when sigma2 is estimated);
+// sigma2 fixed: -(n-p)/2 log(sigma2 (n-p)) - (S2/sigma2 - (n-p))/2, as in _logMargPost.
 template <class Prec>
 double approx_lmp(const Prec& P,
                   const arma::vec& y,
@@ -3260,7 +3288,9 @@ double approx_lmp(const Prec& P,
   const double S2 = arma::dot(r, P.P(r));
   const double sigma2 = est_sigma2 ? S2 / (n - p) : sigma2_fixed;
   const double log_S_2 = std::log(sigma2 * (n - p));
-  const double log_marginal_lik = -0.5 * P.logdetR() - arma::accu(arma::log(LA.diag())) - (n - p) / 2.0 * log_S_2;
+  double log_marginal_lik = -0.5 * P.logdetR() - arma::accu(arma::log(LA.diag())) - (n - p) / 2.0 * log_S_2;
+  if (!est_sigma2)
+    log_marginal_lik -= (S2 / sigma2 - (n - p)) / 2.0;
 
   // jointly robust prior, as in _logMargPost
   const double a = 0.2;
@@ -3274,6 +3304,8 @@ double approx_lmp(const Prec& P,
       double g = -0.5 * P.dlogdetR(k) - 0.5 * arma::accu(Ainv % P.bil(k, F, F));
       if (est_sigma2)
         g -= (n - p) / 2.0 * arma::as_scalar(P.bil(k, r, r)) / S2;
+      else
+        g -= arma::as_scalar(P.bil(k, r, r)) / (2.0 * sigma2);
       (*grad_out)(k) = g;
     }
     grad_out->head(d) -= (a * CL / t - b * CL) / arma::square(theta);
@@ -3991,9 +4023,17 @@ void Kriging::fit_impl(const arma::vec& y,
           const double total_var = sse / n;
           m_sigma2 = m_alpha * total_var;
           m_nugget = m_est_nugget ? (1.0 - m_alpha) * total_var : nugget_param;
+          if (!m_est_nugget && parameters.nugget.has_value() && m_sigma2 > 0) {
+            // as the exact branch: the model of the estimated sigma2 and fixed nugget
+            m_alpha = m_sigma2 / (m_sigma2 + m_nugget);
+            gamma.at(d) = m_alpha;
+            _logLikelihoodNystrom(gamma, nullptr, &beta_v, &tv, &U_v, &D_v, &sse);
+            if (m_est_beta)
+              m_beta = beta_v;
+          }
         } else {
           m_sigma2 = sigma2;
-          m_nugget = m_est_nugget ? 0.0 : nugget_param;
+          m_nugget = m_est_nugget ? m_sigma2 * (1.0 - m_alpha) / m_alpha : nugget_param;
         }
       } else if (m_est_sigma2)
         m_sigma2 = sse / n;
@@ -4046,6 +4086,14 @@ void Kriging::fit_impl(const arma::vec& y,
         if (m_est_sigma2) {
           m_sigma2 = m_alpha * q_over_n;
           m_nugget = m_est_nugget ? (1.0 - m_alpha) * q_over_n : nugget_param;
+          if (!m_est_nugget && parameters.nugget.has_value() && m_sigma2 > 0) {
+            // as the exact branch: the model of the estimated sigma2 and fixed nugget
+            m_alpha = m_sigma2 / (m_sigma2 + m_nugget);
+            gamma.at(d) = m_alpha;
+            _logLikelihoodVecchia(gamma, nullptr, &beta_v, &s_v, &q_over_n);
+            if (m_est_beta)
+              m_beta = beta_v;
+          }
         } else {
           m_nugget = m_est_nugget ? m_sigma2 * (1.0 - m_alpha) / m_alpha : nugget_param;
         }
@@ -4082,6 +4130,15 @@ void Kriging::fit_impl(const arma::vec& y,
     }
 
     Kriging::KModel m = make_committed_Model(m_theta, extra_param);
+    // sigma2 estimated at the starting alpha, nugget fixed: the model is the one of these two variances
+    const bool nugget_fixed = m_noise_model == NoiseModel::Nugget && !m_est_nugget && parameters.nugget.has_value();
+    if (nugget_fixed && m_est_sigma2) {
+      sigma2 = m_alpha * m.SSEstar / n;
+      if (sigma2 > 0) {
+        m_alpha = sigma2 / (sigma2 + nugget_param);
+        m = make_committed_Model(m_theta, m_alpha);
+      }
+    }
     m_is_empty = false;
     m_T = std::move(m.L);
     m_R = std::move(m.R);
@@ -4097,13 +4154,16 @@ void Kriging::fit_impl(const arma::vec& y,
       m_z = std::move(m.ystar) - m_M * m_beta;
     }
     if (m_noise_model == NoiseModel::Nugget) {
-      if (m_est_sigma2) {
+      if (m_est_sigma2 && nugget_fixed) {
+        m_sigma2 = sigma2;
+        m_nugget = nugget_param;
+      } else if (m_est_sigma2) {
         double total_var = m.SSEstar / n;
         m_sigma2 = m_alpha * total_var;
         m_nugget = m_est_nugget ? (1.0 - m_alpha) * total_var : nugget_param;
       } else {
         m_sigma2 = sigma2;
-        m_nugget = m_est_nugget ? 0.0 : nugget_param;
+        m_nugget = m_est_nugget ? m_sigma2 * (1.0 - m_alpha) / m_alpha : nugget_param;
       }
     } else if (m_est_sigma2) {
       m_sigma2 = m.SSEstar / n;
@@ -4737,7 +4797,8 @@ void Kriging::fit_impl(const arma::vec& y,
           } else {
             if (m_est_nugget)
               m_nugget = m_sigma2 * (1.0 - m_alpha) / m_alpha;
-            // else: both fixed, keep existing m_sigma2 and m_nugget
+            else  // both fixed: the alpha forced by the objectives (the start has a nugget share >= 1e-3)
+              m_alpha = m_sigma2 / (m_sigma2 + m_nugget);
           }
         } else if (m_noise_model == NoiseModel::Heterogeneous) {
           // Unconcentrated form: sigma2 is directly optimized
@@ -4795,8 +4856,7 @@ Kriging::predict(const arma::mat& X_n, bool return_stdev, bool return_cov, bool 
   libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   // exact prediction only: no implicit switch to an approximate predictor
   check_exact_available("predict", "predict");
-  const arma::uword n_o = m_X.n_rows;
-  const double lmp_scale = (m_objective.compare("LMP") == 0) ? (n_o - m_F.n_cols) / (n_o - m_F.n_cols - 2.0) : 1.0;
+  const double lmp_scale = lmp_variance_factor();
   if (m_noise_model == NoiseModel::Nugget) {
     const double sigma2 = m_sigma2 * lmp_scale;
     const double alpha = m_alpha;
