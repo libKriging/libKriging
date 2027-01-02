@@ -3,16 +3,15 @@
 ## Install (users)
 
 Use the [JLibKriging.jl](https://github.com/libKriging/JLibKriging.jl) package, which builds libKriging from
-source at install time and follows libKriging `master`:
+source at install time (it is not in Julia's General registry):
 
 ```julia
 import Pkg
-Pkg.add(url="https://github.com/libKriging/JLibKriging.jl")
-# once registered on Julia's General registry: Pkg.add("JLibKriging")
+Pkg.add(url="https://github.com/libKriging/JLibKriging.jl", rev="v2.0.0")
 ```
 
-then `using JLibKriging`. It is generated from the binding in this directory (module renamed, library path
-pointed at the build), so the API below is identical.
+(without `rev`: the code of libKriging `master`), then `using JLibKriging`. It is generated
+from the binding in this directory (module renamed, library path pointed at the build), so the API below is identical.
 
 The rest of this page is for **developing the binding** from a libKriging checkout (module `jlibkriging`).
 

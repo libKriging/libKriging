@@ -178,9 +178,9 @@ jlibkriging.method(nk), objective(nk)
   error at the call site rather than silently picking one — qualify the
   call explicitly (`jlibkriging.predict(k, Xnew; ...)`) whenever this can
   happen, e.g. in any notebook that also loads a competitor GP package.
-- Installation: `Pkg.add(url="https://github.com/libKriging/JLibKriging.jl")`
-  (not yet in Julia's General registry: `Pkg.add("JLibKriging")` does not work
-  yet, and `Pkg.add("jlibkriging")` never will). To use the binding of a
+- Installation: `Pkg.add(url="https://github.com/libKriging/JLibKriging.jl", rev="v2.0.0")`
+  (without `rev`: libKriging `master`). The package is not in Julia's General
+  registry: neither `Pkg.add("JLibKriging")` nor `Pkg.add("jlibkriging")` works. To use the binding of a
   libKriging checkout instead: `Pkg.develop(path="bindings/Julia/jlibkriging")`
   after building the C++ core (see `bindings/Julia/README.md`).
 

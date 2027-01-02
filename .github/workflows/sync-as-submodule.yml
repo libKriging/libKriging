@@ -42,13 +42,11 @@ jobs:
 
   update-jlibkriging:
     # JLibKriging.jl (Julia package JLibKriging) pins libKriging's sources in deps/sources.toml
-    # instead of using a git submodule (a registered Julia package is shipped
-    # without submodules): refresh them on every push to master. Its own CI then
-    # tests the result and registers the package if libKriging's version is new.
+    # instead of using a git submodule: refresh them on every push to master. Its
+    # own CI then tests the result (nothing is registered on a Julia registry).
     # Not during a pre-release (KRIGING_VERSION_PRERELEASE set, e.g. 2.0.0-rc1):
     # JLibKriging.jl's tools/update_sources.sh reads only MAJOR.MINOR.PATCH, so it
-    # would bump its Project.toml to the final 2.0.0 and its CI would register
-    # 2.0.0 on the General registry (irreversible) with the release-candidate code.
+    # would give the final version number 2.0.0 to the release-candidate code.
     if: github.ref_name == 'master'
     runs-on: ubuntu-latest
 
@@ -65,7 +63,7 @@ jobs:
           PRE=$(sed -n 's/^set(KRIGING_VERSION_PRERELEASE "\([^"]*\)")$/\1/p' libKriging-version/cmake/version.cmake)
           echo "label=${PRE}" >> "$GITHUB_OUTPUT"
           if [ -n "${PRE}" ]; then
-            echo "::notice::libKriging is a pre-release (${PRE}): JLibKriging.jl is not updated, so that nothing is registered"
+            echo "::notice::libKriging is a pre-release (${PRE}): JLibKriging.jl is not updated"
           fi
 
       - uses: actions/checkout@v4

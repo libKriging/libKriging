@@ -105,6 +105,11 @@ target_link_libraries(NuggetShareTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries NuggetShareTest)
 catch_discover_tests(NuggetShareTest)
 
+add_executable(KrigingFixedVarianceTest KrigingFixedVarianceTest.cpp)
+target_link_libraries(KrigingFixedVarianceTest LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries KrigingFixedVarianceTest)
+catch_discover_tests(KrigingFixedVarianceTest)
+
 add_executable(LongRangeOptimumTest LongRangeOptimumTest.cpp)
 target_link_libraries(LongRangeOptimumTest LINK_PUBLIC Kriging Catch2)
 add_dependencies(all_test_binaries LongRangeOptimumTest)
