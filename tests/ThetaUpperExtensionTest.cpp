@@ -90,3 +90,29 @@ TEST_CASE("theta upper bound: no range at the bound, same fit", "[thetaupper]") 
   CHECK(arma::approx_equal(before.theta, after.theta, "absdiff", 0.0));
   CHECK(before.ll == after.ll);
 }
+
+TEST_CASE("theta upper bound: extended for the CG fit too", "[thetaupper][cg]") {
+  RestoreLimit restore;
+  arma::arma_rng::set_seed(519);
+  const arma::mat X = arma::randu(120, 4);
+  const arma::vec y = lin_fun(X);  // x2, x3 linear, x4 inactive
+  const arma::vec range = (arma::max(X, 0) - arma::min(X, 0)).t();
+  const arma::mat start = 0.5 * arma::ones(1, 4);
+  auto run = [&](double limit) {
+    Optim::set_theta_upper_limit_factor(limit);
+    Kriging::Parameters p;
+    p.theta = start;
+    Kriging k("matern5_2");
+    k.fit(y, X, Trend::RegressionModel::Constant, false, "BFGS", "LL", p, "cg");
+    return std::make_pair(arma::vec(k.theta() / range), std::get<0>(k.logLikelihoodFun(k.theta(), false, false)));
+  };
+  const auto before = run(0.0);
+  const auto after = run(1000.0);
+  INFO("LL (exact) " << before.second << " -> " << after.second << "\ntheta / range before " << before.first.t()
+                     << "theta / range after " << after.first.t());
+  CHECK(arma::max(before.first) <= 10.0 * (1 + 1e-9));
+  CHECK(arma::max(before.first) > 9.99);
+  CHECK(arma::max(after.first) > 10.0);
+  CHECK(arma::max(after.first) <= 1000.0 * (1 + 1e-9));
+  CHECK(after.second > before.second);
+}

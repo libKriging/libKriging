@@ -8,8 +8,8 @@
 #    the S3 method they forward to), the S3 methods `generic.Class` (load(),
 #    summary(), as.list()...) and the free functions standing for a static
 #    method (subsetOfData);
-#  - Optim / Parallel / LinearAlgebra: the exported functions optim_* /
-#    parallel_* / linalg_*, prefix removed (LinearAlgebra::check is
+#  - Optim / Parallel / Gpu / LinearAlgebra: the exported functions optim_* /
+#    parallel_* / gpu_* / linalg_*, prefix removed (LinearAlgebra::check is
 #    linearalgebra_check, as in Octave).
 # A function a user calls by its name (load.<Class>(), the static methods, the
 #  settings) is listed only if the package exports it: one reached through
@@ -84,7 +84,7 @@ for (scope in names(statics)) {
 # Cholesky numerics below and the random generator (random_*, not listed)
 TEST_HELPERS <- c("linalg_chol_safe", "linalg_chol_block", "linalg_rcond_chol", "linalg_rcond_approx_chol")
 
-prefixes <- c(Optim = "optim_", Parallel = "parallel_", LinearAlgebra = "linalg_")
+prefixes <- c(Optim = "optim_", Parallel = "parallel_", Gpu = "gpu_", LinearAlgebra = "linalg_")
 for (scope in names(prefixes)) {
   fns <- setdiff(grep(paste0("^", prefixes[[scope]]), exports, value = TRUE), TEST_HELPERS)
   fns <- Filter(function(n) is.function(get(n, envir = ns)), fns)

@@ -1,6 +1,6 @@
 ---
 name: libkriging
-description: Use whenever writing or reviewing code that fits, predicts, or simulates a Gaussian-process / Kriging model with libKriging, in C++, Python (pylibkriging), R (rlibkriging), Julia (jlibkriging), Octave, or MATLAB. Covers which class to use for a given problem (plain GP, noisy data, mixed/categorical inputs, large n), and which kernel/trend/objective/optimizer options to pass. Trigger on mentions of Kriging, GP regression, surrogate model, emulator, NestedKriging, WarpKriging, MLPKriging, Vecchia, Nystrom (method="vecchia"/"nystrom", or the LLVecchia/LLNystrom objectives of 1.2, removed in 2.0), or any of the libKriging bindings above.
+description: Use whenever writing or reviewing code that fits, predicts, or simulates a Gaussian-process / Kriging model with libKriging, in C++, Python (pylibkriging), R (rlibkriging), Julia (jlibkriging), Octave, or MATLAB. Covers which class to use for a given problem (plain GP, noisy data, mixed/categorical inputs, large n), and which kernel/trend/objective/optimizer options to pass. Trigger on mentions of Kriging, GP regression, surrogate model, emulator, NestedKriging, WarpKriging, MLPKriging, Vecchia, Nystrom, iterative / matrix-free / CG / GPU (method="vecchia"/"nystrom"/"cg", or the LLVecchia/LLNystrom objectives of 1.2, removed in 2.0), or any of the libKriging bindings above.
 ---
 
 # libKriging usage
@@ -60,7 +60,7 @@ Ask, in order:
    [Scalability.md](../../docs/math/Scalability.md) for the full method
    inventory and combinability notes.)
    → Keep `Kriging` (not `WarpKriging` / `MLPKriging`: they accept
-   `method` but only implement `"exact"`), any `objective`
+   a fit `method` but only implement `"exact"`), any `objective`
    (`"LL"` by default; `"LOO"` and `"LMP"` have approximate versions too,
    noise-free only; `"LL"` also with a noise model),
    but switch the fit `method` to one of the two scalable approximations
@@ -84,12 +84,23 @@ Ask, in order:
      `with_noise` as the other methods; a heterogeneous model's `update`
      needs the new points' `noise`). See
      [Nystrom.md](../../docs/math/Nystrom.md).
+   - **No approximation of the covariance, only of the solver** →
+     `method="cg"` or `"cg(rank)"` (default rank min(n, 200)):
+     conjugate-gradient solves and a stochastic (SLQ) log-determinant, no
+     O(n³) factorization, O(n²) per product; GPU-accelerated in the
+     `-gpu` builds (`Gpu` settings). Objective `"LL"` and noise model None
+     only (others raise); no `simulate`. `rank` is that of
+     the preconditioner; raise it for large n (400 from n = 2000). On CPU,
+     slower than exact at n ≤ 2000. `predict(..., method="cg")` also works
+     on an exact fit and on `WarpKriging` / `MLPKriging`. See
+     [CG.md](../../docs/math/CG.md).
    - The method is explicit at every later step, never inferred from the
      fit: `predict` / `simulate` / `logLikelihood` / `leaveOneOut` /
      `leaveOneOutVec` / `logMargPost` take
-     `method="exact"` (default), `"vecchia"` / `"vecchia(m)"` or
-     `"nystrom"`. A Vecchia or Nystrom fit holds no exact factorization,
-     so pass `method="vecchia"` / `"nystrom"` there (or `k.method()` as
+     `method="exact"` (default), `"vecchia"` / `"vecchia(m)"`,
+     `"nystrom"` or `"cg"` (`predict` / `logLikelihood` only). A
+     Vecchia, Nystrom or CG fit holds no exact factorization, so
+     pass `method="vecchia"` / `"nystrom"` / `"cg"` there (or `k.method()` as
      is) — `"exact"` raises; approximate methods give mean / stdev only.
      For the exact model at the fitted θ, make a separate exact fit with
      `optim="none"` and that `theta` (`is_theta_estim` false). `update`
@@ -254,7 +265,7 @@ competitor's specific features (DiceKriging's `knots` warp, RobustGaSP's
 LMP objective, SMT's KPLS reduction, OpenTURNS's joint conditional
 simulation, GPy's inducing points, scikit-learn's `WhiteKernel`, GPflow's
 HMC hyperparameters, GaussianProcesses.jl's composable kernels, GPyTorch's
-iterative/GPU scalability vs. `method="nystrom(k)"`) — see the
+CG/GPU scalability vs. `method="nystrom(k)"`) — see the
 notebooks under `docs/comparisons/libKriging_vs_*.ipynb`. Each ends with an
 argument-correspondence table between libKriging and the competitor's API,
 and is a good source to check exact option names against if this file and

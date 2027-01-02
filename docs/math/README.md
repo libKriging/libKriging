@@ -24,6 +24,7 @@ and a notebook that runs it against exact Cholesky.
 |---|---|---|
 | `method="vecchia(m)"` | [Vecchia.md](Vecchia.md) | [llvecchia_vs_cholesky.ipynb](llvecchia_vs_cholesky.ipynb) |
 | `method="nystrom(k)"` | [Nystrom.md](Nystrom.md) | [llnystrom_vs_cholesky.ipynb](llnystrom_vs_cholesky.ipynb) |
+| `method="cg(rank)"` | [CG.md](CG.md), [PredictCG.md](PredictCG.md) | - |
 | `NestedKriging` | [Nested.md](Nested.md) | [nested_vs_cholesky.ipynb](nested_vs_cholesky.ipynb) |
 | `subsetOfData` | [SubsetOfData.md](SubsetOfData.md) | [subsetofdata_vs_cholesky.ipynb](subsetofdata_vs_cholesky.ipynb) |
 

@@ -1,7 +1,8 @@
 # Settings
 
 Process-wide settings of libKriging: the optimizer (`Optim`), the threads
-(`Parallel`) and the Cholesky factorizations (`LinearAlgebra`) (#468). They are
+(`Parallel`), the Cholesky factorizations and the CG method
+(`LinearAlgebra`) and its GPU backends (`Gpu`) (#468). They are
 changed by their setters only: the library reads no environment variable since
 2.0 (#523).
 
@@ -25,7 +26,8 @@ changed by their setters only: the library reads no environment variable since
   (`fork()`, R's `parallel::mclapply`) inherits the values of its parent, except
   its thread budget (1 thread, see `docs/dev/parallel.md`).
 - Each setting belongs to one class, by domain: the optimizer in `Optim`, the
-  threads in `Parallel`, the Cholesky factorizations in `LinearAlgebra`; no
+  threads in `Parallel`, the Cholesky factorizations and the CPU side of the
+  CG method in `LinearAlgebra`, its GPU backends in `Gpu`; no
   setting is duplicated in another class.
 
 ## Names in each binding
@@ -34,6 +36,7 @@ changed by their setters only: the library reads no environment variable since
 |---|---|---|---|---|
 | `Optim::set_x(v)` / `Optim::get_x()` | `pylibkriging.Optim.set_x(v)` | `optim_set_x(v)` | `JLibKriging.Optim.set_x(v)` | `Optim.set_x(v)` |
 | `Parallel::set_x(v)` | `pylibkriging.Parallel.set_x(v)` | `parallel_set_x(v)` | `JLibKriging.Parallel.set_x(v)` | `Parallel.set_x(v)` |
+| `Gpu::set_x(v)` | `pylibkriging.Gpu.set_x(v)` | `gpu_set_x(v)` | `JLibKriging.Gpu.set_x(v)` | `Gpu.set_x(v)` |
 | `LinearAlgebra::set_x(v)` | `pylibkriging.LinearAlgebra.set_x(v)` | `linalg_set_x(v)` | `JLibKriging.set_x(v)` (exported) | `LinearAlgebra.set_x(v)` |
 
 Julia: the module is `JLibKriging` when installed from
@@ -62,7 +65,7 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Optim::set_theta_upper_factor` / `get_theta_upper_factor` | 10 | result | upper bound of the range parameters, times the range of each input | `LK_THETA_UPPER_FACTOR` |
 | `Optim::set_flat_start_correlation` / `get_flat_start_correlation` | 0.001 | result | a random start of a `Kriging` multistart (exact fits) whose mean nearest-neighbour correlation is below this value (R ≈ I, flat objective) is moved along log(theta) towards the upper bound until it reaches it; 0: off, the starts of 2.0.0-rc2; in [0, 1) (#517). New in 2.0 | `LK_FLAT_START_CORRELATION` |
 | `Optim::use_variogram_bounds_heuristic` / `variogram_bounds_heuristic_used` | true | result | narrows the range bounds with the slope of the empirical variogram | `LK_VARIOGRAM_BOUNDS_HEURISTIC` |
-| `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` | 1000 | result | when a BFGS run of a `Kriging` fit (exact) ends with ranges at their upper bound, their bound is multiplied by 10 and BFGS continues, up to this factor times the range of each input; a value <= the theta upper factor: off, the fits of 2.0.0-rc2; finite, >= 0 (#519). New in 2.0 | `LK_THETA_UPPER_LIMIT_FACTOR` |
+| `Optim::set_theta_upper_limit_factor` / `get_theta_upper_limit_factor` | 1000 | result | when a BFGS run of a `Kriging` fit (exact or CG) ends with ranges at their upper bound, their bound is multiplied by 10 and BFGS continues, up to this factor times the range of each input; a value <= the theta upper factor: off, the fits of 2.0.0-rc2; finite, >= 0 (#519). New in 2.0 | `LK_THETA_UPPER_LIMIT_FACTOR` |
 | `Optim::use_reparametrize` / `is_reparametrized` | true | result | optimize log(theta) instead of theta | `LK_REPARAMETRIZE` |
 | `LinearAlgebra::set_chol_jitter` / `get_chol_jitter` | -1 (per kernel) | result | jitter on the correlation diagonal of noise-free fits: < 0 per kernel (gauss 1e-9, matern5_2 1e-10, others 0), 0 off, > 0 this value (`docs/dev/CholJitter.md`) | `LK_CHOL_JITTER` |
 | `LinearAlgebra::set_num_nugget` / `get_num_nugget` | 1e-10 | result | nugget added to the diagonal when a Cholesky factorization fails (or fails the rcond test below), increased tenfold at each retry | — |
@@ -74,6 +77,21 @@ changes (up to the rounding of the BLAS); **output** — messages only.
 | `Parallel::set_thread_start_delay_ms` / `get_thread_start_delay_ms` | 0 (10 before 2.0) | performance | delay of the first start of worker k by k times this, in ms (WarpKriging, MLPKriging multistart; >= 0); the fits do not depend on it (`docs/dev/parallel.md`) | `LK_THREAD_START_DELAY_MS` |
 | `Parallel::set_blas_threads_min_n` / `get_blas_threads_min_n` | -1 (automatic) | performance | OpenBLAS on 1 thread below this number of observations; 0 off (>= -1) | `LK_BLAS_THREADS_MIN_N` |
 | `Parallel::set_omp_min_rows` / `get_omp_min_rows` | build value (200 on Linux / MSVC, 800 elsewhere) | performance | rows from which the covariance and gradient loops run on the OpenMP threads | `LK_OMP_MIN_ROWS` |
+
+Method `"cg(rank)"` (`docs/math/CG.md`); the variables of the last
+column were only read by its development versions, never by a release:
+
+| Setter / getter | Default | Kind | Effect | Former variable (ignored) |
+|---|---|---|---|---|
+| `LinearAlgebra::set_cg_auto_precond` / `get_cg_auto_precond` | true | performance | automatic Nystrom preconditioner of the CG predictor | `LK_CG_AUTO_PRECOND` |
+| `LinearAlgebra::set_cg_auto_precond_min_captured` / `get_cg_auto_precond_min_captured` | 0.5 | performance | this preconditioner is kept when it captures at least this fraction of the trace of the correlation matrix, in [0, 1] | `LK_CG_AUTO_PRECOND_MIN_CAPTURED` |
+| `LinearAlgebra::set_cg_dense_max_mb` / `get_cg_dense_max_mb` | 6144 | performance | host-memory budget (MiB) of the dense correlation matrix, shared by the parallel starts of a fit; 0: matrix-free | `LK_ITERATIVE_DENSE_MAX_MB` |
+| `LinearAlgebra::set_cg_warning` / `get_cg_warning` | true | output | warn when a conjugate-gradient solve stops before its tolerance: one message per `fit`, `update` or `predict` | — |
+| `Gpu::set_enabled` / `get_enabled` | true | performance | use the GPU when a backend is compiled in and a device is available | `LK_ITERATIVE_GPU` |
+| `Gpu::set_dense_max_mb` / `get_dense_max_mb` | 4096 | performance | device-memory budget (MiB) of the dense correlation matrix; 0: matrix-free | `LK_GPU_DENSE_MAX_MB` |
+| `Gpu::set_mixed_precision` / `get_mixed_precision` | false | performance | single-precision products with a double-precision correction (CUDA) | `LK_GPU_MIXED_PRECISION` |
+| `Gpu::set_verbose` / `get_verbose` | false | output | diagnostic of each GPU conjugate-gradient call | `LK_GPU_VERBOSE` |
+| `Gpu::set_cublas_library` / `get_cublas_library` | `""` (default names) | — | name or path of the cuBLAS library the CUDA backend tries first; loaded once, at the first use of the backend: changing it afterwards raises an error | `LK_CUBLAS_LIBRARY` |
 
 C++ only, for the developers' studies (`bench/thread-budget/rcond_study.cpp`):
 `LinearAlgebra::set_chol_residual_tol` / `get_chol_residual_tol` (1e-5), the

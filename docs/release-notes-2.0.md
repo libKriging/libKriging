@@ -136,7 +136,7 @@ rlibkriging do not.
   in C++, docs/dev/FAQ.md) and, if it fails, set `OPENBLAS_CORETYPE=Haswell` or use a newer OpenBLAS.
 - **MKL**: a fork child no longer hangs in its first fit (#509), but `fork()` while other threads run MKL still needs `MKL_DISABLE_FAST_MM=1` and is not guaranteed. FlexiBLAS and BLIS
   thread counts are not driven.
-- **Deferred to 2.x**: the iterative (matrix-free) method and the GPU backends (#494, maintainer
+- **Deferred to 2.x**: the CG (matrix-free) method and the GPU backends (#494, maintainer
   decision of 2026-11-27); calibration of the remaining heuristic constants, splitting
   `Kriging::fit_impl`, a periodic benchmark job (#421), MLP feature-map regularisation (#407), the
   gauss kernel stdev (#425).

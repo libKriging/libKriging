@@ -21,8 +21,10 @@ function check(label, f)
     end
 end
 
+same(a, b) = a isa AbstractString ? a == b : a ≈ b
+
 function setter_roundtrip(scope, setter, getter, kind, value)
-    mod = scope == "Optim" ? jlibkriging.Optim : scope == "Parallel" ? jlibkriging.Parallel : jlibkriging
+    mod = scope in ("Optim", "Parallel", "Gpu") ? getfield(jlibkriging, Symbol(scope)) : jlibkriging
     isdefined(mod, Symbol(setter)) || error("$scope.$setter not exposed")
     set = getfield(mod, Symbol(setter))
     if getter == "-"
@@ -31,14 +33,14 @@ function setter_roundtrip(scope, setter, getter, kind, value)
     end
     get = getfield(mod, Symbol(getter))
     old = get()
-    new = kind == "int" ? parse(Int, value) : kind == "float" ? parse(Float64, value) : !old
+    new = kind == "int" ? parse(Int, value) : kind == "float" ? parse(Float64, value) : kind == "string" ? value : !old
     try
         set(new)
-        get() ≈ new || error("set $new then get $(get())")
+        same(get(), new) || error("set $new then get $(get())")
     finally
         set(old)
     end
-    get() ≈ old || error("restore $old then get $(get())")
+    same(get(), old) || error("restore $old then get $(get())")
 end
 
 for line in eachline(joinpath(@__DIR__, "smoke_setters.tsv"))

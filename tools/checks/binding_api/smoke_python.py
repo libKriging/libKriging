@@ -37,6 +37,8 @@ def check(label, fn):
 
 
 def same(a, b):
+    if isinstance(a, str):
+        return a == b
     return bool(np.all(np.isclose(a, b, rtol=1e-12, atol=0)))
 
 
@@ -49,7 +51,8 @@ def setter_roundtrip(scope, setter, getter, kind, value):
         return
     get = getattr(cls, getter)
     old = get()
-    new = {"int": lambda: int(value), "float": lambda: float(value), "bool": lambda: not old}[kind]()
+    new = {"int": lambda: int(value), "float": lambda: float(value), "string": lambda: value,
+           "bool": lambda: not old}[kind]()
     try:
         getattr(cls, setter)(new)
         assert same(get(), new), "set %r then get %r" % (new, get())

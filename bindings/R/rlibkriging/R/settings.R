@@ -52,6 +52,14 @@ NULL
 #' \code{linalg_set_chol_warning}: warn when the fallback adds that nugget.
 #' \code{linalg_check_chol_rcond}: check the reciprocal condition number of the
 #' factorizations.
+#' CG method (\code{method = "cg(rank)"}):
+#' \code{linalg_set_cg_warning}: warn when a conjugate-gradient solve stops
+#' before its tolerance; \code{linalg_set_cg_auto_precond}: automatic Nystrom
+#' preconditioner of the CG predictor (default \code{TRUE}), kept when it
+#' captures at least the fraction \code{linalg_set_cg_auto_precond_min_captured}
+#' of the trace of the correlation matrix (in [0, 1], default 0.5);
+#' \code{linalg_set_cg_dense_max_mb}: host-memory budget (MiB) of the
+#' dense correlation matrix, \code{0} matrix-free (default 6144).
 #'
 #' @name linalg_settings
 #' @param nugget Numerical nugget added by the fallback factorization.
@@ -59,7 +67,12 @@ NULL
 #'   kernel, \code{0} disabled, \code{> 0} this value.
 #' @param cr \code{TRUE} to check the reciprocal condition number of the
 #'   factorizations.
-#' @param warn \code{TRUE} to warn when the fallback adds the numerical nugget.
+#' @param warn \code{TRUE} to warn when the fallback adds the numerical nugget
+#'   (\code{linalg_set_chol_warning}) or when a conjugate-gradient solve stops
+#'   before its tolerance (\code{linalg_set_cg_warning}).
+#' @param on \code{TRUE} to use the automatic preconditioner.
+#' @param fraction Fraction of the trace, in [0, 1].
+#' @param mb Host-memory budget in MiB, \code{0} matrix-free.
 #' @return The getters return the current value; the setters return
 #'   \code{NULL} invisibly.
 #' @examples
@@ -107,4 +120,36 @@ NULL
 #' parallel_get_num_threads()
 #' parallel_blas_backend()
 #' parallel_set_num_threads_percent(0)
+NULL
+
+#' GPU backend of the CG method
+#'
+#' Process-wide settings of the GPU acceleration of \code{method =
+#' "cg(rank)"}, the same as the \code{Gpu} static methods of the Python,
+#' Octave / MATLAB and Julia bindings (\code{gpu_<name>} in R for
+#' \code{Gpu.<name>}). The default (CRAN) package is CPU only: no backend is
+#' compiled in and the settings have no effect; the "-gpu" source package is
+#' built with the backends found on the installing machine.
+#'
+#' \code{gpu_compiled_backends()}, \code{gpu_available()},
+#' \code{gpu_active_backend()}: read only (\code{"none"} on the CPU path).
+#' \code{gpu_set_enabled}: use the GPU when available (default \code{TRUE}).
+#' \code{gpu_set_dense_max_mb}:
+#' device-memory budget (MiB) of the dense correlation matrix, \code{0}
+#' matrix-free. \code{gpu_set_mixed_precision}: TF32 / fp32 products (CUDA).
+#' \code{gpu_set_verbose}: diagnostic of each GPU CG call.
+#' \code{gpu_set_cublas_library}: name or path of the cuBLAS library loaded by the
+#' CUDA backend, tried before the default names (default \code{""}); to call before
+#' any other use of the backend, which loads it once.
+#'
+#' @name gpu_settings
+#' @param enabled \code{TRUE} to use the GPU when available.
+#' @param mb Device-memory budget in MiB, \code{0} matrix-free.
+#' @param on \code{TRUE} to turn the option on.
+#' @param library Name or path of the cuBLAS library, \code{""} default names.
+#' @return The getters return the current value; the setters return
+#'   \code{NULL} invisibly.
+#' @examples
+#' gpu_compiled_backends()
+#' gpu_active_backend()
 NULL

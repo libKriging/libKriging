@@ -4,6 +4,7 @@
 #include "libKriging/utils/lk_armadillo.hpp"
 
 #include <catch2/catch.hpp>
+#include "libKriging/Gpu.hpp"
 #include "libKriging/Kriging.hpp"
 #include "libKriging/LinearAlgebra.hpp"
 #include "libKriging/Optim.hpp"
@@ -34,6 +35,14 @@ struct Restore {
   int blas_min_n = Parallel::get_blas_threads_min_n();
   int omp_min_rows = Parallel::get_omp_min_rows();
   double jitter = LinearAlgebra::get_chol_jitter();
+  bool auto_precond = LinearAlgebra::get_cg_auto_precond();
+  bool cg_warning = LinearAlgebra::get_cg_warning();
+  double min_captured = LinearAlgebra::get_cg_auto_precond_min_captured();
+  int host_mb = LinearAlgebra::get_cg_dense_max_mb();
+  bool gpu = Gpu::get_enabled();
+  int gpu_mb = Gpu::get_dense_max_mb();
+  bool gpu_mixed = Gpu::get_mixed_precision();
+  bool gpu_verbose = Gpu::get_verbose();
   ~Restore() {
     Optim::use_reparametrize(reparam);
     Optim::set_theta_lower_factor(lower);
@@ -52,6 +61,14 @@ struct Restore {
     Parallel::set_blas_threads_min_n(blas_min_n);
     Parallel::set_omp_min_rows(omp_min_rows);
     LinearAlgebra::set_chol_jitter(jitter);
+    LinearAlgebra::set_cg_warning(cg_warning);
+    LinearAlgebra::set_cg_auto_precond(auto_precond);
+    LinearAlgebra::set_cg_auto_precond_min_captured(min_captured);
+    LinearAlgebra::set_cg_dense_max_mb(host_mb);
+    Gpu::set_enabled(gpu);
+    Gpu::set_dense_max_mb(gpu_mb);
+    Gpu::set_mixed_precision(gpu_mixed);
+    Gpu::set_verbose(gpu_verbose);
   }
 };
 }  // namespace
@@ -76,6 +93,15 @@ void check_defaults() {
   CHECK(Parallel::get_blas_threads_min_n() == -1);
   CHECK(Parallel::get_omp_min_rows() != 456);
   CHECK(LinearAlgebra::get_chol_jitter() < 0.0);
+  CHECK(LinearAlgebra::get_cg_auto_precond());
+  CHECK(LinearAlgebra::get_cg_warning());
+  CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.5);
+  CHECK(LinearAlgebra::get_cg_dense_max_mb() == 6144);
+  CHECK(Gpu::get_enabled());
+  CHECK(Gpu::get_dense_max_mb() == 4096);
+  CHECK_FALSE(Gpu::get_mixed_precision());
+  CHECK_FALSE(Gpu::get_verbose());
+  CHECK(Gpu::get_cublas_library().empty());
 }
 }  // namespace
 
@@ -134,6 +160,31 @@ TEST_CASE("Settings: set / get round trip of every user setting", "[settings]") 
   CHECK(Parallel::get_omp_min_rows() == 300);
   LinearAlgebra::set_chol_jitter(1e-7);
   CHECK(LinearAlgebra::get_chol_jitter() == 1e-7);
+  LinearAlgebra::set_cg_auto_precond(false);
+  CHECK_FALSE(LinearAlgebra::get_cg_auto_precond());
+  LinearAlgebra::set_cg_warning(false);
+  CHECK_FALSE(LinearAlgebra::get_cg_warning());
+  LinearAlgebra::set_cg_auto_precond_min_captured(0.25);
+  CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.25);
+  CHECK_THROWS_AS(LinearAlgebra::set_cg_auto_precond_min_captured(-0.1), std::invalid_argument);
+  CHECK_THROWS_AS(LinearAlgebra::set_cg_auto_precond_min_captured(1.1), std::invalid_argument);
+  CHECK_THROWS_AS(LinearAlgebra::set_cg_auto_precond_min_captured(arma::datum::nan), std::invalid_argument);
+  CHECK(LinearAlgebra::get_cg_auto_precond_min_captured() == 0.25);
+  LinearAlgebra::set_cg_dense_max_mb(512);
+  CHECK(LinearAlgebra::get_cg_dense_max_mb() == 512);
+  // before the first query of the GPU backend, which loads cuBLAS once
+  Gpu::set_cublas_library("libcublas_test.so");
+  CHECK(Gpu::get_cublas_library() == "libcublas_test.so");
+  Gpu::set_cublas_library("");
+  CHECK(Gpu::get_cublas_library().empty());
+  Gpu::set_enabled(false);
+  CHECK_FALSE(Gpu::get_enabled());
+  Gpu::set_dense_max_mb(1024);
+  CHECK(Gpu::get_dense_max_mb() == 1024);
+  Gpu::set_mixed_precision(true);
+  CHECK(Gpu::get_mixed_precision());
+  Gpu::set_verbose(true);
+  CHECK(Gpu::get_verbose());
 }
 
 // Hidden case, run by ctest with every former LK_* variable set

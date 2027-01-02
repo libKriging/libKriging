@@ -23,7 +23,7 @@ check <- function(label, expr) {
 
 # optim_* / linalg_* functions of the namespace
 fn <- function(scope, name) {
-  prefix <- c(Optim = "optim_", Parallel = "parallel_", LinearAlgebra = "linalg_")[[scope]]
+  prefix <- c(Optim = "optim_", Parallel = "parallel_", Gpu = "gpu_", LinearAlgebra = "linalg_")[[scope]]
   get(paste0(prefix, name), envir = asNamespace("rlibkriging"))
 }
 
@@ -33,7 +33,7 @@ setter_roundtrip <- function(scope, setter, getter, kind, value, as_integer) {
   get <- fn(scope, getter)
   old <- get()
   new <- switch(kind, int = if (as_integer) as.integer(value) else as.numeric(value),
-                float = as.numeric(value), bool = !old)
+                float = as.numeric(value), string = value, bool = !old)
   on.exit(set(old))
   set(new)
   if (!isTRUE(all.equal(get(), new))) stop(sprintf("set %s then get %s", format(new), format(get())))

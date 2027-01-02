@@ -201,3 +201,15 @@ default MLE fit, plus the `knots` non-stationary warp vs
 `Kriging(objective = "LMP")`) are complete, executable, worked examples in
 R — including an argument-correspondence table with the competitor
 package.
+
+## CG (matrix-free) method and GPU
+
+```r
+k <- Kriging(y, X, "matern5_2", method = "cg")   # objective "LL", noise None only
+p <- predict(k, Xnew, return_stdev = TRUE, method = "cg")
+logLikelihood(k, method = "cg")
+# "cg(400)": rank of the preconditioner, the only argument (default min(n, 200)); raise it when n is large
+gpu_active_backend()      # "none" with the CRAN package (CPU only)
+gpu_set_enabled(FALSE)
+linalg_set_cg_dense_max_mb(0)   # CPU matrix-free products
+```

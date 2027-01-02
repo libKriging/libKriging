@@ -17,12 +17,21 @@
 #include "libKriging/utils/nlohmann/json.hpp"
 
 #include "BlasThreads.hpp"
+#include "CGInternals.hpp"
+#include "CGMatvec.hpp"
 #include "OmpLoops.hpp"
 #include "ParallelFor.hpp"
 #include "SeparableDln.hpp"
 #include "ThreadBudget.hpp"
 
+#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_CG=ON
+#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_CG=ON
+#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_CG=ON
+#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_CG=ON
+
 #include <array>
+#include <cstdlib>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -448,6 +457,489 @@ void KrigingImpl::add_noise_draws(arma::mat& y_n, const arma::vec& noise_var, co
   else
     eps.each_col() %= arma::sqrt(noise_var);
   y_n += eps;
+}
+
+bool KrigingImpl::build_separable_cov(const std::string& covType,
+                                      const arma::mat& Xt,
+                                      const arma::vec& theta,
+                                      arma::mat& R,
+                                      std::vector<arma::mat>* dR) {
+  const bool is_gauss = (covType == "gauss");
+  const bool is_exp = (covType == "exp");
+  const bool is_m32 = (covType == "matern3_2");
+  const bool is_m52 = (covType == "matern5_2");
+  if (!(is_gauss || is_exp || is_m32 || is_m52))
+    return false;
+
+  constexpr arma::uword kMaxD = 64;  // per-pair stack scratch; ARD dims never approach this
+  const arma::uword d = Xt.n_rows;
+  const arma::uword n = Xt.n_cols;
+  if (d == 0 || d > kMaxD)
+    return false;
+
+  const double SQ3 = std::sqrt(3.0);
+  const double SQ5 = std::sqrt(5.0);
+  const double* Xtm = Xt.memptr();
+  const double* th = theta.memptr();
+
+  R.set_size(n, n);
+  if (dR != nullptr)
+    dR->assign(d, arma::mat(n, n, arma::fill::none));
+
+  auto s_of = [&](double uk) -> double {
+    if (is_gauss)
+      return 0.5 * uk * uk;
+    if (is_exp)
+      return uk;
+    if (is_m32) {
+      const double dd = SQ3 * uk;
+      return dd - std::log1p(dd);
+    }
+    const double dd = SQ5 * uk;  // matern5_2
+    return dd - std::log1p(dd + dd * dd / 3.0);
+  };
+  auto h_of = [&](double uk, double thk) -> double {  // d(ln Cov)/d(theta_k), >= 0
+    if (is_gauss)
+      return uk * uk / thk;
+    if (is_exp)
+      return uk / thk;
+    if (is_m32) {
+      const double dd = SQ3 * uk;
+      return (dd * dd / (1.0 + dd)) / thk;
+    }
+    const double dd = SQ5 * uk;  // matern5_2
+    const double a = 1.0 + dd;
+    const double b = dd * dd / 3.0;
+    return (a * b / (a + b)) / thk;
+  };
+
+  // Column j is written entirely by the thread that owns it (both R(i,j) for
+  // i>j and the mirrored R(j,i)); disjoint threads touch disjoint pairs, so
+  // the symmetric double-write is race-free without per-thread accumulators.
+  // column j writes R(i, j) and R(j, i) for i > j, and R(j, j): disjoint cells
+  libKriging::detail::parallel_for(
+      0,
+      static_cast<long>(n),
+      16,
+      libKriging::detail::omp_threads(),
+      n >= static_cast<arma::uword>(libKriging::detail::omp_min_rows()),
+      [&](long lo, long hi) {
+        for (arma::uword j = static_cast<arma::uword>(lo); j < static_cast<arma::uword>(hi); ++j) {
+          double u[kMaxD];
+          for (arma::uword i = j + 1; i < n; ++i) {
+            double S = 0.0;
+            for (arma::uword k = 0; k < d; ++k) {
+              const double uk = std::abs(Xtm[k + i * d] - Xtm[k + j * d]) / th[k];
+              u[k] = uk;
+              S += s_of(uk);
+            }
+            const double rij = std::exp(-S);
+            R.at(i, j) = rij;
+            R.at(j, i) = rij;
+            if (dR != nullptr) {
+              for (arma::uword k = 0; k < d; ++k) {
+                const double v = rij * h_of(u[k], th[k]);
+                (*dR)[k].at(i, j) = v;
+                (*dR)[k].at(j, i) = v;
+              }
+            }
+          }
+          R.at(j, j) = 1.0;
+          if (dR != nullptr)
+            for (arma::uword k = 0; k < d; ++k)
+              (*dR)[k].at(j, j) = 0.0;  // dR/dtheta_k vanishes at dx = 0
+        }
+      });
+  return true;
+}
+
+std::mutex& libKriging::detail::gpu_backend_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+bool libKriging::detail::cg_on_gpu(const std::string& covType, bool preconditioned) {
+  (void)covType;
+  (void)preconditioned;
+#ifdef LIBKRIGING_USE_CUDA_CG
+  if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(covType))
+    return true;
+#endif
+#ifdef LIBKRIGING_USE_HIP_CG
+  if (LinearAlgebraHip::enabled() && LinearAlgebraHip::supports(covType))
+    return true;
+#endif
+#ifdef LIBKRIGING_USE_SYCL_CG
+  if (LinearAlgebraSycl::enabled() && LinearAlgebraSycl::supports(covType))
+    return true;
+#endif
+#ifdef LIBKRIGING_USE_METAL_CG
+  // single precision: not with the preconditioner (see Kriging::_logLikelihoodCG)
+  if (!preconditioned && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(covType))
+    return true;
+#endif
+  return false;
+}
+
+std::tuple<arma::vec, arma::vec> KrigingImpl::predictCG_impl(const arma::mat& X_n,
+                                                             bool return_stdev,
+                                                             arma::uword max_iter,
+                                                             double tol,
+                                                             bool use_nystrom_precond,
+                                                             arma::uword precond_rank,
+                                                             const FeatureMap& phi,
+                                                             const arma::mat* RinvFY_cache) const {
+  const arma::uword n = m_X.n_rows;
+  const arma::uword d = m_X.n_cols;
+  if (!phi && X_n.n_cols != d)
+    throw std::invalid_argument("predict (method cg): X_n has wrong dimension: " + std::to_string(X_n.n_cols)
+                                + " instead of " + std::to_string(d));
+
+  if (max_iter == 0)
+    // n is CG's exact-arithmetic convergence bound, but GP covariance
+    // matrices are commonly ill-conditioned enough (smooth kernels, many
+    // points) that round-off keeps the true error shrinking well past that
+    // point in practice (see LinearAlgebra::conjugateGradient's periodic
+    // residual-recompute comment) -- 2n is a more realistic default budget.
+    max_iter = 2 * n;
+
+  // RmulBatched applies R to a WHOLE block V (n x k) at once: R(i,j) =
+  // _Cov(X_i - X_j, theta) for i != j, 1 on the diagonal (correlation
+  // matrix, no noise channel). m_X is already in feature space when phi is
+  // set (same convention as predict_impl), so this needs no phi of its own.
+  // Matrix-free fallback: O(n) memory (R never materialized), O(n^2) time
+  // per call, batched the same way as Kriging::_logLikelihoodCG's
+  // RmulBatched (every transcendental Cov() evaluated once, applied to all
+  // k columns -- shared across the n_n prediction points' stdev solve
+  // instead of paying k separate covariance sweeps). Superseded by the
+  // dense fast path below when it applies.
+  const arma::mat Xt = m_X.t();  // d x n, contiguous columns for cache-friendly access
+  const arma::vec& theta = m_theta;
+  const auto& cov = _Cov;
+  const double* Xt_mem = Xt.memptr();
+  arma::mat R_dense;  // populated below, after the GPU-dispatch block, iff `dense`
+  bool dense = false;
+  // R + num_nugget * I: positive definite in floating point too (see
+  // Kriging::_logLikelihoodCG), the operator of the committed CG model
+  const double nugget = LinearAlgebra::num_nugget;
+  auto RmulBatched = [Xt_mem, &theta, &cov, n, d, nugget, &dense, &R_dense](const arma::mat& V) -> arma::mat {
+    if (dense)
+      return R_dense * V + nugget * V;  // BLAS-3, R materialized once below
+    // diag of R is 1: V plus the off-diagonal terms, each R_ij evaluated once
+    arma::mat out = libKriging::detail::symmetric_pair_sum(
+        n, d, V.n_cols, [&](arma::uword i, arma::uword j, arma::vec& dx, arma::mat& acc) {
+          libKriging::detail::pair_delta(Xt_mem, d, i, j, dx.memptr());
+          const double c = cov(dx, theta);
+          for (arma::uword col = 0; col < V.n_cols; ++col) {
+            acc.at(i, col) += c * V.at(j, col);
+            acc.at(j, col) += c * V.at(i, col);
+          }
+        });
+    out += (1.0 + nugget) * V;
+    return out;
+  };
+
+  // Optional Nystrom preconditioner: a rank-precond_rank factor of R at the
+  // model's own (fixed, already-fitted) theta -- unlike the LLNystrom
+  // objective's landmarks, no cross-theta smoothness constraint applies
+  // here, so this can legitimately be built exactly at the theta being used
+  // for prediction rather than at a generic reference.
+  std::unique_ptr<LinearAlgebra::WoodburyFactorization> woodbury_pc;
+  // Automatic mode (see LinearAlgebra::cg_auto_precond): when not requested
+  // explicitly, build the factor anyway and keep it only if it captures a
+  // large enough share of trace(R) = n.
+  const arma::uword pc_rank = std::min(precond_rank, n);
+  const bool auto_pc = !use_nystrom_precond && LinearAlgebra::cg_auto_precond && pc_rank > 0 && n >= 2 * pc_rank;
+  if (use_nystrom_precond || auto_pc) {
+    arma::vec diag_resid;
+    arma::mat U_pc
+        = LinearAlgebra::nystromFactor(&diag_resid, m_X, m_theta, _Cov, /*factor=*/1.0, ones, pc_rank, 1e-12);
+    const double captured = 1.0 - arma::sum(diag_resid) / static_cast<double>(n);
+    const bool keep = use_nystrom_precond || captured >= LinearAlgebra::cg_auto_precond_min_captured;
+    if (keep) {
+      // P = U U' + delta I, constant delta: see Kriging::_logLikelihoodCG
+      const arma::vec D_pc(n, arma::fill::value(std::max(LinearAlgebra::num_nugget, arma::mean(diag_resid))));
+      woodbury_pc = std::make_unique<LinearAlgebra::WoodburyFactorization>(U_pc, D_pc);
+    }
+  }
+
+  // GPU-accelerated CG solve when built with -DENABLE_CUDA_CG=ON or
+  // -DENABLE_HIP_CG=ON, a device is available at runtime, and the
+  // kernel has a device-side implementation (see CudaLinearAlgebraKernel.cu
+  // / HipLinearAlgebraKernel.hip.cpp). CUDA is tried first when both are
+  // compiled in. Falls back to the CPU RmulBatched-based
+  // LinearAlgebra::conjugateGradientBatched otherwise.
+  // GPU dispatch as a backend-agnostic std::function (see the same pattern
+  // in Kriging::_logLikelihoodCG). Empty -> CPU fallback.
+  // One message for the whole call (at the end), not one per solve
+  const libKriging::detail::CGWarningSilence silence;
+  arma::uword bad_cols = 0, all_cols = 0;  // columns of the solves that stopped before their tolerance
+  const auto count_solve = [&](arma::uword n_unconv, arma::uword ncols) {
+    bad_cols += n_unconv;
+    all_cols += ncols;
+  };
+  std::unique_lock<std::mutex> gpu_lock(libKriging::detail::gpu_backend_mutex(), std::defer_lock);
+  if (libKriging::detail::cg_on_gpu(m_covType, woodbury_pc != nullptr))
+    gpu_lock.lock();
+  std::function<arma::mat(const arma::mat&, double, const arma::mat*)> gpuCgSolve;
+  std::function<arma::mat(const arma::mat&)> gpuRmul;  // R * V, for the preconditioned solves (host whitening)
+#define LK_PRED_GPU_BIND(NS)                                                                                           \
+  do {                                                                                                                 \
+    gpuCgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0) {                                      \
+      arma::uword n_unconv = 0;                                                                                        \
+      const arma::mat sol = NS::conjugateGradient(                                                                     \
+          Xt, theta, m_covType, B, max_iter, solve_tol, arma::mat(), arma::vec(), arma::mat(), &n_unconv, x0, nugget); \
+      count_solve(n_unconv, B.n_cols);                                                                                 \
+      return sol;                                                                                                      \
+    };                                                                                                                 \
+    gpuRmul = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };                            \
+  } while (0)
+#ifdef LIBKRIGING_USE_CUDA_CG
+  if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(m_covType))
+    LK_PRED_GPU_BIND(LinearAlgebraCuda);
+#endif
+#ifdef LIBKRIGING_USE_HIP_CG
+  if (!gpuCgSolve && LinearAlgebraHip::enabled() && LinearAlgebraHip::supports(m_covType))
+    LK_PRED_GPU_BIND(LinearAlgebraHip);
+#endif
+#ifdef LIBKRIGING_USE_SYCL_CG
+  if (!gpuCgSolve && LinearAlgebraSycl::enabled() && LinearAlgebraSycl::supports(m_covType))
+    LK_PRED_GPU_BIND(LinearAlgebraSycl);
+#endif
+#ifdef LIBKRIGING_USE_METAL_CG
+  // single precision: not with the preconditioner (see Kriging::_logLikelihoodCG)
+  if (!gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType))
+    LK_PRED_GPU_BIND(LinearAlgebraMetal);
+  if (gpuCgSolve && !woodbury_pc && LinearAlgebraMetal::enabled())
+    gpuRmul = nullptr;  // residuals below in double precision, on the host
+#endif
+#undef LK_PRED_GPU_BIND
+
+  // Materialize the dense fast-path R (see the R_dense/dense declarations
+  // above) when the CPU path will actually run the solves -- skipped when a
+  // GPU backend is bound (it has its own device matvecs). No gradient is
+  // ever needed here, so unlike _logLikelihoodCG this never
+  // materializes the dR/dtheta_k blocks.
+  if (!gpuCgSolve) {
+    // host-memory budget (LinearAlgebra::set_cg_dense_max_mb)
+    const std::size_t budget_mb = static_cast<std::size_t>(LinearAlgebra::get_cg_dense_max_mb());
+    const double need_mb = static_cast<double>(n) * static_cast<double>(n) * 8.0 / (1024.0 * 1024.0);
+    if (budget_mb > 0 && need_mb <= static_cast<double>(budget_mb))
+      dense = build_separable_cov(m_covType, Xt, theta, R_dense, nullptr);
+  }
+
+  auto cgSolve = [&](const arma::mat& B, double solve_tol, const arma::mat* x0 = nullptr) -> arma::mat {
+    if (woodbury_pc) {
+      // CG in the whitened coordinates of P = L L', as the fit (see
+      // Kriging::_logLikelihoodCG): (L^-1 R L^-T) (L^T x) = L^-1 b
+      const auto RtMul = [&](const arma::mat& V) -> arma::mat {
+        const arma::mat LtV = woodbury_pc->whitenLt(V);
+        return woodbury_pc->whitenL(gpuRmul ? arma::mat(gpuRmul(LtV) + nugget * LtV) : RmulBatched(LtV));
+      };
+      // round-off floor of the whitened residual, |L^-T|^2 estimated on random signs
+      const arma::mat LtZ = woodbury_pc->whitenLt(LinearAlgebra::rademacherProbes(n, 10, 20260808u));
+      const double tol_floor = 10.0 * arma::datum::eps * std::sqrt(static_cast<double>(n))
+                               * arma::accu(arma::square(LtZ)) / static_cast<double>(LtZ.n_elem);
+      const arma::mat x0_t = (x0 != nullptr) ? woodbury_pc->unwhitenLt(*x0) : arma::mat();
+      arma::uword n_unconv = 0;
+      const arma::mat sol = LinearAlgebra::conjugateGradientBatched(RtMul,
+                                                                    woodbury_pc->whitenL(B),
+                                                                    max_iter,
+                                                                    std::max(solve_tol, tol_floor),
+                                                                    nullptr,
+                                                                    &n_unconv,
+                                                                    x0 != nullptr ? &x0_t : nullptr);
+      count_solve(n_unconv, B.n_cols);
+      return woodbury_pc->whitenLt(sol);
+    }
+    if (gpuCgSolve)
+      return gpuCgSolve(B, solve_tol, x0);
+    arma::uword n_unconv = 0;
+    const arma::mat sol
+        = LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, solve_tol, nullptr, &n_unconv, x0);
+    count_solve(n_unconv, B.n_cols);
+    return sol;
+  };
+
+  // True residual B - (R + nugget I) V
+  const auto residual = [&](const arma::mat& V, const arma::mat& B) -> arma::mat {
+    return gpuRmul ? arma::mat(B - gpuRmul(V) - nugget * V) : arma::mat(B - RmulBatched(V));
+  };
+
+  // cgSolve, then iterative refinement of the preconditioned solves. The
+  // round-off floor of cgSolve is relative to its right-hand side and grows as
+  // the preconditioner gets closer to R (delta small): it can stop the solve
+  // well above solve_tol. Solving again for the true residual makes this floor
+  // relative to what is left. Stops at solve_tol (whitened residual), or when a
+  // pass no longer halves the residual.
+  const auto cgSolveRefined = [&](const arma::mat& B, double solve_tol, const arma::mat* x0 = nullptr) -> arma::mat {
+    const arma::uword bad_before = bad_cols;
+    arma::mat V = cgSolve(B, solve_tol, x0);
+    if (!woodbury_pc)
+      return V;
+    const auto colnorms = [&](const arma::mat& A) -> arma::rowvec {
+      return arma::sqrt(arma::sum(arma::square(woodbury_pc->whitenL(A)), 0));
+    };
+    const arma::rowvec bnorm = arma::clamp(colnorms(B), 1e-300, arma::datum::inf);
+    const double pass_tol = std::max(solve_tol, 1e-4);
+    arma::mat Res = residual(V, B);
+    double rel = arma::max(colnorms(Res) / bnorm);
+    for (int pass = 0; pass < 10 && rel > solve_tol; ++pass) {
+      const arma::mat V_new = V + cgSolve(Res, pass_tol);
+      const arma::mat Res_new = residual(V_new, B);
+      const double rel_new = arma::max(colnorms(Res_new) / bnorm);
+      if (!(rel_new < rel))
+        break;
+      const bool stalled = rel_new > 0.5 * rel;
+      V = V_new;
+      Res = Res_new;
+      rel = rel_new;
+      if (stalled)
+        break;
+    }
+    if (rel <= solve_tol)
+      bad_cols = bad_before;  // refined to the tolerance: nothing to report
+    return V;
+  };
+
+  // RinvFY_cache = [R^-1*F | R^-1*y] from the last fit/updateCG
+  // commit (see this function's doc comment). Two of the CG right-hand
+  // sides below don't depend on X_n at all -- reusing the cache as their
+  // warm start turns an always-cold O(n^2 * iters) solve into, typically,
+  // (close to) zero further CG iterations, without changing what either
+  // solve converges to (a bad/stale x0 just costs iterations, never
+  // correctness -- see LinearAlgebra::conjugateGradientBatched's X0).
+  const arma::uword p = m_F.n_cols;
+  const bool have_cache = (RinvFY_cache != nullptr) && (RinvFY_cache->n_rows == n) && (RinvFY_cache->n_cols == p + 1);
+  arma::vec x0_mean;
+  arma::mat RinvFY_cache_F;  // R^-1*F, read straight off the cache -- exact, not approximate
+  if (have_cache) {
+    x0_mean = RinvFY_cache->col(p);  // R^-1*y
+    if (p > 0) {
+      RinvFY_cache_F = RinvFY_cache->cols(0, p - 1);
+      x0_mean -= RinvFY_cache_F * m_beta;  // R^-1*y - (R^-1*F)*beta ~= R^-1*resid
+    }
+  }
+
+  // The posterior MEAN solve gets the caller's full `tol`. The posterior
+  // VARIANCE only needs quad = sum(R_on % R^-1 R_on) to a few digits (its
+  // error in the returned stdev is ~ sqrt of the solve's relative
+  // residual), so its solves use sqrt(tol) -- roughly halves their CG
+  // iteration count, which is the whole cost of return_stdev=True (one
+  // solve per prediction point). Never tighter than `tol` itself.
+  const double stdev_tol = std::max(std::sqrt(std::max(tol, 0.0)), tol);
+
+  arma::mat Xn_n = X_n;
+  Xn_n.each_row() -= m_centerX;
+  Xn_n.each_row() /= m_scaleX;
+  arma::mat F_n;
+  if (phi) {
+    arma::mat Xn_n_feat = phi(Xn_n);  // n_n × d
+    F_n = Trend::regressionModelMatrix(m_regmodel, Xn_n_feat);
+    Xn_n = trans(Xn_n_feat);  // d × n_n (phi-space from here on)
+  } else {
+    F_n = Trend::regressionModelMatrix(m_regmodel, Xn_n);
+    Xn_n = trans(Xn_n);  // d × n_n
+  }
+  const arma::uword n_n = X_n.n_rows;
+
+  // One CG solve, reused for every prediction point's mean.
+  const arma::vec resid = m_y - m_F * m_beta;
+  const arma::mat w = have_cache ? cgSolveRefined(resid, tol, &x0_mean) : cgSolveRefined(resid, tol);
+
+  arma::mat R_on = arma::mat(n, n_n, arma::fill::none);
+  LinearAlgebra::covMat_rect(&R_on, Xt, Xn_n, m_theta, _Cov, 1.0);
+
+  arma::vec mean = F_n * m_beta + R_on.t() * w.col(0);
+  mean = mean * m_scaleY + m_centerY;
+
+  arma::vec stdev;
+  if (return_stdev) {
+    // One CG solve PER prediction point (R_on's columns don't share a
+    // Krylov subspace): O(n^2 * iters * n_n) total, hence opt-in. Solved to
+    // the looser stdev_tol (see above), then refined below where the variance
+    // is small.
+    arma::mat V = cgSolve(R_on, stdev_tol);
+    arma::mat Res = residual(V, R_on);
+    // r' R^-1 r as 2 r'v - v'Rv = r'v + v'(r - Rv) rather than r'v: 1 - quad is
+    // then the variance of the linear predictor of weights v, never below the
+    // kriging variance, and the error of the solve only enters at second order.
+    arma::vec quad = arma::sum(R_on % V + V % Res, 0).t();
+
+    arma::vec gls_correction(n_n, arma::fill::zeros);
+    arma::mat W_F;
+    if (m_F.n_cols > 0) {
+      // GLS correction for the trend coefficients' own estimation
+      // uncertainty -- same u^T(F^T R^-1 F)^-1 u term predict_impl computes
+      // via m_circ/Ecirc_n, here via one extra shared CG solve (R^-1 F,
+      // m_F.n_cols right-hand sides) plus O(n_n * p^2) small dense linear
+      // algebra (p = m_F.n_cols). Without it, stdev reduces to the
+      // simple-kriging formula (correct only when the trend is known
+      // rather than estimated, i.e. regmodel == "none") and understates
+      // the prediction uncertainty otherwise. Solved at the full `tol`, not
+      // stdev_tol: only m_F.n_cols right-hand sides (typically 1-2), so
+      // tightening it is essentially free, and its error feeds straight
+      // into the 1-quad+correction cancellation below.
+      W_F = have_cache ? cgSolveRefined(m_F, tol, &RinvFY_cache_F) : cgSolveRefined(m_F, tol);
+      const arma::mat FtRinvF = m_F.t() * W_F;
+      const arma::mat E = F_n - R_on.t() * W_F;
+      const arma::mat correction_rhs = arma::solve(FtRinvF, E.t());
+      gls_correction = arma::sum(E.t() % correction_rhs, 0).t();
+    }
+
+    arma::vec var_raw = 1.0 - quad + gls_correction;
+
+    // Refinement of the small variances (points close to the design, smooth
+    // kernels): the error of quad, e'Re with e the error of v, is about
+    // res' R^-1 res, given by one more solve for the residual. Repeated until
+    // it is below 1 % of the variance, or stops decreasing. Without
+    // preconditioner, only for the columns that reached stdev_tol: a solve that
+    // exhausted its budget would fail again.
+    arma::uvec cols = arma::find(var_raw < 16.0 * stdev_tol);
+    if (!cols.is_empty() && !woodbury_pc) {
+      const arma::rowvec rnorm = arma::sqrt(arma::sum(arma::square(R_on.cols(cols)), 0));
+      const arma::rowvec resnorm = arma::sqrt(arma::sum(arma::square(Res.cols(cols)), 0));
+      cols = arma::uvec(cols.elem(arma::find(resnorm <= 2.0 * stdev_tol * rnorm)));
+    }
+    arma::vec last_err(n_n, arma::fill::value(arma::datum::inf));
+    for (int pass = 0; pass < 5 && !cols.is_empty(); ++pass) {
+      const arma::mat Res_c = Res.cols(cols);
+      const arma::mat dV = cgSolve(Res_c, stdev_tol);
+      const arma::vec err = arma::abs(arma::sum(Res_c % dV, 0).t());
+      const arma::mat R_on_c = R_on.cols(cols);
+      const arma::mat V_c = V.cols(cols) + dV;
+      const arma::mat Res_new = residual(V_c, R_on_c);
+      const arma::vec quad_new = arma::sum(R_on_c % V_c + V_c % Res_new, 0).t();
+      std::vector<arma::uword> next;
+      for (arma::uword q = 0; q < cols.n_elem; ++q) {
+        const arma::uword c = cols(q);
+        if (!(err(q) < 0.5 * last_err(c)) || !std::isfinite(quad_new(q)))
+          continue;
+        last_err(c) = err(q);
+        V.col(c) = V_c.col(q);
+        Res.col(c) = Res_new.col(q);
+        var_raw(c) += quad(c) - quad_new(q);
+        quad(c) = quad_new(q);
+        if (err(q) > 0.01 * std::max(1.0 - quad(c), nugget))
+          next.push_back(c);
+      }
+      cols = arma::conv_to<arma::uvec>::from(next);
+    }
+
+    // floored at the nugget of the solved system (in units of sigma2): 1 - quad
+    // is not resolved below it, and a smaller floor turned its round-off into
+    // intervals of zero width
+    var_raw.transform([&](double val) { return (std::isnan(val) || val < nugget) ? nugget : val; });
+    stdev = arma::sqrt(m_sigma2 * var_raw);
+    stdev *= m_scaleY;
+  }
+  if (bad_cols > 0 && LinearAlgebra::get_cg_warning())
+    arma::cout << "[WARNING] predict (method cg): CG stopped at max_iter=" << max_iter << " for " << bad_cols << "/"
+               << all_cols << " right-hand side(s) at n=" << n
+               << "; the prediction may be inaccurate. Consider a higher preconditioner rank (method \"cg(rank)\"), or "
+                  "disable this warning with LinearAlgebra::set_cg_warning(false)."
+               << arma::endl;
+  return {mean, stdev};
 }
 
 arma::mat KrigingImpl::simulate_impl(int nsim,

@@ -24,6 +24,13 @@ Kriging	fit_objective_method	internal parsing of the objective argument of fit()
 Kriging	alpha	internal Nugget parameter, alpha = sigma2 / (sigma2 + nugget)
 Kriging	is_vecchia_light	PENDING (#435): inspection of light fits, to expose or to decide
 Kriging	is_nystrom_light	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	is_cg_light	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	cg_nprobe	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	cg_converged	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	cg_n_unconverged	PENDING (#435): inspection of light fits, to expose or to decide
+Kriging	logLikelihoodCGFun	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
+Kriging	parse_cg_method	internal parsing of the method argument ("cg(rank)")
+Kriging	cg_method_string	internal parsing of the method argument ("cg(rank)")
 Kriging	predictVecchia	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
 Kriging	simulateVecchia	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
 Kriging	predictNystrom	PENDING (#435): approximation entry points, reached through fit(method=...), to expose or to decide
@@ -72,6 +79,15 @@ LinearAlgebra	committed_factor	internal: state of the committed factorization (#
 LinearAlgebra	committed_residual_stats	study counters of rcond_study (#496), C++ only
 LinearAlgebra	chol_retry_counts	study counters of rcond_study (#465), C++ only
 LinearAlgebra	reset_chol_retry_counts	study counters of rcond_study (#465), C++ only
+LinearAlgebra	conjugateGradient	internal numerical kernels of the CG method, not user API
+LinearAlgebra	conjugateGradientBatched	internal numerical kernels of the CG method, not user API
+LinearAlgebra	stochasticLogDet	internal numerical kernels of the CG method, not user API
+LinearAlgebra	stochasticLogDetBatched	internal numerical kernels of the CG method, not user API
+LinearAlgebra	rademacherProbes	internal numerical kernels of the CG method, not user API
+LinearAlgebra	cgNonConvergenceWarning	internal numerical kernels of the CG method, not user API
+LinearAlgebra	warn_cg	internal flag, set with set_cg_warning
+LinearAlgebra	cg_auto_precond	internal flag, set with set_cg_auto_precond
+LinearAlgebra	cg_auto_precond_min_captured	internal value, set with set_cg_auto_precond_min_captured
 Optim	parse_method	internal helpers of the optimizer
 Optim	theta_bounds	internal helpers of the optimizer
 MLPKriging	var_scale	PENDING (#435): variance calibration factor, to expose or to decide

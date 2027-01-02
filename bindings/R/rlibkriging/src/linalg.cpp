@@ -75,6 +75,62 @@ void linalg_set_chol_warning(bool warn) {
   impl_ptr->set_chol_warning(warn);
 }
 
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+void linalg_set_cg_warning(bool warn) {
+  LinearAlgebra::set_cg_warning(warn);
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+bool linalg_get_cg_warning() {
+  return LinearAlgebra::get_cg_warning();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+void linalg_set_cg_auto_precond(bool on) {
+  LinearAlgebra::set_cg_auto_precond(on);
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+bool linalg_get_cg_auto_precond() {
+  return LinearAlgebra::get_cg_auto_precond();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+void linalg_set_cg_auto_precond_min_captured(double fraction) {
+  LinearAlgebra::set_cg_auto_precond_min_captured(fraction);
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+double linalg_get_cg_auto_precond_min_captured() {
+  return LinearAlgebra::get_cg_auto_precond_min_captured();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+int linalg_get_cg_dense_max_mb() {
+  return LinearAlgebra::get_cg_dense_max_mb();
+}
+
+//' @rdname linalg_settings
+//' @export
+// [[Rcpp::export]]
+void linalg_set_cg_dense_max_mb(int mb) {
+  LinearAlgebra::set_cg_dense_max_mb(mb);
+}
+
 // [[Rcpp::export]]
 double linalg_rcond_approx_chol(arma::mat X) {
   LinearAlgebra* la = new LinearAlgebra();

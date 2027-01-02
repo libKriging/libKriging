@@ -155,6 +155,16 @@ function setter_roundtrip(scope, setter, getter, kind, value)
         call(setter, ifelse_str(strcmpi(value, 'true'), 'true', 'false'));
         return
     end
+    if strcmp(kind, 'string')
+        old = fetch(getter);
+        call(setter, ['"' value '"']);
+        got = fetch(getter);
+        call(setter, ['"' old '"']);
+        if ~strcmp(got, value) || ~strcmp(fetch(getter), old)
+            error('set "%s" then get "%s"', value, got);
+        end
+        return
+    end
     old = double(fetch(getter));
     switch kind
         case {'int', 'float'}

@@ -69,7 +69,7 @@ catch_discover_tests(SettingsTest)
 # (no environment variable since 2.0, #523)
 add_test(NAME SettingsTest/LK_environment_ignored COMMAND SettingsTest "[.env]")
 set_tests_properties(SettingsTest/LK_environment_ignored PROPERTIES ENVIRONMENT
-  "LK_REPARAMETRIZE=0;LK_THETA_LOWER_FACTOR=0.05;LK_THETA_UPPER_FACTOR=20;LK_FLAT_START_CORRELATION=0.03;LK_VARIOGRAM_BOUNDS_HEURISTIC=false;LK_THETA_UPPER_LIMIT_FACTOR=300;LK_LOG_LEVEL=1;LK_MAX_RESTART=4;LK_MAX_ITERATION=33;LK_GRADIENT_TOLERANCE=0.002;LK_OBJECTIVE_REL_TOLERANCE=0.004;LK_NUM_THREADS_PERCENT=0.75;LK_THREAD_POOL_SIZE=3;LK_THREAD_START_DELAY_MS=5;LK_BLAS_THREADS_MIN_N=123;LK_OMP_MIN_ROWS=456;LK_CHOL_JITTER=1e-8"
+  "LK_REPARAMETRIZE=0;LK_THETA_LOWER_FACTOR=0.05;LK_THETA_UPPER_FACTOR=20;LK_FLAT_START_CORRELATION=0.03;LK_VARIOGRAM_BOUNDS_HEURISTIC=false;LK_THETA_UPPER_LIMIT_FACTOR=300;LK_LOG_LEVEL=1;LK_MAX_RESTART=4;LK_MAX_ITERATION=33;LK_GRADIENT_TOLERANCE=0.002;LK_OBJECTIVE_REL_TOLERANCE=0.004;LK_NUM_THREADS_PERCENT=0.75;LK_THREAD_POOL_SIZE=3;LK_THREAD_START_DELAY_MS=5;LK_BLAS_THREADS_MIN_N=123;LK_OMP_MIN_ROWS=456;LK_CHOL_JITTER=1e-8;LK_ITERATIVE_GPU=0;LK_GPU_DENSE_MAX_MB=77;LK_GPU_MIXED_PRECISION=1;LK_GPU_VERBOSE=1;LK_CUBLAS_LIBRARY=none.so;LK_CG_AUTO_PRECOND=0;LK_CG_AUTO_PRECOND_MIN_CAPTURED=0.9;LK_ITERATIVE_DENSE_MAX_MB=78"
   FAIL_REGULAR_EXPRESSION "WARNING")
 
 # WarpKriging / MLPKriging multistart fits do not depend on the start delay, at
@@ -592,6 +592,24 @@ if(DEFINED ENV{GITHUB_ACTIONS})
     set(AdditionalCatchParameters "~[intensive]")
 endif()
 catch_discover_tests(KrigingNystromTest EXTRA_ARGS ${AdditionalCatchParameters})
+unset(AdditionalCatchParameters)
+
+add_executable(KrigingCGTest KrigingCGTest.cpp)
+target_link_libraries(KrigingCGTest LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries KrigingCGTest)
+if(DEFINED ENV{GITHUB_ACTIONS})
+    set(AdditionalCatchParameters "~[intensive]")
+endif()
+catch_discover_tests(KrigingCGTest EXTRA_ARGS ${AdditionalCatchParameters})
+unset(AdditionalCatchParameters)
+
+add_executable(KrigingPredictCGTest KrigingPredictCGTest.cpp)
+target_link_libraries(KrigingPredictCGTest LINK_PUBLIC Kriging Catch2)
+add_dependencies(all_test_binaries KrigingPredictCGTest)
+if(DEFINED ENV{GITHUB_ACTIONS})
+    set(AdditionalCatchParameters "~[intensive]")
+endif()
+catch_discover_tests(KrigingPredictCGTest EXTRA_ARGS ${AdditionalCatchParameters})
 unset(AdditionalCatchParameters)
 
 

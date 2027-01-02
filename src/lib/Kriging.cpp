@@ -24,17 +24,30 @@
 #include "libKriging/utils/utils.hpp"
 
 #include "BlasThreads.hpp"
+#include "CGInternals.hpp"
+#include "CGMatvec.hpp"
 #include "ParallelFor.hpp"
 #include "RestartPolicy.hpp"
 #include "TaskPool.hpp"
 #include "ThreadBudget.hpp"
 
+#include "cuda/CudaLinearAlgebra.cuh"    // no-op unless built with -DENABLE_CUDA_CG=ON
+#include "hip/HipLinearAlgebra.hpp"      // no-op unless built with -DENABLE_HIP_CG=ON
+#include "metal/MetalLinearAlgebra.hpp"  // no-op unless built with -DENABLE_METAL_CG=ON
+#include "sycl/SyclLinearAlgebra.hpp"    // no-op unless built with -DENABLE_SYCL_CG=ON
+
 #include <cassert>
+#include <cctype>
 #include <cstdlib>
+#include <functional>
+#include <iomanip>
 #include <lbfgsb_cpp/lbfgsb.hpp>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -1739,19 +1752,25 @@ void Kriging::check_exact_available(const char* what, const char* alternative) c
   if (m_nystrom_light)
     throw std::runtime_error(std::string(what) + ": no exact factorization on a Nystrom fit; use method \"nystrom\" ("
                              + alternative + "Nystrom), or fit with method=\"exact\"");
+  if (m_cg_light)
+    throw std::runtime_error(
+        std::string(what) + ": no exact factorization on a CG fit; use method "
+        + (std::string(alternative) == "predict" ? "\"cg\", or fit with method=\"exact\"" : "\"exact\" in fit"));
 }
 
 namespace {
 // Explicit prediction / simulation / likelihood method: "exact", "vecchia",
 // "vecchia(m)", "nystrom" or "nystrom(k)" (no implicit choice from the fit).
 struct ApproxMethod {
-  enum Kind { Exact, Vecchia, Nystrom } kind;
+  enum Kind { Exact, Vecchia, Nystrom, CG } kind;
   arma::uword m;  // Vecchia neighbors / Nystrom rank (0 = default / fitted)
 };
 
 ApproxMethod parse_approx_method(const std::string& method, const char* what) {
   if (method == "exact")
     return {ApproxMethod::Exact, 0};
+  if (method == "cg" || method.rfind("cg(", 0) == 0)
+    return {ApproxMethod::CG, 0};  // spec parsed by the caller (Kriging::parse_cg_method)
   for (const auto kind : {ApproxMethod::Vecchia, ApproxMethod::Nystrom}) {
     const std::string name = (kind == ApproxMethod::Vecchia) ? "vecchia" : "nystrom";
     if (method == name)
@@ -1767,8 +1786,16 @@ ApproxMethod parse_approx_method(const std::string& method, const char* what) {
     }
   }
   throw std::invalid_argument(std::string(what) + ": unknown method '" + method
-                              + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\" or "
-                                "\"nystrom(k)\" (m, k >= 1)");
+                              + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\", "
+                                "\"nystrom(k)\" (m, k >= 1), \"cg\" or \"cg(rank)\"");
+}
+
+// The CG method implements the log-likelihood and the predictor only
+void reject_cg(const ApproxMethod& am, const char* what) {
+  if (am.kind == ApproxMethod::CG)
+    throw std::invalid_argument(std::string(what)
+                                + ": not implemented with method \"cg\" (log-likelihood and predict only); "
+                                  "use method \"exact\", \"vecchia\" or \"nystrom\"");
 }
 
 // The Nystrom predictor / simulator / likelihood use the fitted rank-k
@@ -1807,6 +1834,17 @@ LIBKRIGING_EXPORT double Kriging::logLikelihood(const std::string& method) {
         throw std::runtime_error("logLikelihoodNystromFun: model was not fitted with method=\"nystrom(k)\"");
       // internal members (theta and, with a noise model, alpha / sigma2) + offset
       return _logLikelihoodNystrom(current_gamma()) + ll_offset();
+    case ApproxMethod::CG:
+      if (m_cg_nprobe == 0)
+        throw std::runtime_error("logLikelihood: model was not fitted with method=\"cg\"");
+      if (method != "cg" && cg_method_string(parse_cg_method(method)) != m_method)
+        throw std::invalid_argument("logLikelihood: the CG criterion uses the fitted spec (" + m_method
+                                    + "): use method \"cg\"");
+      if (m_cg_probes.n_rows != m_X.n_rows)
+        set_cg_spec(parse_cg_method(m_method));  // not stored by save(): rebuilt after load
+      return _logLikelihoodCG(
+                 m_theta, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, -1.0, &m_cg_last_unconverged)
+             + ll_offset();
     case ApproxMethod::Exact:
     default:
       return logLikelihood();
@@ -3448,6 +3486,7 @@ LIBKRIGING_EXPORT std::tuple<double, arma::vec> Kriging::logMargPostNystromFun(c
 LIBKRIGING_EXPORT double Kriging::leaveOneOut(const std::string& method) {
   libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   const ApproxMethod am = parse_approx_method(method, "leaveOneOut");
+  reject_cg(am, "leaveOneOut");
   switch (am.kind) {
     case ApproxMethod::Vecchia:
       check_vecchia_m(am, m_vecchia_m, "leaveOneOut");
@@ -3468,6 +3507,7 @@ LIBKRIGING_EXPORT double Kriging::leaveOneOut(const std::string& method) {
 LIBKRIGING_EXPORT double Kriging::logMargPost(const std::string& method) {
   libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   const ApproxMethod am = parse_approx_method(method, "logMargPost");
+  reject_cg(am, "logMargPost");
   switch (am.kind) {
     case ApproxMethod::Vecchia:
       check_vecchia_m(am, m_vecchia_m, "logMargPost");
@@ -3489,6 +3529,7 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::leaveOneOutVec(const
                                                                            const std::string& method) {
   libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
   const ApproxMethod am = parse_approx_method(method, "leaveOneOutVec");
+  reject_cg(am, "leaveOneOutVec");
   bool vecchia = true;
   switch (am.kind) {
     case ApproxMethod::Vecchia:
@@ -3516,7 +3557,872 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec> Kriging::leaveOneOutVec(const
   return std::make_tuple(std::move(mean), std::move(stdev));
 }
 
-Kriging::FitOfn Kriging::make_fit_objective(const std::string& objective) const {
+// =============================================================================
+// CG (matrix-free) method: method="cg" or "cg(rank)",
+// objective "LL", noise model None (docs/math/CG.md). beta / sigma2 from conjugate-gradient
+// solves R^-1 [F | y], log|R| from a stochastic Lanczos quadrature (SLQ)
+// estimate, gradient by the envelope theorem and a Hutchinson trace estimate
+// on the same probes. The probes are drawn once per fit (fixed seed) and kept
+// across the theta evaluations, as the Nystrom landmarks: re-drawing them at
+// each evaluation would make the objective noisy between BFGS iterations.
+// =============================================================================
+
+Kriging::CGSpec Kriging::parse_cg_method(const std::string& method) {
+  CGSpec spec;
+  if (method == "cg")
+    return spec;
+  auto fail = [&method](const std::string& why) {
+    return std::invalid_argument("unknown method '" + method + "' (" + why
+                                 + "): expected \"cg\" or \"cg(rank)\", rank >= 0 of the Nystrom "
+                                   "preconditioner of the conjugate gradient (0 = none, automatic if not given), e.g. "
+                                   "\"cg(400)\"");
+  };
+  if (method.rfind("cg(", 0) != 0 || method.back() != ')')
+    throw fail("not a conjugate gradient method");
+  const std::string inside = method.substr(3, method.size() - 4);
+  if (inside.find(',') != std::string::npos)
+    throw fail(
+        "a single argument, the rank: the numbers of probes and Lanczos steps, the CG budget and tolerances are fixed");
+  std::size_t pos = 0;
+  long rank = 0;
+  try {
+    rank = std::stol(inside, &pos);
+  } catch (const std::exception&) {
+    throw fail("rank is not an integer");
+  }
+  while (pos < inside.size() && std::isspace(static_cast<unsigned char>(inside[pos])))
+    ++pos;
+  if (pos != inside.size() || rank < 0)
+    throw fail("rank must be an integer >= 0");
+  spec.auto_rank = false;
+  spec.precond_rank = static_cast<arma::uword>(rank);
+  return spec;
+}
+
+std::string Kriging::cg_method_string(const CGSpec& spec) {
+  return spec.auto_rank ? "cg" : "cg(" + std::to_string(spec.precond_rank) + ")";
+}
+
+void Kriging::set_cg_spec(const CGSpec& spec) {
+  m_cg_nprobe = spec.nprobe;
+  // Rank not given: automatic. Without a preconditioner the variance of
+  // the gradient's trace estimate grows with cond(R) (see _logLikelihoodCG):
+  // none (an explicit 0) only suits well-conditioned covariances.
+  m_cg_precond_rank = spec.fit_rank(m_X.n_rows);
+  m_cg_lanczos_steps = spec.lanczos_steps;
+  m_cg_max_iter_mult = spec.cg_max_iter_mult;
+  m_cg_tol = spec.cg_tol;
+  m_cg_probes_tol = (spec.probes_cg_tol > 0.0) ? spec.probes_cg_tol : spec.cg_tol;
+  make_cg_probes();
+  if (m_cg_precond_rank > 0)
+    make_cg_precond_landmarks();
+  else
+    m_cg_precond_landmarks.reset();
+}
+
+void Kriging::make_cg_probes() {
+  m_cg_probes = LinearAlgebra::rademacherProbes(m_X.n_rows, m_cg_nprobe, /*seed=*/20260808u);
+}
+
+void Kriging::make_cg_precond_landmarks() {
+  // Same reference-kernel greedy selection as make_nystrom_landmarks, and
+  // for the same reason: a landmark SET fixed across every theta evaluation
+  // keeps the CG-preconditioned objective/gradient smooth in theta, whereas
+  // re-selecting pivots from the current (evaluation-specific) covariance
+  // would make the preconditioner -- and therefore the CG-converged
+  // objective itself -- discontinuous between BFGS iterations.
+  // per-dimension range of the data (m_maxdX is not stored by save())
+  const arma::vec ref_theta = arma::trans(arma::max(m_X, 0) - arma::min(m_X, 0));
+  arma::vec diag_resid_unused;
+  LinearAlgebra::nystromFactor(&diag_resid_unused,
+                               m_X,
+                               ref_theta,
+                               _Cov,
+                               /*factor=*/1.0,
+                               KrigingImpl::ones,
+                               std::min(m_cg_precond_rank, m_X.n_rows),
+                               1e-12,
+                               &m_cg_precond_landmarks);
+}
+
+double Kriging::_logLikelihoodCG(const arma::vec& _theta,
+                                 arma::vec* grad_out,
+                                 arma::vec* beta_out,
+                                 double* sigma2_out,
+                                 const arma::mat* RinvFY_x0,
+                                 arma::mat* RinvFY_out,
+                                 const arma::mat* W_x0,
+                                 arma::mat* W_out,
+                                 double diag,
+                                 arma::uword* n_unconverged_out) const {
+  const arma::uword n = m_X.n_rows;
+  const arma::uword nprobe = m_cg_nprobe;
+  const arma::uword max_iter = m_cg_max_iter_mult * n;
+
+  const arma::mat Xt = m_X.t();  // d x n, cache-friendly columns
+  const arma::uword dimX = Xt.n_rows;
+  const arma::vec& theta = _theta;
+  const auto& cov = _Cov;
+
+  // Fast path (populated after the GPU-dispatch block below, only when no GPU
+  // backend is bound): for a separable kernel and an n whose dense n x n R
+  // -- plus the d theta-derivative blocks when a gradient is wanted -- fits a
+  // memory budget, materialize them ONCE with an inlined, parallelized
+  // symmetric build so every matvec is a BLAS-3 R*V instead of a fresh
+  // transcendental-heavy covariance sweep (dozens-to-hundreds of sweeps
+  // collapse to one). A deliberate departure from the strictly-matrix-free
+  // design;
+  // the budget keeps it to n where O(n^2) storage is unremarkable next to
+  // what a dense fit would need. Override the 6 GiB default with
+  // LinearAlgebra::set_cg_dense_max_mb (0: always matrix-free).
+  arma::mat R_dense;
+  std::vector<arma::mat> dR_dense;
+  bool dense = false;
+
+  // RmulBatched applies R to a WHOLE block V (n x k) at once. On the fast
+  // path it is a single R_dense * V (BLAS-3). Otherwise it is called
+  // O(CG iterations) times per objective/gradient evaluation, each time
+  // recomputing every R_ij from scratch (strictly matrix-free: R is never
+  // cached as an n x n array). Three things the matrix-free loop exploits:
+  //   1. All k right-hand sides share the SAME R: evaluate each
+  //      (transcendental-function-heavy) R_ij ONCE and apply it to all k
+  //      columns. This is the batched analogue of GPyTorch's BBMM and is
+  //      what lets the batched CG solves and the lockstep-Lanczos SLQ
+  //      log-determinant pay one covariance sweep per iteration instead of
+  //      one per right-hand side.
+  //   2. R is symmetric (R_ij = R_ji): looping over unordered pairs i<j and
+  //      writing BOTH out.row(i) and out.row(j) from one cov() call halves
+  //      the covariance evaluations vs. an i,j-independent double loop.
+  //   3. The (d,)-sized delta vector cov() expects doesn't need reallocating
+  //      per pair -- one reusable buffer per thread suffices, and raw
+  //      memptr() indexing avoids armadillo subview overhead entirely.
+  // Accumulating into out.row(j) from whichever i<j is currently being
+  // processed is a write-write hazard under parallelization: give each
+  // thread its own O(n*k) accumulator and sum them once at the end.
+  const double* Xt_mem = Xt.memptr();
+  // The operator is R + nugget I: the jitter of the objective, at least
+  // num_nugget (fit_impl). R alone is not positive definite in floating point
+  // when cond(R) reaches 1/eps, which CG (and the log of its spectrum) cannot
+  // survive. Same floor as the preconditioner's (D_pc below).
+  const double nugget = (diag < 0.0) ? m_chol_jitter : diag;
+  auto RmulBatched = [Xt_mem, &theta, &cov, n, dimX, nugget, &dense, &R_dense](const arma::mat& V) -> arma::mat {
+    if (dense)
+      return R_dense * V + nugget * V;  // BLAS-3, R materialized once below
+    // diag of R is 1: V plus the off-diagonal terms, each R_ij evaluated once
+    // (CGMatvec.hpp: fixed strips, result independent of the threads)
+    arma::mat out = libKriging::detail::symmetric_pair_sum(
+        n, dimX, V.n_cols, [&](arma::uword i, arma::uword j, arma::vec& dx, arma::mat& acc) {
+          libKriging::detail::pair_delta(Xt_mem, dimX, i, j, dx.memptr());
+          const double c = cov(dx, theta);
+          for (arma::uword col = 0; col < V.n_cols; ++col) {
+            acc.at(i, col) += c * V.at(j, col);
+            acc.at(j, col) += c * V.at(i, col);
+          }
+        });
+    out += (1.0 + nugget) * V;
+    return out;
+  };
+
+  // Opt-in Nystrom preconditioner (method "cg(rank)", rank > 0),
+  // same principle as predict method "cg"'s: rebuilt at the CURRENT theta on every
+  // call (unlike predict method "cg", which only ever precondition-solves at one
+  // fixed, already-fitted m_theta) but over the FIXED landmark set chosen
+  // once in make_cg_precond_landmarks -- keeping the preconditioner,
+  // and hence the CG-converged objective/gradient, smooth in theta.
+  std::unique_ptr<LinearAlgebra::WoodburyFactorization> woodbury_pc;
+  double logdetP_pc = 0.0;  // log|P| for the preconditioner P = D + U U' (0 when not preconditioning)
+  if (m_cg_precond_rank > 0) {
+    const arma::mat X_land = m_X.rows(m_cg_precond_landmarks);
+    arma::mat R_ss(m_cg_precond_landmarks.n_elem, m_cg_precond_landmarks.n_elem, arma::fill::none);
+    LinearAlgebra::covMat_sym_X(&R_ss, X_land.t(), theta, cov, /*factor=*/1.0, KrigingImpl::ones);
+    arma::mat R_ns(n, m_cg_precond_landmarks.n_elem, arma::fill::none);
+    LinearAlgebra::covMat_rect(&R_ns, Xt, X_land.t(), theta, cov, /*factor=*/1.0);
+    R_ss.diag() += LinearAlgebra::num_nugget;
+    const arma::mat L_ss = arma::chol(R_ss, "lower");
+    const arma::mat U_pc = arma::trans(LinearAlgebra::solve_lower(L_ss, R_ns.t()));
+    const arma::vec captured = arma::sum(arma::square(U_pc), 1);
+    // P = U U' + delta I with a CONSTANT delta (mean residual variance), not the
+    // pointwise residual: that one is ~num_nugget at the landmarks and orders of
+    // magnitude larger elsewhere, so that the rounding of R (n*eps, times
+    // 1/min(D) in the whitened operator) exceeds the smallest eigenvalues
+    // (~num_nugget/max(D)): not positive definite, CG diverges. With delta I both
+    // scale as 1/delta and the operator stays positive definite.
+    const arma::vec D_pc(n, arma::fill::value(std::max(nugget, arma::mean(arma::clamp(1.0 - captured, 0.0, 1.0)))));
+    // Factor the Woodbury correction ONCE here (O(n*k^2 + k^3)) and reuse it
+    // for the log-determinant and the whitening of the solves below
+    // (O(n*k) per column and per iteration)
+    woodbury_pc = std::make_unique<LinearAlgebra::WoodburyFactorization>(U_pc, D_pc);
+    // Exact log|P| via the matrix-determinant lemma -- added back to the
+    // preconditioned SLQ estimate of log|P^-1 R| to recover log|R| (item 4).
+    logdetP_pc = LinearAlgebra::woodbury_logdet(U_pc, D_pc);
+  }
+
+  // GPU-accelerated CG solve when built with -DENABLE_CUDA_CG=ON or
+  // -DENABLE_HIP_CG=ON, a device is available at runtime, and the
+  // kernel has a device-side implementation (see CudaLinearAlgebraKernel.cu
+  // / HipLinearAlgebraKernel.hip.cpp). The Nystrom/Woodbury CG
+  // preconditioner (woodbury_pc above) DOES run on every GPU backend here
+  // -- each one's conjugateGradient() takes the same U()/Dinv()/McholLower()
+  // factors as the CPU path and applies them device-side (see e.g.
+  // CudaLinearAlgebraKernel.cu's precond_apply_kernel) -- what does NOT
+  // (yet) happen on the GPU is preconditioning the SLQ log-determinant
+  // itself: that needs the whitened Rtilde = L^-1 R L^-T matvec, built just
+  // below from whichever rmulBatched got bound here plus the CPU-side
+  // (thin, O(n*k)) whitenL/whitenLt wrap -- see the logdetR dispatch after
+  // this block. CUDA is tried first when both are compiled in (won't happen
+  // in practice -- a machine has one vendor's GPU or the other -- but
+  // there's no reason to forbid it). Falls back to the CPU RmulBatched-based
+  // LinearAlgebra::conjugateGradientBatched otherwise.
+  // GPU dispatch for the whole CG path, expressed as backend-agnostic
+  // std::function objects so a new backend is one localised #ifdef block
+  // instead of an extra branch in every call site. All three (the CG solve,
+  // the SLQ log-determinant / Hutchinson-trace batched R*V matvec, the
+  // dR/dtheta matvec) run on the SAME device queue; `slq_on_gpu` gates the
+  // SLQ term and the gradient trace below, `gpuCgSolve` the CG solves.
+  bool slq_on_gpu = false;
+  std::unique_lock<std::mutex> gpu_lock(libKriging::detail::gpu_backend_mutex(), std::defer_lock);
+  if (libKriging::detail::cg_on_gpu(m_covType, woodbury_pc != nullptr))
+    gpu_lock.lock();  // until the end of the evaluation
+  // Set only inside the CUDA/HIP/Metal-specific binds below (unlike
+  // slq_on_gpu, which any of CUDA/HIP/SYCL/Metal can set): gate the fully
+  // device-resident SLQ Lanczos path (LinearAlgebraCuda/Hip/Metal's
+  // stochasticLogDetBatched). CUDA and HIP additionally fuse the mBCG
+  // [F|y|probes] CG solves (slq_on_cuda/slq_on_hip gate that below too);
+  // Metal has device-resident Lanczos but not that CG fusion yet, so
+  // slq_on_metal only gates the logdetR branch just below, and Metal keeps
+  // using the two-separate-CG-calls path via slq_on_gpu / the generic
+  // cgSolve lambda like SYCL does.
+  bool slq_on_cuda = false;
+  bool slq_on_hip = false;
+  bool slq_on_metal = false;
+  arma::uword gpu_max_dimx = 0;
+  arma::uword gpu_cg_n_unconverged = 0;  // added to n_unconverged_out below
+  // R^-1 * B (preconditioned iff woodbury_pc); x0, when non-null, warm-starts
+  // the solve (see LinearAlgebraCuda::conjugateGradient's X0 -- currently
+  // honored on the CUDA backend only, accepted-and-ignored on HIP/SYCL/Metal).
+  std::function<arma::mat(const arma::mat&, double, const arma::mat*)> gpuCgSolve;
+  std::function<arma::mat(const arma::mat&)> rmulBatched;   // R * V
+  std::function<arma::mat(const arma::mat&)> dRmulBatched;  // [dR/dtheta_k . V]_k, n x (d*ncols)
+#define LK_CG_GPU_BIND(NS)                                                                        \
+  do {                                                                                            \
+    slq_on_gpu = true;                                                                            \
+    gpu_max_dimx = static_cast<arma::uword>(NS::kMaxDimX);                                        \
+    gpuCgSolve = [&](const arma::mat& B, double tol, const arma::mat* x0) {                       \
+      arma::uword n_unconv = 0;                                                                   \
+      arma::mat sol = woodbury_pc ? NS::conjugateGradient(Xt,                                     \
+                                                          theta,                                  \
+                                                          m_covType,                              \
+                                                          B,                                      \
+                                                          max_iter,                               \
+                                                          tol,                                    \
+                                                          woodbury_pc->U(),                       \
+                                                          woodbury_pc->Dinv(),                    \
+                                                          woodbury_pc->McholLower(),              \
+                                                          &n_unconv,                              \
+                                                          x0,                                     \
+                                                          nugget)                                 \
+                                  : NS::conjugateGradient(Xt,                                     \
+                                                          theta,                                  \
+                                                          m_covType,                              \
+                                                          B,                                      \
+                                                          max_iter,                               \
+                                                          tol,                                    \
+                                                          arma::mat(),                            \
+                                                          arma::vec(),                            \
+                                                          arma::mat(),                            \
+                                                          &n_unconv,                              \
+                                                          x0,                                     \
+                                                          nugget);                                \
+      gpu_cg_n_unconverged += n_unconv;                                                           \
+      return sol;                                                                                 \
+    };                                                                                            \
+    rmulBatched = [&](const arma::mat& V) { return NS::rmulBatched(Xt, theta, m_covType, V); };   \
+    dRmulBatched = [&](const arma::mat& V) { return NS::dRmulBatched(Xt, theta, m_covType, V); }; \
+  } while (0)
+#ifdef LIBKRIGING_USE_CUDA_CG
+  if (LinearAlgebraCuda::enabled() && LinearAlgebraCuda::supports(m_covType)) {
+    LK_CG_GPU_BIND(LinearAlgebraCuda);
+    slq_on_cuda = true;
+  }
+#endif
+#ifdef LIBKRIGING_USE_HIP_CG
+  if (!slq_on_gpu && LinearAlgebraHip::enabled() && LinearAlgebraHip::supports(m_covType)) {
+    LK_CG_GPU_BIND(LinearAlgebraHip);
+    slq_on_hip = true;
+  }
+#endif
+#ifdef LIBKRIGING_USE_SYCL_CG
+  if (!slq_on_gpu && LinearAlgebraSycl::enabled() && LinearAlgebraSycl::supports(m_covType))
+    LK_CG_GPU_BIND(LinearAlgebraSycl);
+#endif
+#ifdef LIBKRIGING_USE_METAL_CG
+  // Metal is single precision: its rounding (1e-7) hides the num_nugget floor
+  // (1e-10) the whitened operator needs to be positive definite -> CPU
+  if (!slq_on_gpu && !woodbury_pc && LinearAlgebraMetal::enabled() && LinearAlgebraMetal::supports(m_covType)) {
+    LK_CG_GPU_BIND(LinearAlgebraMetal);
+    slq_on_metal = true;
+  }
+#endif
+#undef LK_CG_GPU_BIND
+
+  // Materialize the dense fast-path operators (see the R_dense declaration
+  // above) when the CPU path will run them -- skipped entirely if a GPU
+  // backend is bound (it has its own device matvecs).
+  if (!slq_on_gpu) {
+    // host-memory budget (LinearAlgebra::set_cg_dense_max_mb)
+    const std::size_t budget_mb = static_cast<std::size_t>(LinearAlgebra::get_cg_dense_max_mb());
+    const bool want_dR = (grad_out != nullptr);
+    const double blocks = 1.0 + (want_dR ? static_cast<double>(dimX) : 0.0);
+    const double need_mb = blocks * static_cast<double>(n) * static_cast<double>(n) * 8.0 / (1024.0 * 1024.0);
+    if (budget_mb > 0 && need_mb <= static_cast<double>(budget_mb))
+      dense = build_separable_cov(m_covType, Xt, theta, R_dense, want_dR ? &dR_dense : nullptr);
+  }
+
+  arma::uword cpu_cg_n_unconverged = 0;
+  auto cgSolve = [&](const arma::mat& B, double tol, const arma::mat* x0 = nullptr) -> arma::mat {
+    if (gpuCgSolve)
+      return gpuCgSolve(B, tol, x0);  // honored on CUDA; accepted-and-ignored on HIP/SYCL/Metal for now
+    arma::uword n_unconv = 0;
+    arma::mat sol = LinearAlgebra::conjugateGradientBatched(RmulBatched, B, max_iter, tol, nullptr, &n_unconv, x0);
+    cpu_cg_n_unconverged += n_unconv;
+    return sol;
+  };
+
+  // One batched CG call solves R^-1 * [F | y] together (F has p <= a few
+  // columns): p+1 right-hand sides sharing the same matvec, each an
+  // independent Krylov solve (no block-CG subspace sharing, but far cheaper
+  // than p+1 separate O(n^3) factorizations either way).
+  //
+  // When a gradient is wanted, fuse this solve with the probe solve below
+  // (plan item #5, phase A -- see docs/dev/CGPerformance.md) instead of running them as two separate CG
+  // calls: [F|y|probes] shares ONE matvec-per-iteration loop, each column
+  // still freezing independently at its OWN tolerance
+  // (m_cg_tol for F/y, the looser m_cg_probes_tol for
+  // probes -- LinearAlgebraCuda/Hip/Metal::conjugateGradient's tol is
+  // per-column), so the result is bit-identical to what two separate calls
+  // would have produced, just without paying kernel-launch/host-sync
+  // overhead twice. CUDA, HIP and Metal for now (mirrors slq_on_cuda/
+  // slq_on_hip/slq_on_metal's scoping just above): SYCL keeps the
+  // two-separate-calls path below via the generic cgSolve lambda, which
+  // only has a scalar-tol overload on that backend.
+  arma::mat RinvFY;
+  arma::mat W;        // left vectors of the gradient's trace estimate (R^-1 * probes without preconditioner)
+  arma::mat W_right;  // right vectors: trace ~ mean_p W.col(p)' dR W_right.col(p)
+  bool fused_probes_solved = false;
+  const auto matvec = [&](const arma::mat& V) -> arma::mat {
+    return slq_on_gpu ? arma::mat(rmulBatched(V) + nugget * V) : RmulBatched(V);
+  };
+  if (woodbury_pc) {
+    // Solves in the whitened coordinates of the preconditioner P = L L':
+    //   Rt = L^-1 R L^-T,  Rt (L^T x) = L^-1 b.
+    // Equivalent to preconditioned CG on R in exact arithmetic, but
+    //  - the residual is measured in the whitened norm, i.e. relative to the
+    //    quantity wanted (b' R^-1 b), whereas |b - R x| / |b| says nothing about
+    //    the components of b on the small eigenvalues of R;
+    //  - the probes z are drawn in these coordinates:
+    //      trace(R^-1 dR) = trace(Rt^-1 L^-1 dR L^-T) = E[(L^-T Rt^-1 z)' dR (L^-T z)].
+    //    The estimate z' R^-1 dR z has the same expectation, but R^-1 dR is far
+    //    from symmetric: its standard deviation grows with cond(R) and exceeds
+    //    the trace itself, even with exact solves (n=1000, d=2: 1e4 for a trace of 5e2).
+    const bool grad = (grad_out != nullptr);
+    const arma::uword nfy = m_F.n_cols + 1;
+    arma::mat Bt = woodbury_pc->whitenL(arma::join_rows(m_F, m_y));
+    // Round-off floor of the whitened residual: eps * |L^-T|^2, estimated on the probes
+    const arma::mat LtZ = woodbury_pc->whitenLt(m_cg_probes);
+    const double tol_floor = 10.0 * arma::datum::eps * std::sqrt(static_cast<double>(n)) * arma::accu(arma::square(LtZ))
+                             / static_cast<double>(LtZ.n_elem);
+    arma::vec tols(nfy, arma::fill::value(std::max(m_cg_tol, tol_floor)));
+    const bool fy_x0_ok = RinvFY_x0 != nullptr && RinvFY_x0->n_rows == n && RinvFY_x0->n_cols == nfy;
+    arma::mat X0 = fy_x0_ok ? woodbury_pc->unwhitenLt(*RinvFY_x0) : arma::mat(n, nfy, arma::fill::zeros);
+    if (grad) {
+      Bt = arma::join_rows(Bt, m_cg_probes);
+      tols = arma::join_cols(tols, arma::vec(nprobe, arma::fill::value(std::max(m_cg_probes_tol, tol_floor))));
+      const bool w_x0_ok = W_x0 != nullptr && W_x0->n_rows == n && W_x0->n_cols == nprobe;
+      X0 = arma::join_rows(X0, w_x0_ok ? woodbury_pc->unwhitenLt(*W_x0) : arma::mat(n, nprobe, arma::fill::zeros));
+    }
+    const auto RtMul
+        = [&](const arma::mat& V) -> arma::mat { return woodbury_pc->whitenL(matvec(woodbury_pc->whitenLt(V))); };
+    arma::uword n_unconv = 0;
+    const arma::mat sol = woodbury_pc->whitenLt(
+        LinearAlgebra::conjugateGradientBatched(RtMul, Bt, max_iter, tols, nullptr, &n_unconv, &X0));
+    cpu_cg_n_unconverged += n_unconv;
+    RinvFY = sol.head_cols(nfy);
+    if (grad) {
+      W = sol.tail_cols(nprobe);
+      W_right = LtZ;
+      fused_probes_solved = true;
+    }
+  } else
+#ifdef LIBKRIGING_USE_CUDA_CG
+      if (slq_on_cuda && grad_out != nullptr) {
+    const arma::mat FYP = arma::join_rows(m_F, m_y, m_cg_probes);
+    arma::vec tol_fused(FYP.n_cols);
+    tol_fused.head(m_F.n_cols + 1).fill(m_cg_tol);
+    tol_fused.tail(nprobe).fill(m_cg_probes_tol);
+    arma::uword n_unconv = 0;
+    const arma::mat sol = woodbury_pc ? LinearAlgebraCuda::conjugateGradient(Xt,
+                                                                             theta,
+                                                                             m_covType,
+                                                                             FYP,
+                                                                             max_iter,
+                                                                             tol_fused,
+                                                                             woodbury_pc->U(),
+                                                                             woodbury_pc->Dinv(),
+                                                                             woodbury_pc->McholLower(),
+                                                                             &n_unconv,
+                                                                             nullptr,
+                                                                             nugget)
+                                      : LinearAlgebraCuda::conjugateGradient(Xt,
+                                                                             theta,
+                                                                             m_covType,
+                                                                             FYP,
+                                                                             max_iter,
+                                                                             tol_fused,
+                                                                             arma::mat(),
+                                                                             arma::vec(),
+                                                                             arma::mat(),
+                                                                             &n_unconv,
+                                                                             nullptr,
+                                                                             nugget);
+    gpu_cg_n_unconverged += n_unconv;
+    RinvFY = sol.head_cols(m_F.n_cols + 1);
+    W = sol.tail_cols(nprobe);
+    fused_probes_solved = true;
+  } else
+#endif
+#ifdef LIBKRIGING_USE_HIP_CG
+      if (slq_on_hip && grad_out != nullptr) {
+    const arma::mat FYP = arma::join_rows(m_F, m_y, m_cg_probes);
+    arma::vec tol_fused(FYP.n_cols);
+    tol_fused.head(m_F.n_cols + 1).fill(m_cg_tol);
+    tol_fused.tail(nprobe).fill(m_cg_probes_tol);
+    arma::uword n_unconv = 0;
+    const arma::mat sol = woodbury_pc ? LinearAlgebraHip::conjugateGradient(Xt,
+                                                                            theta,
+                                                                            m_covType,
+                                                                            FYP,
+                                                                            max_iter,
+                                                                            tol_fused,
+                                                                            woodbury_pc->U(),
+                                                                            woodbury_pc->Dinv(),
+                                                                            woodbury_pc->McholLower(),
+                                                                            &n_unconv,
+                                                                            nullptr,
+                                                                            nugget)
+                                      : LinearAlgebraHip::conjugateGradient(Xt,
+                                                                            theta,
+                                                                            m_covType,
+                                                                            FYP,
+                                                                            max_iter,
+                                                                            tol_fused,
+                                                                            arma::mat(),
+                                                                            arma::vec(),
+                                                                            arma::mat(),
+                                                                            &n_unconv,
+                                                                            nullptr,
+                                                                            nugget);
+    gpu_cg_n_unconverged += n_unconv;
+    RinvFY = sol.head_cols(m_F.n_cols + 1);
+    W = sol.tail_cols(nprobe);
+    fused_probes_solved = true;
+  } else
+#endif
+#ifdef LIBKRIGING_USE_METAL_CG
+      if (slq_on_metal && grad_out != nullptr) {
+    // Same mBCG [F|y|probes] fusion as the CUDA/HIP branches above, now
+    // that LinearAlgebraMetal::conjugateGradient also takes a per-column
+    // tol vector (see its doc comment) -- one Krylov pass instead of two
+    // separate CG calls (this + the plain-cgSolve probes solve below).
+    const arma::mat FYP = arma::join_rows(m_F, m_y, m_cg_probes);
+    arma::vec tol_fused(FYP.n_cols);
+    tol_fused.head(m_F.n_cols + 1).fill(m_cg_tol);
+    tol_fused.tail(nprobe).fill(m_cg_probes_tol);
+    arma::uword n_unconv = 0;
+    const arma::mat sol = woodbury_pc ? LinearAlgebraMetal::conjugateGradient(Xt,
+                                                                              theta,
+                                                                              m_covType,
+                                                                              FYP,
+                                                                              max_iter,
+                                                                              tol_fused,
+                                                                              woodbury_pc->U(),
+                                                                              woodbury_pc->Dinv(),
+                                                                              woodbury_pc->McholLower(),
+                                                                              &n_unconv,
+                                                                              nullptr,
+                                                                              nugget)
+                                      : LinearAlgebraMetal::conjugateGradient(Xt,
+                                                                              theta,
+                                                                              m_covType,
+                                                                              FYP,
+                                                                              max_iter,
+                                                                              tol_fused,
+                                                                              arma::mat(),
+                                                                              arma::vec(),
+                                                                              arma::mat(),
+                                                                              &n_unconv,
+                                                                              nullptr,
+                                                                              nugget);
+    gpu_cg_n_unconverged += n_unconv;
+    RinvFY = sol.head_cols(m_F.n_cols + 1);
+    W = sol.tail_cols(nprobe);
+    fused_probes_solved = true;
+  } else
+#endif
+  {
+    const arma::mat FY = arma::join_rows(m_F, m_y);
+    const bool fy_x0_ok = RinvFY_x0 != nullptr && RinvFY_x0->n_rows == FY.n_rows && RinvFY_x0->n_cols == FY.n_cols;
+    RinvFY = cgSolve(FY, m_cg_tol, fy_x0_ok ? RinvFY_x0 : nullptr);
+  }
+  if (RinvFY_out != nullptr)
+    *RinvFY_out = RinvFY;
+  const arma::mat RinvF = RinvFY.head_cols(m_F.n_cols);
+  const arma::vec Rinvy = RinvFY.col(RinvFY.n_cols - 1);
+
+  const arma::mat A = m_F.t() * RinvF;
+  const arma::vec b = m_F.t() * Rinvy;
+  const arma::vec beta = arma::solve(A, b, arma::solve_opts::likely_sympd);
+
+  const arma::vec e = m_y - m_F * beta;
+  const arma::vec x = Rinvy - RinvF * beta;  // Rinv is linear: Rinv(y - F*beta) = Rinv*y - Rinv*F*beta
+  const double SSE = arma::dot(e, x);
+  const double sigma2 = SSE / n;
+
+  // log|R| via SLQ, run through the SAME batched matvec engine as the solves
+  // (RmulBatched on the CPU, rmulBatched on the GPU): a reorthogonalized
+  // Lanczos advancing all nprobe probes in lockstep, so it pays ONE
+  // covariance sweep per Lanczos step instead of nprobe (what the old scalar
+  // stochasticLogDet did). Raw CG-scalar mBCG fusion was tried and dropped:
+  // without full reorthogonalization the reconstructed tridiagonal loses
+  // accuracy as cond(R) grows with n. With a Nystrom preconditioner the
+  // Lanczos runs on the symmetric whitened Rtilde = L^-1 R L^-T (L L' = P) --
+  // whose SLQ estimate is log|R| - log|P| -- so preconditioning tightens the
+  // log-determinant, not just the CG solves (log|P| added back exactly).
+  double logdetR;
+  if (slq_on_cuda && !woodbury_pc) {
+    // Fully device-resident Lanczos (see
+    // LinearAlgebraCuda::stochasticLogDetBatched's doc comment): every
+    // probe's Krylov history stays on the GPU for the whole recurrence
+    // instead of round-tripping through rmulBatched once per step for the
+    // host to do reorthogonalization/bookkeeping in Armadillo. Same
+    // estimator/numerics as the branches below, just without the
+    // host<->device ping-pong -- scoped to the unpreconditioned case for
+    // now (see that function's doc comment for why).
+#ifdef LIBKRIGING_USE_CUDA_CG
+    logdetR = LinearAlgebraCuda::stochasticLogDetBatched(Xt, theta, m_covType, m_cg_lanczos_steps, m_cg_probes, nugget);
+#else
+    logdetR = 0.0;  // unreachable: slq_on_cuda is only ever set true inside a CUDA build
+#endif
+  } else if (slq_on_hip && !woodbury_pc) {
+    // Same device-resident Lanczos as the CUDA branch above, on the HIP
+    // backend (LinearAlgebraHip::stochasticLogDetBatched) -- see that
+    // function's doc comment.
+#ifdef LIBKRIGING_USE_HIP_CG
+    logdetR = LinearAlgebraHip::stochasticLogDetBatched(Xt, theta, m_covType, m_cg_lanczos_steps, m_cg_probes, nugget);
+#else
+    logdetR = 0.0;  // unreachable: slq_on_hip is only ever set true inside a HIP build
+#endif
+  } else if (slq_on_metal && !woodbury_pc) {
+    // Same device-resident Lanczos as the CUDA/HIP branches above, on the
+    // Metal backend (LinearAlgebraMetal::stochasticLogDetBatched) -- see
+    // that function's doc comment.
+#ifdef LIBKRIGING_USE_METAL_CG
+    logdetR
+        = LinearAlgebraMetal::stochasticLogDetBatched(Xt, theta, m_covType, m_cg_lanczos_steps, m_cg_probes, nugget);
+#else
+    logdetR = 0.0;  // unreachable: slq_on_metal is only ever set true inside a Metal build
+#endif
+  } else if (woodbury_pc) {
+    // log|R| = log|P| + log|Rt|, SLQ on the operator of the solves above; the
+    // matvec runs on the GPU backend if one is bound, the O(n*k) whitening on
+    // the host.
+    auto RtildeMulBatched
+        = [&](const arma::mat& V) -> arma::mat { return woodbury_pc->whitenL(matvec(woodbury_pc->whitenLt(V))); };
+    logdetR = logdetP_pc
+              + LinearAlgebra::stochasticLogDetBatched(RtildeMulBatched, n, nprobe, m_cg_lanczos_steps, m_cg_probes);
+  } else if (slq_on_gpu) {
+    logdetR = LinearAlgebra::stochasticLogDetBatched(matvec, n, nprobe, m_cg_lanczos_steps, m_cg_probes);
+  } else {
+    logdetR = LinearAlgebra::stochasticLogDetBatched(RmulBatched, n, nprobe, m_cg_lanczos_steps, m_cg_probes);
+  }
+
+  // W = R^-1 * probes, only needed for the gradient's Hutchinson trace
+  // (preconditioned batched CG when a Nystrom preconditioner is enabled).
+  // Already solved above as part of the fused [F|y|probes] CG call when
+  // fused_probes_solved; otherwise solved here on its own, using its OWN
+  // tolerance (m_cg_probes_tol): this
+  // solve only feeds a stochastic trace estimate, which has much more
+  // slack than the [F|y] solve above (see the member's doc comment and the
+  // docs/dev/CGPerformance.md) -- this CG's iteration count grows
+  // far faster with n than [F|y]'s, because the isotropic Rademacher
+  // probes carry energy on R's whole spectrum while [F|y] is smooth and
+  // lives mostly in R's dominant modes).
+  if (grad_out != nullptr && !fused_probes_solved) {
+    const bool w_x0_ok = W_x0 != nullptr && W_x0->n_rows == m_cg_probes.n_rows && W_x0->n_cols == m_cg_probes.n_cols;
+    W = cgSolve(m_cg_probes, m_cg_probes_tol, w_x0_ok ? W_x0 : nullptr);
+  }
+  if (W_out != nullptr && grad_out != nullptr)
+    *W_out = W;
+
+  if (beta_out != nullptr)
+    *beta_out = beta;
+  if (sigma2_out != nullptr)
+    *sigma2_out = sigma2;
+
+  if (grad_out != nullptr) {
+    // Envelope theorem (beta_hat/sigma2_hat's own theta-dependence doesn't
+    // contribute at their profiled values -- same principle as
+    // _logLikelihoodVecchia/_logLikelihoodNystrom):
+    //   d(ll)/d(theta_k) = 0.5*(x' dR/dtheta_k x / sigma2 - trace(Rinv dR/dtheta_k))
+    // trace(Rinv dR/dtheta_k) is a Hutchinson estimate sharing the SAME
+    // probes as the log-determinant: w_p = Rinv*z_p (one batched CG call
+    // for all probes at once), then trace_k ~= mean_p( w_p . (dR/dtheta_k * z_p) ).
+    const arma::uword d = _theta.n_elem;
+    grad_out->set_size(d);
+
+    // dR/dtheta_k applied to a WHOLE block V (n x k) for ALL d dimensions at
+    // once: one O(n^2/2) pass over unordered pairs (i,j), each evaluating
+    // cov() and the full d-length _DlnCovDtheta() ONCE and applying the
+    // result to every column of V and every theta dimension. Output layout
+    // matches the GPU dRmulBatched: column (c*d + kk) is dR/dtheta_kk .
+    // V.col(c). Mirrors RmulBatched's per-thread accumulator / symmetric /
+    // raw-memptr / schedule(static,1) pattern (see its comment).
+    auto dRmulBatched_cpu
+        = [Xt_mem, &theta, &cov, this, n, dimX, d, &dense, &dR_dense](const arma::mat& V) -> arma::mat {
+      const arma::uword k = V.n_cols;
+      if (dense && dR_dense.size() == d) {
+        arma::mat out(n, d * k, arma::fill::none);
+        for (arma::uword kk = 0; kk < d; ++kk) {
+          const arma::mat Mk = dR_dense[kk] * V;  // n x k, BLAS-3
+          for (arma::uword col = 0; col < k; ++col)
+            out.col(col * d + kk) = Mk.col(col);
+        }
+        return out;
+      }
+      return libKriging::detail::symmetric_pair_sum(
+          n, dimX, d * k, [&](arma::uword i, arma::uword j, arma::vec& dx, arma::mat& acc) {
+            libKriging::detail::pair_delta(Xt_mem, dimX, i, j, dx.memptr());
+            const double c = cov(dx, theta);
+            const arma::vec dlncov = _DlnCovDtheta(dx, theta);  // all d components, ONE call
+            for (arma::uword col = 0; col < k; ++col) {
+              const double vj = V.at(j, col);
+              const double vi = V.at(i, col);
+              for (arma::uword kk = 0; kk < d; ++kk) {
+                const double cd = c * dlncov.at(kk);
+                acc.at(i, col * d + kk) += cd * vj;
+                acc.at(j, col * d + kk) += cd * vi;
+              }
+            }
+          });
+    };
+
+    arma::rowvec term1(d, arma::fill::zeros);
+    arma::rowvec trace(d, arma::fill::zeros);
+
+    // One batched dR/dtheta matvec on [x | probe_0 | ... | probe_{nprobe-1}]
+    // (GPU device call when available, else the batched CPU closure above):
+    // column (c*d + kk) is dR/dtheta_kk . column_c. The small dot products
+    // against x and W stay on the host. term1 feeds x' dR/dtheta x / sigma2;
+    // the probe columns feed the Hutchinson trace estimate.
+    const arma::mat B_grad = arma::join_rows(x, W_right.is_empty() ? m_cg_probes : W_right);  // n x (1 + nprobe)
+    const bool dR_on_gpu = static_cast<bool>(dRmulBatched) && dimX == d && d <= gpu_max_dimx;
+    const arma::mat Og = dR_on_gpu ? dRmulBatched(B_grad) : dRmulBatched_cpu(B_grad);  // n x (d*(1+nprobe))
+    for (arma::uword kk = 0; kk < d; ++kk)
+      term1(kk) = arma::dot(x, Og.col(0 * d + kk));
+    for (arma::uword p = 0; p < nprobe; ++p)
+      for (arma::uword kk = 0; kk < d; ++kk)
+        trace(kk) += arma::dot(W.col(p), Og.col((p + 1) * d + kk));
+    trace /= static_cast<double>(nprobe);
+
+    for (arma::uword kk = 0; kk < d; ++kk)
+      (*grad_out)(kk) = 0.5 * (term1(kk) / sigma2 - trace(kk));
+  }
+
+  if (n_unconverged_out != nullptr)
+    *n_unconverged_out = cpu_cg_n_unconverged + gpu_cg_n_unconverged;
+
+  return -0.5 * (n * std::log(2 * M_PI * sigma2) + logdetR + n);
+}
+
+LIBKRIGING_EXPORT std::tuple<double, arma::vec> Kriging::logLikelihoodCGFun(const arma::vec& theta, bool return_grad) {
+  libKriging::detail::BudgetScope budget_scope(m_X.n_rows);  // BLAS at the thread budget for the call
+  if (m_cg_nprobe == 0)
+    throw std::runtime_error("logLikelihoodCGFun: model was not fitted with method=\"cg\"");
+  if (theta.n_elem != m_X.n_cols)
+    throw std::invalid_argument("logLikelihoodCGFun: expected " + std::to_string(m_X.n_cols) + " theta values, got "
+                                + std::to_string(theta.n_elem));
+  if (m_cg_probes.n_rows != m_X.n_rows)
+    set_cg_spec(parse_cg_method(m_method));  // not stored by save(): rebuilt after load
+  const arma::vec theta_n = gamma_from_original(theta);
+  arma::vec grad;
+  if (return_grad) {
+    grad.set_size(theta_n.n_elem);
+    const double ll
+        = _logLikelihoodCG(
+              theta_n, &grad, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, -1.0, &m_cg_last_unconverged)
+          + ll_offset();
+    grad_to_original(grad);
+    return {ll, grad};
+  }
+  const double ll = _logLikelihoodCG(
+      theta_n, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, -1.0, &m_cg_last_unconverged);
+  return {ll + ll_offset(), grad};
+}
+
+void Kriging::commit_cg() {
+  arma::vec beta_v;
+  double sigma2_v = -1;
+  arma::mat RinvFY_v;
+  const libKriging::detail::CGWarningSilence silence;  // reported by CGFitStats::report
+  _logLikelihoodCG(m_theta,
+                   nullptr,
+                   &beta_v,
+                   &sigma2_v,
+                   nullptr,
+                   &RinvFY_v,
+                   nullptr,
+                   nullptr,
+                   m_model_chol_jitter,
+                   &m_cg_last_unconverged);
+  m_cg_RinvFY_cache = std::move(RinvFY_v);
+  m_cg_RinvFY_cache_theta = m_theta;
+  if (m_est_beta)
+    m_beta = beta_v;
+  if (m_est_sigma2)
+    m_sigma2 = sigma2_v;
+  m_cg_light = true;
+  m_is_empty = true;  // no committed factorization: exact predict / simulate raise
+}
+
+std::tuple<arma::vec, arma::vec> Kriging::predictCG(const arma::mat& X_n, bool return_stdev, const CGSpec& spec) const {
+  if (m_noise_model != NoiseModel::None)
+    throw std::invalid_argument(
+        "predict: method \"cg\" is not implemented for Nugget/Heterogeneous noise models; use method "
+        "\"exact\"");
+  if (m_X.n_rows == 0)
+    throw std::runtime_error("predict: model is not fitted");
+  const arma::uword n = m_X.n_rows;
+  // The predictor needs a tighter CG tolerance than the likelihood, whose SLQ
+  // term dominates its error; the stdev solves run at its square root
+  // (predictCG_impl). An automatic rank is a request the impl may drop
+  // (LinearAlgebra::cg_auto_precond).
+  return predictCG_impl(X_n,
+                        return_stdev,
+                        spec.cg_max_iter_mult * n,
+                        spec.predict_cg_tol,
+                        !spec.auto_rank && spec.precond_rank > 0,
+                        spec.predict_rank(n),
+                        {},
+                        cg_cache_valid() ? &m_cg_RinvFY_cache : nullptr);
+}
+
+struct Kriging::CGFitStats {
+  std::atomic<unsigned long> evaluations{0};
+  std::atomic<unsigned long> unconverged{0};
+  // One message per fit, committed model included, instead of one per evaluation
+  void report(bool commit_converged) const {
+    if ((unconverged == 0 && commit_converged) || !LinearAlgebra::get_cg_warning())
+      return;
+    arma::cout << "[WARNING] fit (method cg): CG did not converge in ";
+    if (unconverged > 0)
+      arma::cout << unconverged << " of " << evaluations << " evaluations of the log-likelihood"
+                 << (commit_converged ? "" : " and in the final model");
+    else
+      arma::cout << "the final model";
+    arma::cout << "; theta and the predictions may be inaccurate. Consider a higher preconditioner rank (method "
+                  "\"cg(rank)\"), or disable this warning with LinearAlgebra::set_cg_warning(false)."
+               << arma::endl;
+  }
+};
+
+void Kriging::updateCG(const arma::vec& y_u, const arma::mat& X_u, bool refit) {
+  if (y_u.n_elem != X_u.n_rows)
+    throw std::runtime_error("Dimension of new data should be the same:\n X: (" + std::to_string(X_u.n_rows) + "x"
+                             + std::to_string(X_u.n_cols) + "), y: (" + std::to_string(y_u.n_elem) + ")");
+  if (X_u.n_cols != m_X.n_cols)
+    throw std::runtime_error("Dimension of new data should be the same:\n X: (...x" + std::to_string(m_X.n_cols)
+                             + "), new X: (...x" + std::to_string(X_u.n_cols) + ")");
+
+  arma::mat Xn_u = X_u;
+  Xn_u.each_row() -= m_centerX;
+  Xn_u.each_row() /= m_scaleX;
+  const arma::vec yn_u = (y_u - m_centerY) / m_scaleY;
+
+  // CG warm start: the previous R^-1 [F | y], zero-padded for the new rows
+  const arma::uword n_u = X_u.n_rows;
+  arma::mat RinvFY_x0;
+  const bool have_warm_start = cg_cache_valid();
+  if (have_warm_start)
+    RinvFY_x0 = arma::join_cols(m_cg_RinvFY_cache, arma::mat(n_u, m_cg_RinvFY_cache.n_cols, arma::fill::zeros));
+
+  // probes, automatic rank and landmarks are those of a fit on the extended
+  // data, as rebuilt when the model is loaded from a file
+  m_X = arma::join_cols(m_X, Xn_u);
+  m_y = arma::join_cols(m_y, yn_u);
+  m_F = Trend::regressionModelMatrix(m_regmodel, m_X);
+  make_cg_probes();
+  if (m_method == "cg")
+    m_cg_precond_rank = CGSpec{}.fit_rank(m_X.n_rows);
+  if (m_cg_precond_rank > 0)
+    make_cg_precond_landmarks();
+
+  CGFitStats stats;
+  if (refit && m_optim != "none" && m_est_theta) {
+    // Warm restart: single BFGS from the current theta, bounds from the
+    // per-dimension range of the extended data (O(n d), no O(n^2) dX)
+    const FitOfn fit_ofn = make_fit_objective(internal_objective(), &stats);
+    const arma::uword d = m_X.n_cols;
+    const arma::vec maxdX_local = arma::trans(arma::max(m_X, 0) - arma::min(m_X, 0));
+    arma::vec gamma_lower = arma::min(m_theta, Optim::theta_lower_factor * maxdX_local);
+    arma::vec gamma_upper = arma::max(m_theta, Optim::theta_upper_factor * maxdX_local);
+    arma::vec gamma_start = m_theta;
+    if (Optim::reparametrize) {
+      gamma_start = Optim::reparam_to(gamma_start);
+      gamma_lower = Optim::reparam_to(gamma_lower);
+      gamma_upper = Optim::reparam_to(gamma_upper);
+    }
+    // L-BFGS-B does not project its starting point: keep it inside the bounds
+    gamma_lower = arma::min(gamma_lower, gamma_start);
+    gamma_upper = arma::max(gamma_upper, gamma_start);
+
+    lbfgsb::Optimizer optimizer{static_cast<unsigned int>(d)};
+    optimizer.iprint = Optim::log_level - 2;
+    optimizer.max_iter = Optim::max_iteration;
+    optimizer.pgtol = Optim::gradient_tolerance;
+    optimizer.factr = Optim::objective_rel_tolerance / 1E-13;
+    const arma::ivec bounds_type{d, arma::fill::value(2)};
+    optimizer.minimize([&fit_ofn](const arma::vec& vals_inp,
+                                  arma::vec& grad_out) -> double { return fit_ofn(vals_inp, &grad_out, nullptr); },
+                       gamma_start,
+                       gamma_lower.memptr(),
+                       gamma_upper.memptr(),
+                       bounds_type.memptr());
+    m_theta = Optim::reparametrize ? Optim::reparam_from(gamma_start) : gamma_start;
+  }
+
+  arma::vec beta_v;
+  double sigma2_v = -1;
+  const libKriging::detail::CGWarningSilence silence;  // reported below
+  arma::mat RinvFY_new;
+  _logLikelihoodCG(m_theta,
+                   nullptr,
+                   &beta_v,
+                   &sigma2_v,
+                   have_warm_start ? &RinvFY_x0 : nullptr,
+                   &RinvFY_new,
+                   nullptr,
+                   nullptr,
+                   m_model_chol_jitter,
+                   &m_cg_last_unconverged);
+  stats.report(cg_converged());
+  m_cg_RinvFY_cache = std::move(RinvFY_new);
+  m_cg_RinvFY_cache_theta = m_theta;
+  if (m_est_beta)
+    m_beta = beta_v;
+  if (m_est_sigma2)
+    m_sigma2 = sigma2_v;
+}
+
+Kriging::FitOfn Kriging::make_fit_objective(const std::string& objective, CGFitStats* cg_stats) const {
   if (objective == "LL") {
     if (m_noise_model == NoiseModel::Nugget) {
       // d+1 gamma: composite reparam (theta part + alpha part)
@@ -3720,6 +4626,71 @@ Kriging::FitOfn Kriging::make_fit_objective(const std::string& objective) const 
         return -ll;
       };
     }
+  } else if (objective.rfind("LLCG", 0) == 0) {
+    // noise model None only (internal_fit_objective); km_data (the dense
+    // O(n^3) KModel) is never populated, by design.
+    // CG warm start across the optimizer evaluations: each evaluation starts
+    // its solves R^-1 [F | y] and R^-1 probes (fixed probes) from the previous
+    // evaluation's solutions instead of 0. Kept per thread: the multistart
+    // workers evaluate concurrently from different points. Inert for the
+    // result (CG converges to the same solution from any x0), only the
+    // iteration count changes.
+    struct WarmState {
+      std::mutex mu;
+      std::map<std::thread::id, std::pair<arma::mat, arma::mat>> x0;  // (RinvFY, W) per thread
+    };
+    auto warm = std::make_shared<WarmState>();
+    auto eval = [this, warm, cg_stats](const arma::vec& _theta, arma::vec* grad) -> double {
+      std::pair<arma::mat, arma::mat> prev;
+      {
+        std::lock_guard<std::mutex> lock(warm->mu);
+        auto it = warm->x0.find(std::this_thread::get_id());
+        if (it != warm->x0.end())
+          prev = it->second;
+      }
+      arma::mat fy_out, w_out;
+      arma::uword n_unconverged = 0;
+      const libKriging::detail::CGWarningSilence silence;
+      const double ll = this->_logLikelihoodCG(_theta,
+                                               grad,
+                                               nullptr,
+                                               nullptr,
+                                               prev.first.n_elem > 0 ? &prev.first : nullptr,
+                                               &fy_out,
+                                               prev.second.n_elem > 0 ? &prev.second : nullptr,
+                                               &w_out,
+                                               -1.0,
+                                               &n_unconverged);
+      if (cg_stats != nullptr) {
+        ++cg_stats->evaluations;
+        if (n_unconverged > 0)
+          ++cg_stats->unconverged;
+      }
+      if (std::isfinite(ll)) {
+        std::lock_guard<std::mutex> lock(warm->mu);
+        auto& slot = warm->x0[std::this_thread::get_id()];
+        slot.first = std::move(fy_out);
+        if (w_out.n_elem > 0)
+          slot.second = std::move(w_out);
+      }
+      return ll;
+    };
+    if (Optim::reparametrize) {
+      return [eval](const arma::vec& _gamma, arma::vec* grad_out, Kriging::KModel*) {
+        const arma::vec _theta = Optim::reparam_from(_gamma);
+        arma::vec grad;
+        const double ll = eval(_theta, grad_out != nullptr ? &grad : nullptr);
+        if (grad_out != nullptr)
+          *grad_out = -Optim::reparam_from_deriv(_theta, grad);
+        return -ll;
+      };
+    }
+    return [eval](const arma::vec& _gamma, arma::vec* grad_out, Kriging::KModel*) {
+      const double ll = eval(_gamma, grad_out);
+      if (grad_out != nullptr)
+        *grad_out = -*grad_out;
+      return -ll;
+    };
   } else
     throw std::invalid_argument("Unsupported fit objective: " + objective + " (supported are: LL, LOO, LMP)");
 }
@@ -3729,6 +4700,13 @@ namespace {
 std::string canonical_fit_method(const std::string& method) {
   if (method == "exact")
     return method;
+  if (method == "cg" || method.rfind("cg(", 0) == 0) {
+    try {
+      return Kriging::cg_method_string(Kriging::parse_cg_method(method));
+    } catch (const std::invalid_argument& e) {
+      throw std::invalid_argument(std::string("fit: ") + e.what());
+    }
+  }
   for (const char* name : {"vecchia", "nystrom"}) {
     const std::string nm(name);
     const arma::uword dflt = (nm == "vecchia") ? 30 : 50;
@@ -3745,8 +4723,8 @@ std::string canonical_fit_method(const std::string& method) {
     }
   }
   throw std::invalid_argument("fit: unknown method '" + method
-                              + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\" or \"nystrom(k)\" "
-                                "(m, k >= 1)");
+                              + "': expected \"exact\", \"vecchia\", \"vecchia(m)\", \"nystrom\", \"nystrom(k)\" "
+                                "(m, k >= 1), \"cg\" or \"cg(rank)\"");
 }
 }  // namespace
 
@@ -3777,6 +4755,17 @@ LIBKRIGING_EXPORT std::pair<std::string, std::string> Kriging::fit_objective_met
 std::string Kriging::internal_fit_objective(const std::string& objective, const std::string& method) const {
   if (method == "exact")
     return objective;
+  if (method.rfind("cg", 0) == 0) {
+    // log-likelihood only, without noise: explicit errors, no fallback
+    if (objective != "LL")
+      throw std::invalid_argument("fit: objective \"" + objective
+                                  + "\" is not implemented with method \"cg\"; use objective \"LL\"");
+    if (m_noise_model != NoiseModel::None)
+      throw std::invalid_argument(
+          "fit: method \"cg\" is not implemented for Nugget/Heterogeneous noise models; use method "
+          "\"exact\", \"vecchia\" or \"nystrom\"");
+    return "LLCG" + method.substr(2);  // e.g. "LLCG(30)"
+  }
   if (m_noise_model != NoiseModel::None && objective != "LL")
     throw std::invalid_argument("fit: objective \"" + objective + "\" with method \"" + method
                                 + "\" is not implemented for Nugget/Heterogeneous noise models; use objective "
@@ -3873,16 +4862,24 @@ void Kriging::fit_impl(const arma::vec& y,
   // from the objective itself).
   m_chol_jitter = (m_noise_model == NoiseModel::None) ? LinearAlgebra::kernel_chol_jitter(m_covType) : 0.0;
   m_model_chol_jitter = m_chol_jitter;
+  if (method.rfind("cg", 0) == 0) {
+    // CG needs at least num_nugget on the diagonal (see _logLikelihoodCG): the
+    // committed model has no more than that
+    m_model_chol_jitter = LinearAlgebra::num_nugget;
+    m_chol_jitter = std::max(m_chol_jitter, m_model_chol_jitter);
+  }
   m_optim = optim;
   m_objective = objective_method.first;
   m_method = objective_method.second;
-  FitOfn fit_ofn = make_fit_objective(objective);
+  CGFitStats cg_stats;
+  make_fit_objective(objective);  // raises on an unsupported objective, whatever optim
 
   // Nystrom and Vecchia never touch m_dX (they work straight from m_X) and
   // never build the exact factorization that would need it.
   const bool vecchia_method = m_method.rfind("vecchia", 0) == 0;
   const bool nystrom_method = m_method.rfind("nystrom", 0) == 0;
-  const bool build_dX = !vecchia_method && !nystrom_method;
+  const bool cg_method = m_method.rfind("cg", 0) == 0;
+  const bool build_dX = !vecchia_method && !nystrom_method && !cg_method;
   arma::mat theta0 = fit_setup_impl(
       y, X, regmodel, normalize, parameters.is_beta_estim, parameters.beta, parameters.theta, build_dX);
   // The per-observation noise variances live in the same (normalized-y)
@@ -3905,6 +4902,15 @@ void Kriging::fit_impl(const arma::vec& y,
     m_nystrom_k = parse_nystrom_k("LLNystrom" + m_method.substr(7));
     make_nystrom_landmarks();
   }
+  m_cg_light = false;
+  m_cg_nprobe = 0;
+  m_cg_probes.reset();
+  m_cg_precond_landmarks.reset();
+  m_cg_RinvFY_cache.reset();
+  m_cg_RinvFY_cache_theta.reset();
+  m_cg_last_unconverged = 0;
+  if (cg_method)
+    set_cg_spec(parse_cg_method(m_method));
 
   const double scaleY = m_scaleY;
   const arma::rowvec& scaleX = m_scaleX;
@@ -3970,6 +4976,18 @@ void Kriging::fit_impl(const arma::vec& y,
       if (m_noise_model == NoiseModel::Nugget && m_est_nugget)
         m_nugget = 0.0;
     };
+
+    if (m_cg_nprobe > 0) {
+      // method "cg" with optim="none": commit a CG fit at the
+      // given theta (beta / sigma2 from the CG likelihood), never an
+      // exact factorization
+      commit_cg();
+      cg_stats.report(cg_converged());
+      if (!m_est_sigma2)
+        m_sigma2 = sigma2;
+      zero_degenerate_variances();
+      return;
+    }
 
     if (m_nystrom_k > 0) {
       // LLNystrom objective with optim="none": commit a genuine Nystrom-light
@@ -4416,6 +5434,9 @@ void Kriging::fit_impl(const arma::vec& y,
 
       // Worker function for each thread
       auto optimize_worker = [&](arma::uword start_idx) -> OptimizationResult {
+        // one per start: the objective of method "cg" keeps the last solutions to
+        // start the next solves, which must not depend on the start run before
+        const FitOfn fit_ofn = make_fit_objective(objective, &cg_stats);
         OptimizationResult result;
         result.start_index = start_idx;
 
@@ -4524,7 +5545,13 @@ void Kriging::fit_impl(const arma::vec& y,
                                        : (Optim::reparametrize ? Optim::reparam_from(gamma_tmp) : gamma_tmp.head(d));
             const double sol_to_lb = RestartPolicy::distance_to_lower(theta_part, theta_lower, theta_upper);
 
-            if (!restarts.restart(opt_result.task, opt_result.num_iters, sol_to_lb < arma::datum::eps))
+            // The CG objective is stochastic (SLQ log-determinant and
+            // Hutchinson gradient on fixed probes): the restart signals
+            // (abnormal line search, <= 2 iterations, no improvement) occur
+            // from the estimator noise alone, each restart paying the whole
+            // CG / SLQ cost again. A single BFGS run per start.
+            if (m_cg_nprobe > 0
+                || !restarts.restart(opt_result.task, opt_result.num_iters, sol_to_lb < arma::datum::eps))
               break;
 
             if (Optim::log_level > Optim::log_none) {
@@ -4581,7 +5608,8 @@ void Kriging::fit_impl(const arma::vec& y,
               return fit_ofn(best_gamma, &grad, &m);
             };
             int resumes = 0;
-            if (resumable(best_task) && Optim::max_restart > 0) {
+            // Not for the CG objective: a single BFGS run per start (above)
+            if (m_cg_nprobe == 0 && resumable(best_task) && Optim::max_restart > 0) {
               double f_best = value_grad_at_best();
               while (resumes < Optim::max_restart) {
                 arma::vec pg = grad;  // projected gradient (bounds of the last run)
@@ -4620,7 +5648,8 @@ void Kriging::fit_impl(const arma::vec& y,
           // multiplied by 10 (up to theta_upper_limit_factor / theta_upper_factor
           // times theta_upper) and BFGS continues from the best point, with a
           // new iteration budget; a run with no range at the bound is unchanged.
-          if (build_dX && Optim::theta_upper_limit_factor > Optim::theta_upper_factor
+          // Exact and CG fits (not Vecchia / Nystrom).
+          if ((build_dX || cg_method) && Optim::theta_upper_limit_factor > Optim::theta_upper_factor
               && Optim::theta_upper_factor > 0.0) {
             const arma::vec theta_limit = theta_upper * (Optim::theta_upper_limit_factor / Optim::theta_upper_factor);
             arma::vec theta_up = theta_upper;
@@ -4662,6 +5691,11 @@ void Kriging::fit_impl(const arma::vec& y,
 
           // Final evaluation to update model
           double min_ofn_tmp = fit_ofn(best_gamma, nullptr, &m);
+          // Not an optimum: selected by no comparison below, which would leave the
+          // model without theta although fit() returns
+          if (!std::isfinite(min_ofn_tmp))
+            throw std::runtime_error("the objective is not finite (" + std::to_string(min_ofn_tmp)
+                                     + ") at the end of the optimization");
 
           result.objective_value = min_ofn_tmp;
           result.gamma = best_gamma;
@@ -4712,11 +5746,24 @@ void Kriging::fit_impl(const arma::vec& y,
       // threads may round differently from the calling thread's: BFGS20 matches the best of 20 BFGS1 up to that
       // rounding (KrigingTest checks it to 1e-3 relative).
       std::vector<OptimizationResult> results(multistart);
+      // Method "cg": the dense matrices of all the concurrent starts must fit in
+      // the budget of set_cg_dense_max_mb; a GPU runs one evaluation at a time
+      int max_workers = 0;
+      if (m_cg_nprobe > 0) {
+        const double nn = static_cast<double>(m_X.n_rows);
+        const double need_mb = (1.0 + static_cast<double>(m_X.n_cols)) * nn * nn * 8.0 / (1024.0 * 1024.0);
+        const double budget_mb = static_cast<double>(LinearAlgebra::get_cg_dense_max_mb());
+        if (libKriging::detail::cg_on_gpu(m_covType, m_cg_precond_rank > 0))
+          max_workers = 1;
+        else if (need_mb <= budget_mb)
+          max_workers = static_cast<int>(std::min(budget_mb / need_mb, 1e6));
+      }
       libKriging::detail::run_task_pool(
           multistart,
           [&](int task_id) { results[task_id] = optimize_worker(task_id); },
           "multistart",
-          /*stagger=*/false);
+          /*stagger=*/false,
+          max_workers);
 
       // Find best result
       int best_idx = -1;
@@ -4734,7 +5781,8 @@ void Kriging::fit_impl(const arma::vec& y,
       }
 
       if (successful_optimizations == 0) {
-        throw std::runtime_error("All " + std::to_string(multistart) + " optimization attempts failed");
+        throw std::runtime_error("All " + std::to_string(multistart)
+                                 + " optimization attempts failed: " + results[0].error_message);
       }
 
       if (Optim::log_level > Optim::log_none && successful_optimizations < multistart) {
@@ -4750,6 +5798,14 @@ void Kriging::fit_impl(const arma::vec& y,
         m_theta = best.theta;
         m_est_theta = !theta_fixed;
         commit_approx(/*lmp_dof=*/true, best.extra_param);
+      } else if (best_idx >= 0 && m_cg_nprobe > 0) {
+        // CG commit: never an exact factorization; theta from the
+        // optimizer, beta / sigma2 profiled by the CG likelihood
+        const auto& best = results[best_idx];
+        m_theta = best.theta;
+        m_est_theta = !theta_fixed;
+        commit_cg();
+        cg_stats.report(cg_converged());
       } else if (best_idx >= 0 && m_nystrom_k > 0) {
         // Nystrom commit: never an exact factorization; theta from the
         // optimizer, beta/sigma2 (alpha/nugget)/U/D profiled by the Nystrom
@@ -4893,6 +5949,13 @@ LIBKRIGING_EXPORT std::tuple<arma::vec, arma::vec, arma::mat, arma::mat, arma::m
     return predict(X_n, return_stdev, return_cov, return_deriv);
   if (return_cov || return_deriv)
     throw std::invalid_argument("predict: return_cov / return_deriv are only available with method \"exact\"");
+  if (am.kind == ApproxMethod::CG) {
+    // "cg": the fitted spec on a CG fit, else the defaults;
+    // "cg(rank)": that spec (CG budget and preconditioner)
+    const CGSpec spec = (method == "cg" && m_cg_nprobe > 0) ? parse_cg_method(m_method) : parse_cg_method(method);
+    auto [mean, stdev] = predictCG(X_n, return_stdev, spec);
+    return {mean, stdev, arma::mat(), arma::mat(), arma::mat()};
+  }
   auto [mean, stdev] = (am.kind == ApproxMethod::Vecchia) ? predictVecchia(X_n, return_stdev, am.m)
                                                           : predictNystrom(X_n, return_stdev);
   return {mean, stdev, arma::mat(), arma::mat(), arma::mat()};
@@ -4905,6 +5968,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
                                               const bool will_update) {
   libKriging::detail::BudgetScope budget_scope;  // BLAS at the thread budget for the call
   const ApproxMethod am = parse_approx_method(method, "simulate");
+  reject_cg(am, "simulate");
   check_nystrom_rank(am, m_nystrom_k, "simulate");
   if (am.kind == ApproxMethod::Exact)
     return simulate(nsim, seed, X_n, will_update);
@@ -4924,6 +5988,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
                                               const std::string& method) {
   libKriging::detail::BudgetScope budget_scope;  // BLAS at the thread budget for the call
   const ApproxMethod am = parse_approx_method(method, "simulate");
+  reject_cg(am, "simulate");
   check_nystrom_rank(am, m_nystrom_k, "simulate");
   if (am.kind == ApproxMethod::Exact)
     return simulate(nsim, seed, X_n, with_nugget, will_update);
@@ -4943,6 +6008,7 @@ LIBKRIGING_EXPORT arma::mat Kriging::simulate(int nsim,
                                               const std::string& method) {
   libKriging::detail::BudgetScope budget_scope;  // BLAS at the thread budget for the call
   const ApproxMethod am = parse_approx_method(method, "simulate");
+  reject_cg(am, "simulate");
   check_nystrom_rank(am, m_nystrom_k, "simulate");
   if (am.kind == ApproxMethod::Exact)
     return simulate(nsim, seed, X_n, with_noise, will_update);
@@ -5059,6 +6125,8 @@ LIBKRIGING_EXPORT arma::mat Kriging::update_simulate(const arma::vec& y_u, const
     throw std::invalid_argument("heterogeneous noise model: use update_simulate(y_u, noise_u, X_u)");
   check_not_vecchia_light("update_simulate");
   check_not_nystrom_light("update_simulate");
+  if (m_cg_light)
+    throw std::runtime_error("update_simulate: not available on a CG fit (fit with method=\"exact\")");
   // reuse the update-points cache only if it was built by the noise-free form
   const bool allow_cache = m_lastsimup_noise_u.is_empty();
   m_lastsimup_noise_u.reset();
@@ -5152,6 +6220,10 @@ LIBKRIGING_EXPORT void Kriging::update(const arma::vec& y_u, const arma::mat& X_
   }
   if (m_nystrom_light) {
     update_nystrom(y_u, X_u, refit);
+    return;
+  }
+  if (m_cg_light) {
+    updateCG(y_u, X_u, refit);
     return;
   }
 
@@ -5436,6 +6508,11 @@ void Kriging::dump_to_json(nlohmann::json& j) const {
     j["nystrom_U"] = to_json(m_nystrom_U);
     j["nystrom_D"] = to_json(m_nystrom_D);
   }
+  // CG fits carry no factorization either: theta / beta / sigma2 and
+  // the "method" spec (common part) are the whole state; the probes and the
+  // preconditioner landmarks are rebuilt from them (fixed seed).
+  if (m_cg_light)
+    j["cg_light"] = true;
 }
 
 Kriging Kriging::load(const std::string filename) {
@@ -5494,6 +6571,13 @@ Kriging Kriging::load_from_json(const nlohmann::json& j, const std::string& file
       kr.m_vecchia_light = true;
       kr.m_is_empty = true;  // no exact factorization
     }
+  }
+  // CG fit: the probes and preconditioner landmarks are rebuilt from
+  // the stored method spec (deterministic), the CG warm-start cache is not stored
+  if (j.contains("cg_light") && j["cg_light"].template get<bool>()) {
+    kr.set_cg_spec(parse_cg_method(kr.m_method));
+    kr.m_cg_light = true;
+    kr.m_is_empty = true;  // no exact factorization
   }
   return kr;
 }

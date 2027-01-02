@@ -25,8 +25,13 @@ namespace detail {
 /// (WarpKriging, MLPKriging; 0 ms by default since 2.0: the results do not depend
 /// on it, bench/thread-budget/start_delay_study.cpp); off for short tasks such as a
 /// Kriging start, where 20 workers waited up to 190 ms at 10 ms, longer than a
-/// whole start at n = 100. Defined in TaskPool.cpp.
-void run_task_pool(int n_tasks, const std::function<void(int)>& task, const char* label, bool stagger = true);
+/// whole start at n = 100.
+/// max_workers: caps the workers, which then get more threads each (0: no cap). Defined in TaskPool.cpp.
+void run_task_pool(int n_tasks,
+                   const std::function<void(int)>& task,
+                   const char* label,
+                   bool stagger = true,
+                   int max_workers = 0);
 
 }  // namespace detail
 }  // namespace libKriging
